@@ -1,0 +1,36 @@
+schema: spec-driven
+skillsScope: project
+
+context: |
+  Product: OpenSpec Autobuild (working title). It builds, tests and reviews all planned OpenSpec changes of a project, one after another, while the person is away.
+  Read docs/PRODUCT.md before writing any artifact. It is the source of truth for scope, words and build order.
+  docs/LESSONS.md says what the first unattended build taught us. docs/FACTS.md lists what we know about OpenSpec and the coding agents, with the source and the date. Check a fact again before you build on it.
+
+  Constraints:
+  - TypeScript strict, ES modules, Node 22.20 or newer, the same as OpenSpec. One package. As few dependencies as possible.
+  - One folder for each capability in src/<capability>. Other folders import only its index.ts.
+  - Works on Windows, macOS and Linux. Windows without WSL is a first-class platform and not an afterthought.
+  - The program is in charge and not an agent. An agent session never decides that a change is finished.
+  - What an agent says it did is a claim. Only what the program ran or saw itself is a proof. Never show a claim as a proof.
+  - OpenSpec is used only through its command line and its files. Never copy or change its code.
+  - A coding agent is started only as the unmodified program that the person installed, with the sign-in that the person made. Never ask for, read, store or pass on an agent's login.
+  - Nothing is pushed, published, deployed or paid for by a run. Nothing about a run is sent to us. No telemetry.
+  - Secrets never appear in the repository, the logs, the dashboard or a prompt.
+  - Only programs that a run started are stopped, by their own process id. Never by name or by port.
+  - This repository will become public. Never name a private project, person or path in it.
+  - US spelling, plain words, short sentences in every text a person reads. Say what happened and what to do next.
+
+rules:
+  proposal:
+    - Cover one row of the build order in docs/PRODUCT.md
+    - Name what is out of scope
+    - List every open point of docs/PRODUCT.md that the change depends on
+  specs:
+    - Describe what a person or another program can see, not how it is built
+    - Include what happens on failure and after a restart
+    - Keep requirement names under 50 characters
+  tasks:
+    - Write the test before or with the code it covers
+    - Use the scripted agent in tests. Only trial builds use a real one
+    - Keep each task under 2 hours
+    - End with a task that runs all checks and compares the result with the spec scenarios

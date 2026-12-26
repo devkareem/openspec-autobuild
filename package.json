@@ -1,0 +1,17 @@
+{
+  "name": "openspec-autobuild",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Builds, tests and reviews all planned OpenSpec changes, one after another, while you are away.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.20.0"
+  },
+  "packageManager": "pnpm@10.26.2",
+  "scripts": {
+    "specs": "openspec validate --all --strict"
+  },
+  "devDependencies": {
+    "@fission-ai/openspec": "2.4.2"
+  }
+}

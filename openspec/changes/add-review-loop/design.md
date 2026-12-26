@@ -1,0 +1,24 @@
+## Context
+
+See proposal.md and docs/LESSONS.md, 1, 2, 3 and 10.
+
+## Goals / Non-Goals
+
+**Goals:** reviews that find real problems and end at some point.
+
+**Non-Goals:** several reviewers at the same time. One good review after the other found enough. More can be added when the numbers show a need.
+
+## Decisions
+
+- **Severity has fixed meanings.** *Must*: a spec or task is not met, data leaks or is lost, a crash, a dead end, a test that proves nothing. *Should*: it works, but a person would notice. *Could*: polish.
+- **Limits in the plan, with these starting values:** eight reviews, a step back from the third, five rounds for failed checks, one second try. Four reviews were too few in the first build.
+- **A structured answer** with a schema, so that nobody has to read a text to know what was found.
+- **The builder's session is continued for repairs,** because it knows the code. After a change got stuck, a new session works better.
+- **A problem has one state:** open, repaired and reviewed, repaired and not reviewed again, or refused with a proof. The state is set by the program and not by the session.
+- **The same builder reviews by default.** The plan can name another one as the reviewer when `add-codex-builder` is there.
+- **Rules for a reviewer of any project** live in the prompt. Rules for one project, such as "never show another person's data", come from its own documents and the plan.
+
+## Risks / Trade-offs
+
+- [A reviewer always finds something] → Only problems with steps count, and small ones get one round.
+- [A reviewer finds nothing because it is lazy] → The answer has to name what it did for each scenario. An empty list without that is asked again once.
