@@ -9,7 +9,13 @@
   },
   "packageManager": "pnpm@10.26.2",
   "scripts": {
-    "specs": "openspec validate --all --strict"
+    "specs": "openspec validate --all --strict",
+    "autobuild:start": "node scripts/autobuild/autobuild.mjs start",
+    "autobuild:status": "node scripts/autobuild/autobuild.mjs status",
+    "autobuild:stop": "node scripts/autobuild/autobuild.mjs stop",
+    "autobuild:linux": "node scripts/autobuild/linux.mjs",
+    "autobuild:scenarios": "node scripts/autobuild/scenarios.mjs",
+    "autobuild:test": "node --test \"scripts/autobuild/*.test.mjs\""
   },
   "devDependencies": {
     "@fission-ai/openspec": "2.4.2"

@@ -5,3 +5,6 @@ coverage/
 .env.*
 !.env.example
 *.log
+
+# The build script: state, logs, report and the list of private names
+.autobuild/
