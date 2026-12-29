@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { newFolder, programFolder } from '../../test/helpers.js';
-import { firstLine, run } from './index.js';
+import { newFolder, programFolder, put } from '../../test/helpers.js';
+import { run, whyItFailed } from './index.js';
 
 const windows = process.platform === 'win32';
 const nameOf = (program: string) => (windows ? `${program}.cmd` : program);
@@ -36,7 +36,36 @@ it('refuses what the command line of Windows would change', async () => {
   await expect(run('x.cmd', [], { cwd: '\\\\server\\share' })).rejects.toThrow('network folder');
 });
 
-it('finds the first line with words', () => {
-  expect(firstLine({ code: 1, out: 'later', err: '\n---\n  Error: x\n at y' })).toBe('Error: x');
-  expect(firstLine({ code: 5, out: '', err: '' })).toBe('it ended with code 5 and said nothing');
+// Node prints the place in the code first, and the reason some lines later. These are real crashes.
+it.each([
+  ["throw new Error('The disk is full');", 'Error: The disk is full'],
+  [
+    "import 'missing-package';",
+    /^Error \[ERR_MODULE_NOT_FOUND\]: Cannot find package 'missing-package'/,
+  ],
+  ['const = 5;', "SyntaxError: Unexpected token '='"],
+  ["Promise.reject(new TypeError('no such thing'));", 'TypeError: no such thing'],
+  ["throw 'only a text';", 'only a text'],
+  [
+    "process.emitWarning('old'); setTimeout(() => { throw new RangeError('too far'); }, 20);",
+    'RangeError: too far',
+  ],
+])('says why a program of Node crashed: %s', async (script, reason) => {
+  const file = join(newFolder(), 'crash.mjs');
+  put(file, script);
+  const answer = await run(process.execPath, [file], { cwd: newFolder() });
+  expect(answer.code).not.toBe(0);
+  if (typeof reason === 'string') expect(whyItFailed(answer)).toBe(reason);
+  else expect(whyItFailed(answer)).toMatch(reason);
+});
+
+it.each([
+  ['\n---\n  Error: x\n at y', 'Error: x'],
+  ['fatal: not a git repository\n', 'fatal: not a git repository'],
+  ['(node:1) Warning: old\nerror: unknown option\n', 'error: unknown option'],
+  ['<--- Last few GCs --->\n\nFATAL ERROR: heap is full\n', 'FATAL ERROR: heap is full'],
+  ['Something else\nand more', 'Something else'],
+  ['', 'it ended with code 5 and said nothing'],
+])('finds the reason in %j', (err, reason) => {
+  expect(whyItFailed({ code: 5, out: '', err })).toBe(reason);
 });

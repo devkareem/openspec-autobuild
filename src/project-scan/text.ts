@@ -1,4 +1,5 @@
 import { oneLine } from '../messages/index.js';
+import { columns } from './columns.js';
 import type { Scan, ScannedChange } from './scan.js';
 
 function describe({ reasons }: ScannedChange): string[] {
@@ -24,16 +25,18 @@ export function asText({ project, openspec, changes }: Scan): string {
       : changes.length === 1
         ? '1 change is not finished:'
         : `${changes.length} changes are not finished:`;
-  const width = Math.max(0, ...changes.map(({ name }) => name.length));
+  const names = changes.map(({ name }) => oneLine(name));
+  const width = Math.max(0, ...names.map(columns));
   const lines = [
     `Project: ${project}`,
     `OpenSpec: ${openspec.version}, from this ${openspec.from}`,
     '',
     count,
-    ...changes.flatMap((change) => {
+    ...changes.flatMap((change, i) => {
+      const name = names[i] ?? '';
       const { finished, planned } = change.tasks;
       const words = planned === 1 ? 'task' : 'tasks';
-      const line = `${change.name.padEnd(width)}  ${change.state.padEnd(20)}  ${finished} of ${planned} ${words}`;
+      const line = `${name}${' '.repeat(width - columns(name))}  ${change.state.padEnd(20)}  ${finished} of ${planned} ${words}`;
       return [line, ...describe(change)];
     }),
   ];

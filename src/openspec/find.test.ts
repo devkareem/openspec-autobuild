@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   gitFolder,
   installScript,
@@ -45,11 +45,33 @@ it('does not start a program that only lies in the current folder', async () => 
   });
 });
 
-it('says why an OpenSpec does not start', async () => {
-  const folder = sample('three-changes', { openspec: '' });
-  const broken = programFolder('openspec', "throw new Error('The disk is full');\n");
-  expect(await used(folder, [broken, gitFolder()])).toMatchObject({
-    error: { message: expect.stringContaining('did not tell its version') as string },
+describe('says why an OpenSpec crashes', () => {
+  const CRASH = "throw new Error('The disk is full');\n";
+  const message = async (folder: string, path: string[]) =>
+    ((await used(folder, path)) as { error: { message: string } }).error.message;
+
+  it('at its start, on the computer', async () => {
+    const folder = sample('three-changes', { openspec: '' });
+    expect(await message(folder, [programFolder('openspec', CRASH), gitFolder()])).toMatch(
+      /did not tell its version: Error: The disk is full$/,
+    );
+  });
+
+  it('at its start, in the project', async () => {
+    const folder = sample('three-changes', { openspec: '' });
+    installScript(folder, '2.4.2', CRASH);
+    expect(await message(folder, [gitFolder()])).toMatch(
+      /did not tell its version: Error: The disk is full$/,
+    );
+  });
+
+  it('at a question', async () => {
+    const folder = sample('three-changes', { openspec: '' });
+    const script = `if (process.argv[2] === '--version') console.log('2.4.2');\nelse ${CRASH}`;
+    installScript(folder, '2.4.2', script);
+    expect(await message(folder, [gitFolder()])).toBe(
+      'OpenSpec 2.4.2 gave no usable answer to "npx openspec list --json": Error: The disk is full',
+    );
   });
 });
 

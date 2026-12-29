@@ -17,6 +17,11 @@ function manyCases(openspec: string): string {
   put(join(changes, 'without-any-task/tasks.md'), '## 1. Greeting\n\nSomebody should do it.\n');
   greeting('without-schema');
   put(join(changes, 'without-schema/.openspec.yaml'), 'schema: nowhere\n');
+  greeting('without-specs');
+  rmSync(join(changes, 'without-specs/specs'), { recursive: true });
+  put(join(changes, 'without-specs/.openspec.yaml'), 'schema: spec-driven\nskip_specs: true\n');
+  copy(join(changes, 'without-specs'), join(changes, 'without-specs-and-tasks'));
+  rmSync(join(changes, 'without-specs-and-tasks/tasks.md'));
   put(join(changes, 'only-proposal/proposal.md'), '## Why\n\nMusic.\n');
   put(join(changes, 'area/add-songs/proposal.md'), '## Why\n\nMusic.\n');
   const invalid = join(root, 'test/samples/invalid-change/openspec/changes/add-jokes');
@@ -90,6 +95,13 @@ describe.each(Object.entries(versions))('with the %s OpenSpec', (_, openspec) =>
       expect.stringContaining('No deltas found') as string,
     ]);
     expect(reasons[0]?.next).toContain('instructions specs --change only-proposal');
+  });
+
+  it('does not ask for specs when a change says that it needs none', () => {
+    expect(change('without-specs')).toMatchObject({ state: 'ready', reasons: [] });
+    const { state, reasons } = change('without-specs-and-tasks') ?? { reasons: [] };
+    expect(state).toBe('not ready');
+    expect(reasons.map((r) => r.message)).toEqual(['The file tasks.md is missing.']);
   });
 
   it('asks for tasks when the file has none', () => {

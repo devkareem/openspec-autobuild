@@ -1,5 +1,5 @@
 import { Problem } from '../messages/index.js';
-import { firstLine } from '../programs/index.js';
+import { whyItFailed } from '../programs/index.js';
 import { TESTED, type OpenSpec } from './find.js';
 import { Part, WrongShape } from './shape.js';
 
@@ -63,7 +63,7 @@ async function ask<T>(
     data = JSON.parse(answer.out);
   } catch {
     throw new Problem(
-      `OpenSpec ${openspec.version} gave no usable answer to "${line}": ${firstLine(answer)}`,
+      `OpenSpec ${openspec.version} gave no usable answer to "${line}": ${whyItFailed(answer)}`,
       `See what is wrong with: ${line}`,
     );
   }

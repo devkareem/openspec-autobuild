@@ -19,6 +19,8 @@
 - The rule "import only the index.ts of another capability" is a small lint rule in eslint.config.js, so no further package is needed.
 - `src/messages` and `src/programs` hold what more than one capability uses: sentences for a person, and starting other programs.
 - The tests run side by side with fixed limits. Each has a folder of its own, and nothing repeats itself after a failure.
+- When another program crashes, the message takes the line that names the error. Node shows the place in the code first and marks it with a line of ^, so what stands before that mark is passed over.
+- The columns of the list count how wide a letter is in a terminal: two for East Asian letters and emoji, one for the rest. A small list of these letters is enough, so no package is needed. A few terminals show rare emoji in another width.
 
 ## Checked live
 
@@ -30,5 +32,7 @@
 - Started it from PowerShell with the output into a file, from a folder below the project, in a network folder, and with a reader that stops after three lines.
 - Broke the program in 14 ways in temporary copies, such as listing archived changes, ignoring errors, writing a file, or printing more than JSON. The tests or lint noticed each one.
 - In the first test run, some tests started OpenSpec directly without turning its telemetry off. An anonymous event with the name of a command and the version may have reached its makers. It is off for all tests now, and a test checks that the scan turns it off.
+- After the first review: let OpenSpec crash at its start, with a missing package, and only at the question "list". Each message now ends with the reason, such as "Error: The disk is full". A change named `Ünï-計画` stands in line with the others.
+- Broke four more things in temporary copies: files that a change may skip, both ways to find the reason of a crash, and the width of the columns. The tests noticed each one.
 
 ## Needs the owner

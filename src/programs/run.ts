@@ -53,11 +53,20 @@ export async function run(
   });
 }
 
-/** The first line with words that a failed program printed, for a message in one sentence. */
-export function firstLine({ code, out, err }: Answer): string {
-  const line = `${err}\n${out}`
-    .split('\n')
-    .map((text) => text.trim())
-    .find((text) => /\p{L}/u.test(text));
-  return line ?? `it ended with code ${code ?? 'unknown'} and said nothing`;
+const NAMES_ERROR = /^(?:[\w.]*Error(?: \[\w+\])?|FATAL ERROR|fatal|error): \S/;
+
+/**
+ * The line that says why a program failed, for a message in one sentence.
+ * A crashed program of Node shows the place in its code first, marks it with a line of ^, and only
+ * then says the reason. Others may show warnings first. So a line that names an error comes first.
+ */
+export function whyItFailed({ code, out, err }: Answer): string {
+  const lines = `${err}\n${out}`.split('\n').map((line) => line.trim());
+  const mark = lines.findLastIndex((line) => /^\^+$/.test(line));
+  const words = lines.slice(mark + 1).filter((line) => /\p{L}/u.test(line));
+  return (
+    words.find((line) => NAMES_ERROR.test(line)) ??
+    words[0] ??
+    `it ended with code ${code ?? 'unknown'} and said nothing`
+  );
 }

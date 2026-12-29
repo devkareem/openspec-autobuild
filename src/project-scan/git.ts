@@ -1,5 +1,5 @@
 import { Problem } from '../messages/index.js';
-import { findOnPath, firstLine, run } from '../programs/index.js';
+import { findOnPath, whyItFailed, run } from '../programs/index.js';
 
 const WHY = 'a build works on a copy made with Git and gives you the result as a branch';
 
@@ -27,7 +27,7 @@ export async function needRepository(project: string): Promise<void> {
       'Run "git init" in that folder, make the first commit with your files, and scan again.',
     );
   throw new Problem(
-    `Git cannot read the repository of ${project}: ${firstLine(answer).replace(/^fatal: /, '')}`,
+    `Git cannot read the repository of ${project}: ${whyItFailed(answer).replace(/^fatal: /, '')}`,
     'Run "git status" in that folder. Git says there how to repair it.',
   );
 }

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Problem } from '../messages/index.js';
-import { findOnPath, firstLine, run, type Answer } from '../programs/index.js';
+import { findOnPath, whyItFailed, run, type Answer } from '../programs/index.js';
 import { findVersion, isOlder } from './version.js';
 
 const PACKAGE = '@fission-ai/openspec';
@@ -91,7 +91,7 @@ export async function findOpenSpec(folder: string): Promise<OpenSpec> {
   try {
     const answer = await openspec.run(['--version'], folder);
     version = findVersion(answer.out);
-    why = firstLine(answer);
+    why = whyItFailed(answer);
   } catch (error) {
     if (error instanceof Problem) throw error;
     why = error instanceof Error ? error.message : String(error);
