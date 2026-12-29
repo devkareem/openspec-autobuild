@@ -108,16 +108,37 @@ describe('Every change is checked on three systems', () => {
     expect(computers).toEqual(['windows-latest', 'macos-latest', 'ubuntu-latest']);
     // One that fails does not stop the others, and no failure is passed over.
     expect(check?.strategy?.['fail-fast']).toBe(false);
-    expect(textOf('checks.yml')).not.toMatch(/continue-on-error|\|\| true|set \+e/);
-    expect(checks.defaults?.run.shell).toBe('bash');
-    const run = step('Run all checks').run ?? '';
-    expect(run).toContain(
-      '{ pnpm format:check && pnpm check && pnpm specs; } 2>&1 | tee "$RUNNER_TEMP/output/checks.txt"',
-    );
-    expect(steps.filter((one) => one.if).map(({ name }) => name)).toEqual([
-      'Search the output of a failure for private things',
-      'Keep the output of a failure',
+    expect(checks.defaults).toEqual({ run: { shell: 'bash' } });
+    // Compared as a whole. A few forbidden words would miss the next way to pass over a failure.
+    expect(Object.keys(check ?? {}).sort()).toEqual([
+      'env',
+      'name',
+      'outputs',
+      'runs-on',
+      'steps',
+      'strategy',
+      'timeout-minutes',
     ]);
+    expect(
+      Object.fromEntries(steps.flatMap(({ name, run }) => (run ? [[name, run.trim()]] : []))),
+    ).toEqual({
+      'Say that this system started': 'echo "$SYSTEM=started" >> "$GITHUB_OUTPUT"',
+      'Get pnpm in the version that package.json names': 'corepack enable',
+      'Install the packages': 'pnpm install --frozen-lockfile',
+      'Run all checks': [
+        'mkdir "$RUNNER_TEMP/output"',
+        '{ pnpm format:check && pnpm check && pnpm specs; } 2>&1 | tee "$RUNNER_TEMP/output/checks.txt"',
+      ].join('\n'),
+      'Say that this system passed': 'echo "$SYSTEM=passed" >> "$GITHUB_OUTPUT"',
+      'Search the output of a failure for private things':
+        'node scripts/repository/search.ts --folder "$RUNNER_TEMP/output"',
+    });
+    const usual = ['name', 'id', 'uses', 'run', 'with', 'env'];
+    for (const one of [...steps, ...(search?.steps ?? [])]) {
+      const special = Object.keys(one).filter((key) => !usual.includes(key));
+      const mayWait = one.name.includes(' of a failure');
+      expect([one.name, special]).toEqual([one.name, mayWait ? ['if'] : []]);
+    }
     // The rule for the main branch waits for each of them by name.
     const { main_branch: rule } = JSON.parse(
       readFileSync(join(root, '.github/repository.json'), 'utf8'),

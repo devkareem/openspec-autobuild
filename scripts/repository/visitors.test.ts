@@ -61,6 +61,10 @@ describe('A visitor finds the way', () => {
     const options = (id: string) => body.find((field) => field.id === id)?.attributes.options;
     expect(options('system')).toEqual(['Windows', 'Windows, inside of WSL', 'macOS', 'Linux']);
     expect(options('builder')).toEqual(expect.arrayContaining(['Claude Code', 'Codex']));
+    // Who chooses another builder finds a field for its name.
+    expect(options('builder')).toContain('Another one, named below');
+    const next = body[body.findIndex(({ id }) => id === 'builder') + 1];
+    expect(next?.attributes.label).toBe('Name and version of the builder');
     // The reminder stands before the first field, and has to be confirmed at the end.
     expect(body[0]?.attributes.value).toMatch(
       /Before you paste anything:.+logs and pictures.+Remove them first/s,

@@ -1,8 +1,18 @@
 // GitHub is played by testing/gh.ts, and the push goes to a folder. Nothing leaves this computer.
+import { chmodSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, put } from '../../test/helpers.js';
-import { branchesOf, commit, PlayedGitHub, project } from './testing/project.js';
+import {
+  branchesOf,
+  commit,
+  emptyOnGitHub,
+  emptyRemote,
+  followGuide,
+  PlayedGitHub,
+  project,
+  push,
+} from './testing/project.js';
 
 /** A project with commits of two people, and a repository on GitHub that is still empty. */
 function twoPeople() {
@@ -23,14 +33,14 @@ function twoPeople() {
   as('Red Kite', '583231+octocat@users.noreply.github.com', 'One');
   as('Red Kite', '583231+octocat@users.noreply.github.com', 'Two');
   as('Mo at Blue Heron', 'mo@office.example.com', 'Three');
-  return { folder, gitHub: new PlayedGitHub() };
+  return { folder, gitHub: emptyOnGitHub() };
 }
 
 describe('Private things are found before a push', () => {
   it('Who wrote it', async () => {
     const { folder, gitHub } = twoPeople();
-    // Yes to the repository, no to the hook, no to the push.
-    const { code, out, err } = await gitHub.setUp(folder, 'yes', 'no', 'no');
+    // No to the hook, and no to the push.
+    const { code, out, err } = await gitHub.setUp(folder, 'no', 'no');
     expect({ code, err }).toEqual({ code: 0, err: '' });
     const question = out.indexOf('Send 4 commits of main to');
     expect(question).toBeGreaterThan(0);
@@ -55,7 +65,7 @@ describe('Private things are found before a push', () => {
     const { folder, gitHub } = twoPeople();
     git(folder, 'switch', '--quiet', '-c', 'work');
     commit(folder, 'Not ready');
-    const { code, out, err } = await gitHub.setUp(folder, 'yes', 'yes', 'yes');
+    const { code, out, err } = await gitHub.setUp(folder, 'yes', 'yes');
     expect({ code, err }).toEqual({ code: 0, err: '' });
     expect(out).toContain('Turned on.');
     expect(out).toContain(`Pushed: main is at ${gitHub.address} now.`);
@@ -70,14 +80,25 @@ describe('Private things are found before a push', () => {
     const { folder, gitHub } = twoPeople();
     const bad = commit(folder, 'Add', { 'notes.txt': 'for Blue Heron' });
     commit(folder, 'Remove', { 'notes.txt': 'for nobody' });
-    const { code, out, err } = await gitHub.setUp(folder, 'yes', 'no', 'yes', 'yes');
+    const { code, out, err } = await gitHub.setUp(folder, 'no', 'yes', 'yes');
     expect(code).toBe(1);
     expect(out).not.toContain('Send ');
     expect(err).toContain(
-      `  notes.txt, line 1: the name in line 1 of your list, since the commit ${bad.slice(0, 10)} "Add"\n`,
+      `  notes.txt, line 1: the name in line 1 of your list, since the commit ${bad.slice(0, 10)}\n`,
     );
-    expect(err).toContain('\nNext: Take it out of the commits');
+    expect(err).toContain('CONTRIBUTING.md says how, under "When nothing was pushed yet".');
     expect(branchesOf(gitHub.address)).toEqual([]);
+
+    // The commands of the guide lead out of it, and keep the old commits on this computer only.
+    git(folder, 'config', 'user.name', 'Red Kite');
+    await followGuide(folder, 'When nothing was pushed yet');
+    const again = await gitHub.setUp(folder, 'yes', 'yes');
+    expect(again).toMatchObject({ code: 0, err: '' });
+    expect(again.out).toContain('  Red Kite <test@example.com>, 1 of them\n');
+    expect(again.out).not.toContain('Heron');
+    expect(git(gitHub.address, 'log', '--format=%s', 'main')).toBe('Start\n');
+    expect(git(folder, 'log', '--format=%s', '-1', 'old')).toBe('Remove\n');
+    expect((await push(folder, 'origin', 'old')).err).toContain('Nothing was pushed');
   });
 
   it('needs the list of private names, also when it is empty', async () => {
@@ -92,5 +113,90 @@ describe('Private things are found before a push', () => {
     const { out } = await gitHub.setUp(folder, 'no', 'yes');
     expect(out).toContain('Pushed: main');
     expect(gitHub.calls.filter(({ path }) => path === 'user/repos')).toHaveLength(1);
+  });
+
+  it.each([
+    ['off', 'no'],
+    ['on', 'yes'],
+  ])(
+    'sends only the commit that was shown, also when main goes on, with the search %s',
+    async (_, hook) => {
+      const { folder, gitHub } = twoPeople();
+      const shown = git(folder, 'rev-parse', 'main').trim();
+      const { code, out } = await gitHub.talk(folder, hook, () => {
+        commit(folder, 'Too late', { 'late.txt': 'Blue Heron' });
+        return 'yes';
+      });
+      expect(code).toBe(0);
+      expect(out).toContain('Send 4 commits of main to');
+      expect(out).toContain('The later commits were not searched, and were not sent.');
+      expect(git(gitHub.address, 'rev-parse', 'main').trim()).toBe(shown);
+      // The later commit is a direct push to main now.
+      expect(git(folder, 'rev-parse', '--abbrev-ref', 'main@{upstream}').trim()).toBe(
+        'origin/main',
+      );
+      expect(git(folder, 'log', '--format=%s', 'origin/main..main')).toBe('Too late\n');
+    },
+  );
+
+  it('says in the question who will see it', async () => {
+    const folder = project();
+    const secret = emptyOnGitHub();
+    expect((await secret.setUp(folder, 'no', 'no')).out).toContain(
+      `Send 1 commit of main to ${secret.address}, and add it as the remote "origin"? It is a private repository.`,
+    );
+    const repository = { name: 'openspec-autobuild', private: false };
+    const open = new PlayedGitHub({ repository });
+    const { out } = await open.talk(folder, 'no', 'no');
+    const [, question = ''] = /\n(Send .+)$/m.exec(out) ?? [];
+    expect(question).toContain(
+      '? It is a PUBLIC repository. Everybody can see it, and this cannot be undone. Type "yes"',
+    );
+    expect(out).not.toContain('In a private repository they use');
+
+    // Somebody makes it public while the question about a private one is open.
+    const changed = emptyOnGitHub();
+    const { code, err } = await changed.talk(folder, 'no', () => {
+      changed.byHand((state) => Object.assign(state.repository ?? {}, { private: false }));
+      return 'yes';
+    });
+    expect(code).toBe(1);
+    expect(err).toContain('was made public in the meantime');
+    expect(branchesOf(changed.address)).toEqual([]);
+  });
+
+  it('shows where the push really goes', async () => {
+    const { folder, gitHub } = twoPeople();
+    const elsewhere = emptyRemote();
+    git(folder, 'remote', 'add', 'origin', gitHub.address);
+    git(folder, 'config', 'remote.origin.pushurl', elsewhere);
+    const { code, err } = await gitHub.setUp(folder, 'no', 'yes');
+    expect(code).toBe(1);
+    const refusal = `because Git would send it to ${elsewhere}, and not to ${gitHub.address}.`;
+    expect(err).toContain(refusal);
+    // The same with a setting for every address, and before there is a remote.
+    git(folder, 'remote', 'remove', 'origin');
+    git(folder, 'config', `url.${elsewhere}.pushInsteadOf`, gitHub.address);
+    expect((await gitHub.setUp(folder, 'no', 'yes')).err).toContain(refusal);
+    expect(git(folder, 'remote')).toBe('');
+    expect([...branchesOf(elsewhere), ...branchesOf(gitHub.address)]).toEqual([]);
+  });
+
+  it('shows the words of whoever refused the push', async () => {
+    const { folder, gitHub } = twoPeople();
+    const hook = join(gitHub.address, 'hooks/pre-receive');
+    put(
+      hook,
+      '#!/bin/sh\necho "error: GH007: Your push would publish a private email address." >&2\nexit 1\n',
+    );
+    chmodSync(hook, 0o755);
+    const { code, err } = await gitHub.setUp(folder, 'no', 'yes');
+    expect(code).toBe(1);
+    expect(err).toMatch(/^Git could not send main\. It says:\n/);
+    expect(err).toContain('GH007: Your push would publish a private email address.');
+    expect(err).toMatch(/\nNext: What was made before stays\. .+goes on with the first push\.\n$/);
+    // It does go on.
+    rmSync(hook);
+    expect((await gitHub.setUp(folder, 'no', 'yes')).out).toContain('Pushed: main');
   });
 });

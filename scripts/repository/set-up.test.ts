@@ -82,8 +82,9 @@ describe('Nothing happens on GitHub without a yes', () => {
     },
   );
 
-  it('asks for nothing that costs money, and makes nothing public', async () => {
-    for (const plan of ['free', 'pro'] as const) {
+  it.each(['free', 'pro'] as const)(
+    'asks for nothing that costs money, and makes nothing public, with the plan %s',
+    async (plan) => {
       const folder = project();
       const gitHub = new PlayedGitHub({ plan });
       const { code, err } = await gitHub.setUp(folder, 'yes', 'yes', 'yes', 'yes');
@@ -102,8 +103,8 @@ describe('Nothing happens on GitHub without a yes', () => {
         expect(body).not.toHaveProperty('security_and_analysis');
         expect(body).not.toHaveProperty('visibility');
       }
-    }
-  });
+    },
+  );
 
   it('goes on where it stopped when the connection was lost', async () => {
     const folder = project();

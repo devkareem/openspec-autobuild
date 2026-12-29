@@ -1,4 +1,5 @@
 // Small copies of this repository in the temporary folder, with a folder that plays the remote.
+import { spawn } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -54,6 +55,9 @@ const start = once(() => {
   for (const file of ['.gitignore', 'package.json'])
     put(join(folder, file), readFileSync(join(root, file), 'utf8'));
   git(folder, 'init', '--quiet', '-b', 'main');
+  git(folder, 'config', 'user.name', 'Test');
+  git(folder, 'config', 'user.email', 'test@example.com');
+  git(folder, 'config', 'gc.auto', '0');
   git(folder, 'add', '-A');
   // The repository has this mark too. Without it, Git on Linux and macOS passes over the hook.
   git(folder, 'update-index', '--chmod=+x', '.githooks/pre-push');
@@ -200,6 +204,33 @@ export class PlayedGitHub {
     return this.calls.filter(({ method }) => method !== 'GET');
   }
 
+  /**
+   * The same like a person: each answer comes when its question stands there, and settings get only
+   * Enter. What a function does happens while the question is open.
+   */
+  talk(folder: string, ...answers: (string | (() => string))[]): Promise<Answer> {
+    return new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [join(folder, 'scripts/repository/set-up.ts')], {
+        cwd: folder,
+        env: environment([this.#program, ...forHooks()], { PLAYED_GITHUB: this.#folder }),
+      });
+      const text = { out: '', err: '' };
+      const open = [...answers];
+      child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+        text.out += chunk;
+        // Only a question leaves the line open.
+        if (!text.out.endsWith(': ')) return;
+        const answer = text.out.endsWith('Type "yes" to do it: ') ? (open.shift() ?? '') : '';
+        child.stdin.write(`${typeof answer === 'string' ? answer : answer()}\n`);
+      });
+      child.stderr.setEncoding('utf8').on('data', (chunk: string) => (text.err += chunk));
+      child.on('error', reject);
+      child.on('close', (code) => {
+        resolve({ code, ...text });
+      });
+    });
+  }
+
   /** Starts the script with this GitHub, and types one answer on each line. */
   setUp(folder: string, ...answers: string[]): Promise<Answer> {
     return script(folder, 'set-up.ts', [], {
@@ -215,6 +246,24 @@ export const settingsOf = (folder: string) =>
     string,
     Record<string, unknown>
   >;
+
+/** A repository on GitHub with all settings of the file, that waits for its first push. */
+export function emptyOnGitHub(state: Partial<State> = {}): PlayedGitHub {
+  const { name, repository, topics, actions, workflows } = settingsOf(root) as unknown as {
+    name: string;
+    repository: Record<string, unknown>;
+    topics: string[];
+    actions: Record<string, unknown>;
+    workflows: Record<string, unknown>;
+  };
+  return new PlayedGitHub({
+    repository: { ...repository, name, private: true },
+    topics,
+    actions,
+    workflows,
+    ...state,
+  });
+}
 
 async function finish(plan: 'free' | 'pro') {
   const folder = project();
@@ -241,4 +290,18 @@ export async function stopped(folder: string, remote: string, ...args: string[])
   if (code === 0 || git(remote, 'for-each-ref') !== before)
     throw new Error(`The push was not stopped: ${err}`);
   return err;
+}
+
+/** Runs the commands that CONTRIBUTING.md has below a heading, in a shell and as they stand there. */
+export async function followGuide(folder: string, heading: string): Promise<void> {
+  const guide = readFileSync(join(root, 'CONTRIBUTING.md'), 'utf8');
+  const [, part = ''] = guide.split(`### ${heading}\n`);
+  const [, commands] = /```bash\n([\s\S]+?)```/.exec(part.split('\n##')[0] ?? '') ?? [];
+  if (!commands) throw new Error(`CONTRIBUTING.md has no commands below "${heading}".`);
+  const file = windows ? join(shell()[0] ?? '', 'sh.exe') : '/bin/sh';
+  const { code, err } = await run(file, ['-e', '-c', commands.replace(/^ +/gm, '')], {
+    cwd: folder,
+    env: environment(forHooks(), {}),
+  });
+  if (code !== 0) throw new Error(`The commands below "${heading}" do not work: ${err}`);
 }

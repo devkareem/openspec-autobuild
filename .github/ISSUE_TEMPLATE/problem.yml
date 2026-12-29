@@ -64,14 +64,14 @@ body:
         - None, I only listed the changes
         - Claude Code
         - Codex
-        - Another one, named above
+        - Another one, named below
     validations:
       required: true
   - type: input
     id: builder-version
     attributes:
-      label: Version of the builder
-      description: 'Such as from: claude --version. Leave it empty when there was none.'
+      label: Name and version of the builder
+      description: 'Such as Claude Code 2.1, from: claude --version. Leave it empty when there was none.'
   - type: textarea
     id: log
     attributes:

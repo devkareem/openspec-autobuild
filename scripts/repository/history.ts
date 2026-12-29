@@ -15,6 +15,7 @@ export interface Commit {
 
 /** A version of a file, with the first commit that has it. */
 export interface Version {
+  /** Empty for another repository inside of this one, which is only a name and a number here. */
   content: string;
   path: string;
   commit: string;
@@ -56,10 +57,10 @@ export function versionsOf(folder: string, commits: readonly Commit[]): Version[
     }
     const [, mode = '', , content = '', state = ''] = part.split(' ');
     const path = parts[++index] ?? '';
-    // Another repository inside of this one is only a number here. A deleted file came earlier.
-    if (mode === '160000' || state === 'D') continue;
+    // A deleted file came earlier.
+    if (state === 'D') continue;
     const key = `${content} ${path}`;
-    if (!seen.has(key)) seen.set(key, { content, path, commit });
+    if (!seen.has(key)) seen.set(key, { content: mode === '160000' ? '' : content, path, commit });
   }
   return [...seen.values()];
 }
@@ -68,6 +69,7 @@ export function versionsOf(folder: string, commits: readonly Commit[]): Version[
 export function* contentsOf(
   folder: string,
   ids: Iterable<string>,
+  kind = 'blob',
 ): Generator<[id: string, content: Buffer]> {
   const all = [...new Set(ids)];
   for (let from = 0; from < all.length; from += 500) {
@@ -77,11 +79,55 @@ export function* contentsOf(
     for (const id of part) {
       const end = answer.indexOf(10, at);
       const [, type, size] = answer.toString('utf8', at, end).split(' ');
-      if (type !== 'blob') throw new Error(`Git does not have the content ${id}.`);
+      if (type !== kind) throw new Error(`Git does not have the content ${id}.`);
       at = end + 1 + Number(size);
       yield [id, answer.subarray(end + 1, at++)];
     }
   }
+}
+
+/**
+ * What else stands in the head of a commit, besides the people and what Git needs itself. After the
+ * merge of a signed tag, that is the whole tag, with its text and who made it.
+ */
+export function* headsOf(
+  folder: string,
+  commits: readonly Commit[],
+): Generator<[id: string, head: string]> {
+  const ids = commits.map(({ id }) => id);
+  for (const [id, content] of contentsOf(folder, ids, 'commit')) {
+    const [head = ''] = content.toString('utf8').split('\n\n', 1);
+    yield [
+      id,
+      head
+        .replace(/^(?:tree|parent|author|committer|encoding) .*$/gm, '')
+        .replace(/^gpgsig(?:-sha256)? .*(?:\n .*)*/gm, '')
+        .trim(),
+    ];
+  }
+}
+
+export interface Tag {
+  name: string;
+  tagger: Person | undefined;
+  message: string;
+  /** A tag can point at another tag. */
+  object: string;
+}
+
+/** A tag with a text of its own, or nothing when the id is something else. */
+export function tagOf(folder: string, id: string): Tag | undefined {
+  if (git(folder, ['cat-file', '-t', id]) !== 'tag') return undefined;
+  const text = git(folder, ['cat-file', 'tag', id]);
+  const [head = ''] = text.split('\n\n', 1);
+  const line = (name: string) => new RegExp(`^${name} (.*)$`, 'm').exec(head)?.[1] ?? '';
+  const [, name = '', mail = ''] = /^(.*?) ?<([^>]*)>/.exec(line('tagger')) ?? [];
+  return {
+    name: line('tag'),
+    tagger: name || mail ? { name, mail } : undefined,
+    message: text.slice(head.length),
+    object: line('object'),
+  };
 }
 
 /** Everybody who is named in the commits, with their number of commits. */

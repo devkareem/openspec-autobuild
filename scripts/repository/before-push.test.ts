@@ -2,7 +2,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, put, root } from '../../test/helpers.js';
-import { branchesOf, commit, push, stopped, withSearch } from './testing/project.js';
+import { branchesOf, commit, followGuide, push, stopped, withSearch } from './testing/project.js';
 
 const NAMES = '# made up\nBlue Heron\n';
 const home = ['', 'home', 'maria', 'shop'].join('/');
@@ -20,7 +20,7 @@ describe('Private things are found before a push', () => {
     const err = await stopped(folder, remote);
     expect(err).toContain('Nothing was pushed, because 1 private thing was found:');
     expect(err).toContain(
-      `  docs/plans.md, line 3: the name in line 2 of your list, since the commit ${bad.slice(0, 10)} "Add plans"\n`,
+      `  docs/plans.md, line 3: the name in line 2 of your list, since the commit ${bad.slice(0, 10)}\n`,
     );
     expect(err).toMatch(/\nNext: Take it out of the commits, .+CONTRIBUTING\.md/);
     // The message can be pasted somewhere, so it does not repeat the name.
@@ -36,7 +36,7 @@ describe('Private things are found before a push', () => {
     [
       'the name of a file',
       (folder: string) => commit(folder, 'x', { 'docs/BlueHeron.md': 'x' }),
-      /the name of the file docs\/BlueHeron\.md: the name/,
+      /the name of the file docs\/B…\.md: the name in line 2 of your list, since the commit [0-9a-f]{10}\n/,
     ],
     [
       'a file as it is now',
@@ -69,44 +69,25 @@ describe('Private things are found before a push', () => {
   it('finds what came in with a merge, and what the merge itself added', async () => {
     const { folder, remote } = await ready();
     git(folder, 'switch', '--quiet', '-c', 'side');
-    commit(folder, 'Side', { 'side.txt': 'Blue Heron' });
+    const side = commit(folder, 'Side', { 'side.txt': 'Blue Heron' });
     git(folder, 'switch', '--quiet', 'work');
     commit(folder, 'Here', { 'here.txt': 'x' });
     git(folder, 'merge', '--quiet', '--no-commit', 'side');
     const merge = commit(folder, 'Merge', { 'here.txt': 'x\nBlue Heron' });
     commit(folder, 'Clean', { 'here.txt': 'x', 'side.txt': 'y' });
     const err = await stopped(folder, remote);
-    expect(err).toMatch(/ {2}side\.txt, line 1: .+"Side"\n/);
+    expect(err).toMatch(new RegExp(`  side\\.txt, line 1: .+ ${side.slice(0, 10)}\n`));
     expect(err).toContain(
-      `  here.txt, line 2: the name in line 2 of your list, since the commit ${merge.slice(0, 10)} "Merge"\n`,
+      `  here.txt, line 2: the name in line 2 of your list, since the commit ${merge.slice(0, 10)}\n`,
     );
   });
 
-  it('searches the name of a branch, and the name and message of a tag', async () => {
+  it('searches the name of another repository inside of this one', async () => {
     const { folder, remote } = await ready();
-    expect(await stopped(folder, remote, 'origin', 'work:refs/heads/for-blue-heron')).toContain(
-      'the name for-blue-heron: the name in line 2',
-    );
-    git(folder, 'tag', '-a', 'v1', '-m', 'For Blue Heron');
-    expect(await stopped(folder, remote, 'origin', 'v1')).toContain(
-      'the message of the tag v1: the name',
-    );
-  });
-
-  it('stops at a new author who is on the list, and not at one that everybody can see already', async () => {
-    const { folder, remote } = await ready('');
-    const commitAs = (name: string) =>
-      git(folder, '-c', `user.name=${name}`, 'commit', '--quiet', '--allow-empty', '-m', 'Fine');
-    commitAs('Red Kite');
-    expect((await push(folder, 'origin', 'work')).code).toBe(0);
-    put(join(folder, '.autobuild/private-names.txt'), 'Red Kite\nBlue Heron\n');
-    commitAs('Red Kite');
-    const { code, err } = await push(folder, 'origin', 'work');
-    expect(code, err).toBe(0);
-    commitAs('Blue Heron');
-    expect(await stopped(folder, remote)).toContain(
-      'who wrote the commits: Blue Heron <test@example.com>',
-    );
+    const id = git(folder, 'rev-parse', 'HEAD').trim();
+    git(folder, 'update-index', '--add', '--cacheinfo', `160000,${id},parts/blue-heron`);
+    git(folder, 'commit', '--quiet', '-m', 'Add a part');
+    expect(await stopped(folder, remote)).toContain('the name of the file parts/b…: the name');
   });
 
   it('The list itself', async () => {
@@ -168,32 +149,34 @@ describe('Private things are found before a push', () => {
     expect(err).toContain('git fetch --unshallow');
   });
 
-  it('lets the push through after the steps that CONTRIBUTING.md names', async () => {
+  it('lets the push through after the steps of the guide, and keeps the work of others', async () => {
     const { folder, remote } = await ready();
-    commit(folder, 'Add a plan', { 'plan.md': 'for Blue Heron', 'other.md': 'one' });
-    commit(folder, 'More', { 'other.md': 'two' });
-    // Step 1: remove it from the files. Step 2: the commands of the document, word for word.
-    rmSync(join(folder, 'plan.md'));
+    commit(folder, 'Add a plan', { 'plan.md': 'for Blue Heron', 'mine.txt': 'one' });
+    // Somebody else changes the main branch in the meantime, and this copy knows it.
+    const other = `${folder} of somebody else`;
+    git(folder, 'clone', '--quiet', remote, other);
+    commit(other, 'Theirs', { 'theirs.txt': 'theirs' });
+    git(other, 'push', '--quiet', 'origin', 'HEAD:main');
+    git(folder, 'fetch', '--quiet');
+    commit(folder, 'More', { 'mine.txt': 'two' });
     expect(await stopped(folder, remote)).toContain(
       'CONTRIBUTING.md says how, under "When the search finds something"',
     );
-    const guide = readFileSync(join(root, 'CONTRIBUTING.md'), 'utf8');
-    const [, steps = ''] =
-      /## When the search finds something\n[\s\S]+?```bash\n([\s\S]+?)```/.exec(guide) ?? [];
-    const commands = steps
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean);
-    expect(commands).toEqual([
-      'git reset --soft origin/main',
-      'git commit -a -m "What you changed"',
-    ]);
-    git(folder, 'reset', '--soft', 'origin/main');
-    git(folder, 'commit', '--quiet', '-a', '-m', 'What you changed');
+    expect(readFileSync(join(root, 'CONTRIBUTING.md'), 'utf8')).toContain(
+      '\n## When the search finds something\n',
+    );
+
+    rmSync(join(folder, 'plan.md'));
+    await followGuide(folder, 'It is in the commits of your branch');
     const { code, err } = await push(folder, 'origin', 'work');
     expect(code, err).toBe(0);
-    expect(git(remote, 'ls-tree', '--name-only', 'work')).toContain('other.md\n');
     expect(git(remote, 'log', '--format=%s', 'work')).toBe('What you changed\nStart\n');
+    // The proposed change has only the own work in it, and takes nothing away.
+    expect(git(remote, 'diff', '--name-status', 'main...work')).toBe('A\tmine.txt\n');
+    git(folder, 'merge', '--quiet', 'origin/main');
+    expect(git(folder, 'ls-files', 'theirs.txt', 'mine.txt', 'plan.md')).toBe(
+      'mine.txt\ntheirs.txt\n',
+    );
   });
 
   it('lets a clean branch through, with a word about pictures', async () => {

@@ -6,9 +6,9 @@ import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { oneLine, Problem } from '../../src/messages/index.ts';
 import { GitHub, isTree, reasonOf, textOf, treeOf, type Json, type Tree } from './gh.ts';
-import { commitOf, git, MAIN, topOf, withoutSignIn } from './git.ts';
+import { commitOf, git, GitProblem, MAIN, ofGitHub, topOf, withoutSignIn } from './git.ts';
 import { asLine, commitsOf, peopleOf } from './history.ts';
-import { FIRST_PUSH, HOOKS, isOn, turnOn } from './hook.ts';
+import { FIRST_PUSH, HOOKS, isOn, obstacle, turnOn } from './hook.ts';
 import { readNames } from './private-things.ts';
 import {
   explain,
@@ -18,7 +18,6 @@ import {
   privateThings,
   searchHistory,
   summary,
-  WHAT_TO_DO,
 } from './search.ts';
 import {
   compare,
@@ -33,6 +32,7 @@ import {
   type Difference,
   type Part,
   type Place,
+  type Present,
 } from './settings.ts';
 
 const say = (text = '') => {
@@ -84,14 +84,27 @@ const nameOf = ({ part, path }: Pick<Difference, 'part' | 'path'>) =>
 const wantedOf = (settings: Tree, part: Part): Tree =>
   part === 'topics' ? { topics: settings.topics ?? [] } : treeOf(settings[part]);
 
-/** The account and the name in an address of GitHub, in one of the forms that Git takes. */
-const ofGitHub = (address: string) =>
-  /^(?:https:\/\/(?:[^/@]+@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(
-    address,
-  );
-
 const originOf = (top: string) =>
   git(top, ['config', '--get', 'remote.origin.url'], { allow: [1] });
+
+/** Where a push to "origin" really goes. The settings of Git can send it to another address. */
+const targetOf = (top: string) =>
+  git(top, ['remote', 'get-url', '--push', '--all', 'origin']).split('\n').join(' and ');
+
+/** The same repository can have several addresses, such as one for the web and one for SSH. */
+const isSame = (one: string, other: string) =>
+  one === other ||
+  (ofGitHub(one)?.slice(1).join('/').toLowerCase() ?? 1) ===
+    (ofGitHub(other)?.slice(1).join('/').toLowerCase() ?? 2);
+
+function checkTarget(top: string, address: string): void {
+  const target = targetOf(top);
+  if (isSame(target, address)) return;
+  throw new Problem(
+    `Nothing was pushed, because Git would send it to ${oneLine(withoutSignIn(target))}, and not to ${address}.`,
+    'Look for "pushurl" and "pushInsteadOf" in: git config --show-origin --get-regexp "url|remote". Then start this script again.',
+  );
+}
 
 const PARTS: Part[] = ['repository', 'topics', 'actions', 'workflows', 'security'];
 
@@ -200,7 +213,10 @@ class SetUp {
       );
     say(`Made: ${place.owner}/${place.name}, private.`);
     // The yes was for all of these settings. A new repository begins with those of GitHub.
-    for (const part of PARTS) await this.#apply(place, part, await this.#differences(place, part));
+    for (const part of PARTS) {
+      const present = await readPart(this.#gh, place, part, this.#settings);
+      await this.#apply(place, part, this.#compare(part, present), present);
+    }
     return place;
   }
 
@@ -216,7 +232,10 @@ class SetUp {
 
   /** What differs in one part. What GitHub does not offer here is said and left out. */
   async #differences(place: Place, part: Part): Promise<Difference[]> {
-    const present = await readPart(this.#gh, place, part, this.#settings);
+    return this.#compare(part, await readPart(this.#gh, place, part, this.#settings));
+  }
+
+  #compare(part: Part, present: Present): Difference[] {
     if ('not' in present) {
       if (part === 'main_branch') this.#noRule(present.not);
       return [];
@@ -278,10 +297,18 @@ class SetUp {
     if (isThere) this.#privateRule(place);
   }
 
-  /** Changes GitHub to what the file says, for the chosen settings of one part. */
-  async #apply(place: Place, part: Part, chosen: readonly Difference[]): Promise<void> {
+  /**
+   * Changes GitHub to what the file says, for the chosen settings of one part. After a question it
+   * looks again, because somebody can have changed the rest of the part in the meantime.
+   */
+  async #apply(
+    place: Place,
+    part: Part,
+    chosen: readonly Difference[],
+    known?: Present,
+  ): Promise<void> {
     if (!chosen.length) return;
-    const present = await readPart(this.#gh, place, part, this.#settings);
+    const present = known ?? (await readPart(this.#gh, place, part, this.#settings));
     if ('not' in present) {
       this.#notOffered(part, present.not);
       return;
@@ -319,6 +346,11 @@ class SetUp {
 
   async #hook(): Promise<void> {
     if (isOn(this.#top)) return;
+    const problem = obstacle(this.#top);
+    if (problem) {
+      say(`\n${oneLine(problem.message)}\n${oneLine(problem.next)}`);
+      return;
+    }
     say('\nThe search for private things before each push is not turned on in this copy.');
     say(
       `Turning it on sets core.hooksPath to ${HOOKS} in the Git settings of this repository, also for its other working folders.`,
@@ -340,21 +372,19 @@ class SetUp {
     }
     const address = textOf(place.about.clone_url);
     const origin = originOf(top);
-    if (
-      origin &&
-      origin !== address &&
-      ofGitHub(origin)?.slice(1).join('/').toLowerCase() !==
-        `${place.owner}/${place.name}`.toLowerCase()
-    )
+    if (origin && !isSame(origin, address))
       throw new Problem(
         `The remote "origin" of this copy is ${oneLine(withoutSignIn(origin))}, and not ${address}.`,
         'Give it another name, with: git remote rename origin old. Then start this script again.',
       );
+    if (origin) checkTarget(top, address);
+    const target = origin ? targetOf(top) : address;
     const names = readNames(top);
     const result = searchHistory(top, [commit], names);
     if (result.findings.length)
-      throw new FoundPrivate(
+      throw new LongProblem(
         `Nothing was pushed, because ${privateThings(result.findings)}:\n${listOf(result.findings)}`,
+        'Nothing is on GitHub yet, so the main branch can still get a new history without it. CONTRIBUTING.md says how, under "When nothing was pushed yet".',
       );
     say(summary(result));
 
@@ -372,24 +402,47 @@ class SetUp {
       `  git config user.email "${textOf(account.id)}+${textOf(account.login)}@users.noreply.github.com"`,
     );
     say(
-      'Commits that exist keep their address. If that matters, say no here, and start with a new history.',
+      'Commits that exist keep their address. If that matters, say no here, and start with a new history. CONTRIBUTING.md says how, under "When nothing was pushed yet".',
     );
-    say(FREE);
+    say(isPrivate(place) ? FREE : '');
     if (
       !(await this.#person.yes(
-        `Send ${plural(result.commits, 'commit')} of ${MAIN} to ${address}${origin ? '' : ', and add it as the remote "origin"'}?`,
+        `Send ${plural(result.commits, 'commit')} of ${MAIN} to ${oneLine(withoutSignIn(target))}${origin ? '' : ', and add it as the remote "origin"'}? It is a ${isPrivate(place) ? 'private repository.' : 'PUBLIC repository. Everybody can see it, and this cannot be undone.'}`,
       ))
     ) {
       say('Nothing was pushed.');
       return false;
     }
-    if (!origin) git(top, ['remote', 'add', 'origin', address]);
+    await this.#isStill(place);
+    if (!origin)
+      try {
+        git(top, ['remote', 'add', 'origin', address]);
+        checkTarget(top, address);
+      } catch (error) {
+        git(top, ['remote', 'remove', 'origin'], { allow: [2] });
+        throw error;
+      }
     this.#changes++;
     this.#send(commit);
-    say(`Pushed: ${MAIN} is at ${address} now.`);
+    say(`Pushed: ${MAIN} is at ${oneLine(withoutSignIn(target))} now.`);
+    if (commitOf(top, `refs/heads/${MAIN}`) !== commit)
+      say(
+        `${MAIN} went on here while you answered. The later commits were not searched, and were not sent.`,
+      );
     return true;
   }
 
+  /** The yes was for what the question said. Somebody can have changed it on the website since then. */
+  async #isStill(place: Place): Promise<void> {
+    const now = await this.#gh.read('the repository', `repos/${place.owner}/${place.name}`);
+    if (isPrivate({ ...place, about: treeOf(now) }) !== isPrivate(place))
+      throw new Problem(
+        `Nothing was pushed, because ${place.owner}/${place.name} was made ${isPrivate(place) ? 'public' : 'private'} in the meantime.`,
+        'Look at it on GitHub, and start this script again.',
+      );
+  }
+
+  /** Sends exactly the commit that was searched, shown and agreed to, also if the branch went on. */
   #send(commit: string): void {
     try {
       git(
@@ -398,18 +451,25 @@ class SetUp {
           // The sign-in of gh, for this one push only. No setting of Git changes.
           ...['-c', 'credential.https://github.com.helper='],
           ...['-c', 'credential.https://github.com.helper=!gh auth git-credential'],
-          ...['push', '--quiet', '--set-upstream', 'origin'],
-          `refs/heads/${MAIN}:refs/heads/${MAIN}`,
+          ...['push', '--quiet', 'origin', `${commit}:refs/heads/${MAIN}`],
         ],
         { env: { [FIRST_PUSH]: commit } },
       );
     } catch (error) {
-      if (!(error instanceof Problem)) throw error;
-      throw new Problem(
-        error.message,
+      if (!(error instanceof GitProblem)) throw error;
+      const said = error.said
+        .split('\n')
+        .filter((line) => line.trim())
+        .map((line) => `  ${oneLine(withoutSignIn(line.trimEnd()))}`);
+      throw new LongProblem(
+        `Git could not send ${MAIN}. It says:\n${said.join('\n')}`,
         'What was made before stays. Repair the reason, and start this script again. It goes on with the first push.',
       );
     }
+    // Only what "git pull" and "git status" compare with. The push itself is done.
+    git(this.#top, ['branch', '--quiet', `--set-upstream-to=origin/${MAIN}`, MAIN], {
+      allow: [1, 128],
+    });
   }
 
   /** The rule for the main branch, when it was not compared with the other settings. */
@@ -457,12 +517,8 @@ class SetUp {
   }
 }
 
-/** Private things in the history. The list of them has several lines, so it is no simple problem. */
-class FoundPrivate extends Problem {
-  constructor(list: string) {
-    super(list, WHAT_TO_DO);
-  }
-}
+/** A problem with a list or with the words of Git. Each of its lines is safe to show already. */
+class LongProblem extends Problem {}
 
 function placeOf(body: Json, owner: string, name: string): Place {
   if (!isTree(body) || typeof body.full_name !== 'string')
@@ -479,7 +535,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     await new SetUp(topOf(process.cwd()), person).start();
   } catch (error) {
-    if (error instanceof FoundPrivate) {
+    if (error instanceof LongProblem) {
       console.error(`${error.message}\nNext: ${error.next}`);
       process.exitCode = 1;
     } else explain(error);

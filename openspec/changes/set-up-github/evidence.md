@@ -3,7 +3,8 @@
 - design.md spoke of what runs when, as if in one workflow. A push and a proposed change have workflows of their own, which share one definition. GitHub looks only at the newest run of each workflow for a required check, so one for both could hide macOS and Windows behind a push that ran on Linux only. design.md now says so.
 - design.md said that a rule for the main branch does not work on the free plan. GitHub can also take such a rule for a private repository and not follow it, so the script calls no private repository protected. design.md now says so.
 - The search for secrets and private reports are offered only after the owner made the repository public. In a private repository of an organization the search costs money. design.md now says so.
-- docs/FACTS.md was right about prices, rules, secrets and pinned steps, but not complete. It now has 10 more facts about GitHub, and 3 about Git and Node.
+- docs/FACTS.md was right about prices, rules, secrets and pinned steps, but not complete. It now has 11 more facts about GitHub, and 5 about Git and Node.
+- design.md spoke only of a search before each push. What the main branch at the remote shows already is listed, and does not stop a push. The push does not send it, and nobody can take it back. Without this, one name in an old merge would block every later push for good. design.md now says so.
 - actionlint, the usual checker for workflows, was not used. The download was refused by the automatic check of this session. The form is checked by GitHub's own parser, in every run of the tests.
 
 ## Decisions
@@ -12,11 +13,14 @@
 - For that, `src/messages` and `src/programs` import with `.ts`, and `run` can give a program something to read.
 - Three packages for tests only: GitHub's own parser for workflows, its code for expressions, and `yaml`.
 - The list of private names is `.autobuild/private-names.txt`, the same file that the build script uses. Without it the push stops, because nobody could say that no name is in there. An empty file is an answer.
-- "Green Door" in the list also finds green-door, green_door and GreenDoor. A message names the line of the list and never the name, so it can be pasted somewhere.
-- Who wrote a commit is not a finding, because every commit names somebody. The script shows all names and addresses before the first push, and marks those on the list. After that, the hook stops only at a name from the list that nobody can see on GitHub yet.
+- "Green Door" in the list also finds green-door, green_door and GreenDoor. A message names the line of the list and the start of an id, and never the private thing, also not in the name of a file or the title of a commit. So it can be pasted somewhere.
+- A mail address of who wrote a commit is no finding, because every commit has one. A name from the list is, unless the main branch there shows it already. The script shows all names and addresses before the first push, marks those on the list, and a yes to that commit covers them.
+- What is there already is asked from the remote at each push, and not taken from the memory of this copy. The repository can have been deleted and made again.
+- On the main branch itself, `pnpm search:private` and the check on GitHub show everything, also what is there already. On a branch, only what is new fails. So a title that somebody typed on the website cannot close the way for all later changes.
 - If the search stops at something that is not private, it is added to the lists in `scripts/repository/private-things.ts`. There is no hidden way around, and everybody can see the decision.
-- The hook refuses every push to `main`, and every first push that does not come from the script. The yes to the first push is for one commit.
+- The hook protects the project: the remote `origin`, and every address on GitHub. It refuses each push to `main` there, and a first push that does not come from the script. The yes to the first push is for one commit, one address, and private or public as the question said. Another remote, such as a copy on a disk, is only searched.
 - The search is turned on with `pnpm hook:on`, or as a step of `pnpm github`, and never by installing the packages.
+- If a person has hooks of their own, the search is not turned on. Git runs the hooks of one folder only. The message names the line that keeps both.
 - Only the whole word "yes" counts. For a difference, "file" or "github" says which value counts, and only Enter leaves both.
 - The script never makes a repository public. It can make one private again, and says before that GitHub deletes its stars then.
 - The repository of the remote `origin` counts if there is one on GitHub. Otherwise it is the signed-in account with the name in the file.
@@ -40,6 +44,10 @@ GitHub was played by a stand-in for `gh`. Its answers have the form of GitHub's 
 - Gave the search 300,000 times the same few letters in one line. One pattern and the counting of lines never came to an end. Both are repaired, and the slowest of 17 such lines takes under one second.
 - Ran the step "Run all checks" of the workflow with Git Bash, as GitHub starts it, with a file that was not formatted. It failed, kept its output, and the search stopped at the home folder in it.
 - Started `pnpm github` on this computer, where `gh` is missing: one sentence and the next step.
+- After the first review: ran the new tests against the reviewed code. They failed at each reported point, and pass now. Then broke the repaired behavior in 24 more ways, and the tests noticed each one.
+- Ran the commands of CONTRIBUTING.md from the document itself, in the shell of Git, on Linux and in PowerShell: with a main branch that went on, with a wrong author, and before the first push.
+- Read every text of the new cases, with a public repository, hooks of a person, a second remote, and four kinds of findings in one push. Two were not good enough and are repaired: several steps in one long line, and the question about a public repository.
+- Looked for more of the same kind as the reported problems. The tag that Git keeps inside of a merge, the name of another repository inside of this one, and a setting of Git that sends a push to another address were not covered either. They are now.
 - Broke the scripts, workflows and forms in 31 ways in temporary copies. The tests noticed 30. The missing one, a paid search in a private repository, is noticed now.
 - Ran the tests of the scripts with Node 22.20.0 too.
 - On Linux, Git passed over the hook in a second working folder, because the file was not marked as executable, and pushed. The mark is now part of the repository.

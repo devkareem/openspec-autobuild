@@ -1,0 +1,112 @@
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { git, put } from '../../test/helpers.js';
+import { commit, followGuide, push, stopped, withSearch } from './testing/project.js';
+
+const ready = () => withSearch('# made up\nBlue Heron\n');
+
+describe('what goes along with the files', () => {
+  it('searches everything that a tag says, also who made it', async () => {
+    const { folder, remote } = await ready();
+    const tag = (name: string, person: string, message: string, on = 'HEAD') =>
+      git(folder, '-c', `user.name=${person}`, 'tag', '-a', name, '-m', message, on);
+    tag('v1', 'Test', 'For Blue Heron');
+    tag('v2', 'Blue Heron', 'Fine');
+    tag('v3', 'Test', 'A tag of a tag', 'v2');
+    tag('blue-heron-1', 'Test', 'Fine');
+    for (const [name, message] of [
+      ['v1', 'the message of the tag v1: the name in line 2'],
+      ['v2', 'who made the tag v2: the name in line 2'],
+      ['v3', 'who made the tag v3: the name in line 2'],
+      ['blue-heron-1', 'the name of the tag b…-1: the name in line 2'],
+      ['blue-heron-1:refs/tags/v4', 'the name inside of the tag v4: the name in line 2'],
+    ] as const) {
+      const err = await stopped(folder, remote, 'origin', name);
+      expect(err).toContain(message);
+      expect(err).toMatch(/Next: .+git tag -d/);
+      expect(err).not.toMatch(/blue.heron(?!-1)/i);
+    }
+    // The advice helps: another name, and the tag again.
+    expect(await stopped(folder, remote, 'origin', 'v2')).toContain('git config user.name');
+    git(folder, 'tag', '-d', 'v2');
+    tag('v2', 'Red Kite', 'Fine');
+    expect((await push(folder, 'origin', 'v2')).code).toBe(0);
+  });
+
+  it('searches the tag that Git keeps in a commit after the merge of a signed tag', async () => {
+    const { folder, remote } = await ready();
+    const [tree, parent] = [
+      git(folder, 'rev-parse', 'HEAD^{tree}'),
+      git(folder, 'rev-parse', 'HEAD'),
+    ];
+    const person = 'Test <test@example.com> 1700000000 +0000';
+    const head = `tree ${tree}parent ${parent}author ${person}\ncommitter ${person}\n`;
+    const tag = `mergetag object ${parent.trim()}\n type commit\n tag v1\n tagger Blue Heron <a@example.com> 1700000000 +0000\n \n Words\n`;
+    put(join(folder, '.git/made-commit'), `${head}${tag}\nMerge a tag\n`);
+    const id = git(folder, 'hash-object', '-t', 'commit', '-w', '.git/made-commit').trim();
+    git(folder, 'reset', '--quiet', '--hard', id);
+    expect(await stopped(folder, remote)).toContain(
+      `the tag that was merged with the commit ${id.slice(0, 10)}: the name in line 2`,
+    );
+  });
+
+  it('says what to do about the name of a branch', async () => {
+    const { folder, remote } = await ready();
+    commit(folder, 'Fine');
+    const err = await stopped(folder, remote, 'origin', 'work:refs/heads/for-blue-heron');
+    expect(err).toContain('the name of the branch for-b…: the name in line 2 of your list\n');
+    expect(err).toMatch(
+      /Next: Give the branch another name there, with: git push .+HEAD:refs\/heads\//,
+    );
+    expect(err).not.toContain('Take it out of the commits');
+    expect((await push(folder, 'origin', 'HEAD:refs/heads/for-somebody')).code).toBe(0);
+  });
+
+  it('names one step for each kind of finding, and the guide only once', async () => {
+    const { folder, remote } = await ready();
+    git(
+      folder,
+      '-c',
+      'user.name=Blue Heron',
+      'commit',
+      '--quiet',
+      '--allow-empty',
+      '-m',
+      'Blue Heron',
+    );
+    const err = await stopped(folder, remote, 'origin', 'work:refs/heads/blue-heron');
+    const [, next = ''] = err.split('\nNext:\n');
+    const steps = next.split('\n').filter((line) => line.startsWith('  - '));
+    expect(steps).toEqual([
+      expect.stringMatching(/^ {2}- Give the branch another name there/),
+      expect.stringMatching(/^ {2}- Choose what your commits show/),
+      expect.stringMatching(/^ {2}- Take it out of the commits/),
+    ]);
+    expect(err.split('CONTRIBUTING.md')).toHaveLength(2);
+  });
+
+  it('stops at a new author who is on the list, and the steps help', async () => {
+    const { folder, remote } = await ready();
+    git(folder, 'config', 'user.name', 'Blue Heron');
+    git(folder, '-c', 'user.name=Blue Heron', 'commit', '--quiet', '--allow-empty', '-m', 'One');
+    put(join(folder, 'a.txt'), 'a');
+    git(folder, 'add', '-A');
+    git(folder, '-c', 'user.name=Blue Heron', 'commit', '--quiet', '-m', 'Two');
+    const err = await stopped(folder, remote);
+    expect(err).toMatch(
+      /who wrote the commit [0-9a-f]{10}: the name in line 2 of your list, and 1 more place\n/,
+    );
+    expect(err).toMatch(
+      /Next: Choose what your commits show, with: git config user\.name .+Then make the commits anew/,
+    );
+    expect(err).not.toMatch(/blue.heron/i);
+    // Without the first half of the advice, the new commit has the same author.
+    await followGuide(folder, 'It is in the commits of your branch');
+    await stopped(folder, remote);
+    git(folder, 'config', 'user.name', 'Red Kite');
+    await followGuide(folder, 'It is in the commits of your branch');
+    const { code, err: more } = await push(folder, 'origin', 'work');
+    expect(code, more).toBe(0);
+    expect(git(remote, 'log', '--format=%an', 'work')).toBe('Red Kite\nTest\n');
+  });
+});

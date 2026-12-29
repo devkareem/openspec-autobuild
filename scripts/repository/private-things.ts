@@ -1,5 +1,6 @@
 // What counts as private. General things are known by their form: keys, mail addresses and home
 // folders. Names are known only from a list on the owner's computer.
+import { isUtf8 } from 'node:buffer';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { Problem } from '../../src/messages/index.ts';
@@ -17,6 +18,7 @@ export interface Name {
 export interface Hit {
   what: string;
   index: number;
+  length: number;
 }
 
 /**
@@ -68,13 +70,17 @@ const HOME = new RegExp(
   [
     // C:\Users\..., also with / or doubled signs, and the way an address writes them.
     String.raw`(?<![A-Za-z])[A-Za-z](?::|%3[Aa])(?:[\\/]|%5[Cc]|%2[Ff])+[Uu][Ss][Ee][Rr][Ss](?:[\\/]|%5[Cc]|%2[Ff])+${OWNER}`,
-    // /Users/... of macOS, /home/... of Linux, and /c/Users/... or /mnt/c/Users/... on Windows.
-    String.raw`(?<![\w.~/\\-])(?:(?:\/mnt|\/cygdrive)?\/[a-z])?(?:\\?\/)+(?:Users|home)(?:\\?\/)+${OWNER}`,
+    // /Users/... of macOS and /home/... of Linux, also below the places where some systems keep them.
+    String.raw`(?<![\w.~/\\-])(?:\/(?:var|usr|export|host|hostfs|System\/Volumes\/Data))?(?:\\?\/)+(?:Users|home)(?:\\?\/)+${OWNER}`,
+    // The same folder of Windows in Git Bash, Cygwin, WSL and Docker Desktop: /c/Users/..., /mnt/c/Users/...
+    String.raw`(?<![\w.~/\\-])(?:\/(?:mnt|cygdrive|host_mnt|run\/desktop\/mnt\/host))?\/[A-Za-z]\/[Uu]sers\/+${OWNER}`,
+    // Linux inside of Windows, with / instead of \.
+    String.raw`\/\/wsl(?:\.localhost|\$)\/[^\/\s"'\x60<>|]+\/+home\/+${OWNER}`,
     String.raw`%2[Ff](?:Users|home)%2[Ff]${OWNER}`,
     // \home\... and \Users\... in a network path, such as the one of Linux inside of Windows.
     String.raw`(?<!\\)\\+(?:[Uu]sers|home)\\+${OWNER}`,
     // Claude Code makes one name out of a path for the folder of a project.
-    String.raw`(?:(?<![A-Za-z])[A-Za-z]--|projects[\\/]+-)(?:Users|home)-([^\\/\s"'\x60<>.-]+)`,
+    String.raw`(?:(?<![A-Za-z])[A-Za-z]--|projects[\\/]+-(?:mnt-)?(?:[a-z]-)?)(?:Users|home)-([^\\/\s"'\x60<>.-]+)`,
   ].join('|'),
   'g',
 );
@@ -86,30 +92,51 @@ function general(text: string): Hit[] {
   const hits: Hit[] = [];
   for (const [what, form] of KEYS)
     for (const { 0: key, index } of text.matchAll(form))
-      hits.push({ what: `${what} (${start(key, 4)})`, index });
+      hits.push({ what: `${what} (${start(key, 4)})`, index, length: key.length });
   for (const { 0: mail, index } of text.matchAll(MAIL))
     if (!NOBODYS_MAIL.some((form) => form.test(mail)))
-      hits.push({ what: `a mail address (${start(mail)})`, index });
+      hits.push({ what: `a mail address (${start(mail)})`, index, length: mail.length });
   for (const match of text.matchAll(HOME)) {
     const name = (match.slice(1).find(Boolean) ?? '').replace(/[.!]+$/, '');
     if (/[\p{L}\p{N}]/u.test(name) && !NOBODYS_HOME.test(name))
-      hits.push({ what: `the home folder of a person (${start(name)})`, index: match.index });
+      hits.push({
+        what: `the home folder of a person (${start(name)})`,
+        index: match.index,
+        length: match[0].length,
+      });
   }
   return hits;
 }
 
 const named = (text: string, names: readonly Name[]): Hit[] =>
   names.flatMap(({ line, form }) =>
-    [...text.matchAll(form)].map(({ index }) => ({
+    [...text.matchAll(form)].map(({ 0: { length }, index }) => ({
       what: `the name in line ${line} of your list`,
       index,
+      length,
     })),
   );
+
+/** Only the names from the list, for who wrote something. An address belongs to every commit. */
+export const lookForNames = (text: string, names: readonly Name[]): string[] => [
+  ...new Set(named(text.normalize('NFC'), names).map(({ what }) => what)),
+];
 
 /** Everything private in a text. Letters with accents are written in two ways, and both count. */
 export function look(text: string, names: readonly Name[]): Hit[] {
   const plain = text.normalize('NFC');
   return [...named(plain, names), ...general(plain)].sort((a, b) => a.index - b.index);
+}
+
+/** The text without what is private in it, for a message that can be pasted somewhere. */
+export function hide(text: string, names: readonly Name[]): string {
+  const plain = text.normalize('NFC');
+  let [shown, from] = ['', 0];
+  for (const { index, length } of look(plain, names)) {
+    if (index >= from) shown += plain.slice(from, index) + start(plain.slice(index));
+    from = Math.max(from, index + length);
+  }
+  return shown + plain.slice(from);
 }
 
 /** The same for the bytes of a file, with the line of each hit. */
@@ -119,33 +146,45 @@ export function lookInFile(
 ): { hits: { what: string; line?: number }[]; readable: boolean } {
   const text = decode(content).normalize('NFC');
   if (!text.includes('\0')) {
-    let [line, next] = [1, text.indexOf('\n')];
-    return {
-      readable: true,
-      hits: look(text, names).map(({ what, index }) => {
-        for (; next !== -1 && next < index; next = text.indexOf('\n', next + 1)) line++;
-        return { what, line };
-      }),
-    };
+    const hits = withLines(text, names);
+    // Older programs on Windows write a letter with an accent as one byte.
+    if (!hasMark(content) && !isUtf8(content))
+      for (const hit of withLines(new TextDecoder('windows-1252').decode(content), names))
+        if (!hits.some(({ what, line }) => what === hit.what && line === hit.line)) hits.push(hit);
+    return { readable: true, hits };
   }
   // A picture or a program. Its texts are read, but nobody can read here what a picture shows.
   // Inside of it, each letter can have an empty byte next to it. Other empty bytes end a text.
   const dense = text.replace(/([\x20-\x7e])\0(?=[\x20-\x7e](?:[^\x20-\x7e]|$))/g, '$1');
   const words = (dense.match(/[\x20-\x7e]{8,}/g) ?? []).join('\n');
-  return {
-    readable: false,
-    hits: [...named(dense, names), ...general(words)].map(({ what }) => ({ what })),
-  };
+  const found = [...named(dense, names), ...general(words)].map(({ what }) => what);
+  // It can also be a text in UTF-16 without a mark at its start, in a script without these letters.
+  for (const wide of [content, swapped(content)])
+    for (const what of lookForNames(wide.toString('utf16le'), names))
+      if (!found.includes(what)) found.push(what);
+  return { readable: false, hits: found.map((what) => ({ what })) };
 }
+
+function withLines(text: string, names: readonly Name[]): { what: string; line: number }[] {
+  const plain = text.normalize('NFC');
+  let [line, next] = [1, plain.indexOf('\n')];
+  return look(plain, names).map(({ what, index }) => {
+    for (; next !== -1 && next < index; next = plain.indexOf('\n', next + 1)) line++;
+    return { what, line };
+  });
+}
+
+/** The two bytes at the start of UTF-16 say which half of each letter comes first. */
+const hasMark = (content: Buffer) =>
+  (content[0] === 0xff && content[1] === 0xfe) || (content[0] === 0xfe && content[1] === 0xff);
+
+const swapped = (content: Buffer) =>
+  Buffer.from(content.subarray(0, content.length - (content.length % 2))).swap16();
 
 /** PowerShell on Windows writes UTF-16 by itself, and a search for plain bytes would miss it. */
 function decode(content: Buffer): string {
-  if (content[0] === 0xff && content[1] === 0xfe) return content.toString('utf16le', 2);
-  if (content[0] === 0xfe && content[1] === 0xff)
-    return Buffer.from(content.subarray(2, content.length - (content.length % 2)))
-      .swap16()
-      .toString('utf16le');
-  return content.toString('utf8');
+  if (!hasMark(content)) return content.toString('utf8');
+  return (content[0] === 0xff ? content : swapped(content)).toString('utf16le', 2);
 }
 
 /** "Green Door" also finds green-door, green_door and GreenDoor. */

@@ -24,7 +24,7 @@ This repository is public or will be. What was pushed once can be read by others
    pnpm hook:on
    ```
 
-   The search belongs to the files of the project. So it does not run while you are on an older branch without the folder `.githooks`.
+   If you have hooks of your own, this command changes nothing, and says how to keep both. The search belongs to the files of the project. So it does not run while you are on an older branch without the folder `.githooks`.
 
 Keys, mail addresses and home folders are found without a list. To search at any time, also what is not committed yet:
 
@@ -38,19 +38,45 @@ Your commits show your name and your mail address. GitHub gives out an address f
 
 ## When the search finds something
 
-A new commit that removes it does not help, because the old commits are sent along. While they are only on your computer, make one new commit out of the present state:
+The message says what to change for what it found: a file, a commit, the name of a branch, a tag, or who wrote a commit. The rest of this part is about commits.
 
-1. Remove the private thing from your files.
-2. Put your commits together. This keeps your files as they are:
+### It is in the commits of your branch
+
+A new commit that removes it does not help, because the old commits are sent along. So make one new commit out of all commits of your branch:
+
+1. Remove the private thing from your files. If the message is about who wrote the commits, set another name or address first, with `git config user.name` or `git config user.email`.
+2. Put your commits together. This goes back to where your branch began, so the work of others stays:
 
    ```bash
-   git reset --soft origin/main
+   git reset --soft $(git merge-base origin/main HEAD)
    git commit -a -m "What you changed"
    ```
 
-3. Search again with `pnpm search:private`.
+   It works in PowerShell and in the shells of macOS, Linux and Git, but not in the old command prompt of Windows.
 
-If a key was ever pushed, make a new one and turn the old one off first. If the search is wrong and the text belongs to nobody, add it to the lists at the top of `scripts/repository/private-things.ts`, in the same change.
+3. Search again with `pnpm search:private`, and push. If the branch was pushed before, push it with `--force-with-lease`.
+
+If a key was ever pushed, turn it off and make a new one, before anything else.
+
+### When nothing was pushed yet
+
+Before the first push of all, the main branch can still get a new history. Go to the branch `main`, remove the private thing from your files, and run:
+
+```bash
+git branch -m main old
+git checkout --orphan main
+git commit -a -m "Start"
+```
+
+The main branch then has one commit with your files as they are. It shows the name and the address that are set now. The old commits stay on this computer, in the branch `old`. Never push that one.
+
+### It is in the main branch already
+
+Then everybody who can see the repository can read it, and no push takes it back. The search lists it and lets your push through. If it is a key, turn it off and make a new one. Before a private repository becomes public, this is the time for a new one with a new history.
+
+### The search is wrong
+
+If the text belongs to nobody, add it to the lists at the top of `scripts/repository/private-things.ts`, in the same change. Then everybody can see the decision.
 
 ## Propose a change
 

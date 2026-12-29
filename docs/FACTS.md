@@ -60,6 +60,8 @@ Tested on 2026-12-29 with Git 2.47.0 on Windows and in a Linux container.
 | Fact | How we know |
 |---|---|
 | Git on Linux passes over a hook that is not marked as executable, prints only a hint, and pushes all the same. On Windows the mark has no meaning, and is set with `git add --chmod=+x` | Tested |
+| After the merge of a signed tag, the head of the commit holds the whole tag, with its text and who made it. `git log` does not show it | Read: https://git-scm.com/docs/gitformat-signature |
+| `core.hooksPath` replaces the hooks in `.git/hooks`. Git runs those of one folder only, and says nothing about the others | Tested |
 | The `git.exe` in the folder `mingw64\bin` of Git for Windows crashes with code 0xC0000005 at a hook when no `sh` is in PATH. The one in the folder `cmd` finds it by itself | Tested |
 | Node 22.20 starts a TypeScript file without a build when its imports end in `.ts` and it has only types that can be removed. This needs Node 22.18 or newer | Tested with 22.24.0, and read: https://nodejs.org/docs/latest-v22.x/api/typescript.html |
 
@@ -80,6 +82,7 @@ Read on 2026-12-29.
 | GitHub can take such a rule for a private repository and not follow it. The website says so to an organization without a paid plan. So a rule that is there does not prove that it works | Read in a public question: https://github.com/orgs/community/discussions/184363 |
 | A required check counts as passed when its job was left out by a condition, or because a job that it waits for failed | Read: https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks |
 | For a required check, GitHub looks only at the newest run of each workflow. So a push and a proposed change need workflows of their own when they check different systems | Read: the same page |
+| The message of a merge on GitHub has the number and the title of the proposed change, unless a setting says something else. So words from the website can get into the main branch | Read: https://docs.github.com/en/rest/repos/repos, at `merge_commit_title` and `merge_commit_message` |
 | A job from a shared workflow is called `<job that starts it> / <job>`, also as a required check | Seen in the public answers of GitHub for its own repository actions/setup-node |
 | The search for secrets runs by itself and for free in public repositories. Private ones of a person do not have it. For private ones of an organization it is part of a paid product | Read: https://docs.github.com/en/code-security/concepts/secret-security/about-secret-scanning |
 | Private reports of security problems work only in public repositories, and have to be turned on | Read: https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configuring-private-vulnerability-reporting-for-a-repository |

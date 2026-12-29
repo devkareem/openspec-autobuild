@@ -1,6 +1,6 @@
 // Turns on the search before each push, for this copy of the repository: pnpm hook:on
-import { chmodSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, existsSync, readdirSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Problem } from '../../src/messages/index.ts';
 import { git, topOf } from './git.ts';
@@ -16,13 +16,32 @@ const setting = (top: string, ...where: string[]) =>
 
 export const isOn = (top: string) => setting(top) === HOOKS;
 
-export function turnOn(top: string): void {
-  const other = setting(top, '--local');
-  if (other && other !== HOOKS)
-    throw new Problem(
-      `This repository already takes its hooks from ${other}, so the search was not turned on.`,
-      `If you do not need those, run: git config --unset core.hooksPath. Then try again.`,
+/** The hooks that Git runs in this copy now, except the samples that it makes itself. */
+function ownHooks(folder: string): string[] {
+  if (!existsSync(folder)) return [];
+  return readdirSync(folder, { withFileTypes: true })
+    .filter((entry) => !entry.isDirectory() && !/\.\w+$/.test(entry.name))
+    .map(({ name }) => name)
+    .filter(
+      (name) => process.platform === 'win32' || (statSync(join(folder, name)).mode & 0o111) !== 0,
     );
+}
+
+/** Why the search cannot be turned on without a decision of the person, or nothing. */
+export function obstacle(top: string): Problem | undefined {
+  if (isOn(top)) return undefined;
+  const folder = resolve(top, git(top, ['rev-parse', '--git-path', 'hooks']));
+  const own = ownHooks(folder);
+  if (!own.length && !setting(top, '--local')) return undefined;
+  return new Problem(
+    `This copy already has hooks in ${folder}${own.length ? `: ${own.join(', ')}` : ''}. Git runs the hooks of one folder only, so the search was not turned on.`,
+    `To keep yours, let your own pre-push hook run this line: sh ${HOOKS}/pre-push "$@". If you do not need them, move them away, or run: git config --unset core.hooksPath. Then try again.`,
+  );
+}
+
+export function turnOn(top: string): void {
+  const problem = obstacle(top);
+  if (problem) throw problem;
   // On Linux and macOS, Git passes over a hook that may not be started, and pushes all the same.
   if (process.platform !== 'win32') chmodSync(join(top, HOOKS, 'pre-push'), 0o755);
   git(top, ['config', '--local', 'core.hooksPath', HOOKS]);

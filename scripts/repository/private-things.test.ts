@@ -3,7 +3,7 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, newFolder, put } from '../../test/helpers.js';
-import { look, lookInFile, readNames } from './private-things.ts';
+import { hide, look, lookInFile, readNames } from './private-things.ts';
 
 const dashes = '-'.repeat(5);
 const letters = (length: number) => 'aB3dE5gH7jK9'.repeat(10).slice(0, length);
@@ -91,6 +91,14 @@ describe('home folders are found', () => {
     of('-', 'C-', 'Users', 'maria', 'shop'),
     of('/', '.claude', 'projects', of('-', '', 'home', 'maria', 'shop')),
     of('/', 'PATH=/bin:', 'home', 'maria', 'bin'),
+    of('/', '', '', 'wsl.localhost', 'Ubuntu', 'home', 'maria', 'x'),
+    of('/', '', '', 'wsl$', 'Ubuntu-24.04', 'home', 'maria'),
+    of('/', '', 'run', 'desktop', 'mnt', 'host', 'c', 'Users', 'maria', 'x'),
+    of('/', '', 'host_mnt', 'c', 'Users', 'maria'),
+    of('/', '', 'mnt', 'c', 'users', 'maria'),
+    of('/', '', 'var', 'home', 'maria', 'x'),
+    of('/', '', 'System', 'Volumes', 'Data', 'Users', 'maria'),
+    of('/', '.claude', 'projects', of('-', '', 'mnt', 'c', 'Users', 'maria', 'shop')),
   ])('form %#', (path) => {
     for (const text of [path, `"${path}"`, `at run (${path})`])
       expect(whats(text)).toEqual(['the home folder of a person (m…)']);
@@ -138,6 +146,12 @@ describe('names from the list are found', () => {
     ]);
   });
 
+  it('and hidden in what a message repeats', () => {
+    const mail = ['maria', 'heron.com'].join('@');
+    expect(hide(`docs/Blue Heron/BLUE_HERON ${mail}/a.md`, names)).toBe('docs/B…/B… m…/a.md');
+    expect(hide('docs/plan.md', names)).toBe('docs/plan.md');
+  });
+
   it('and nothing else', () => {
     expect(names).toHaveLength(3);
     expect(look('blue sky, a heron, --- and c (old)', names)).toEqual([]);
@@ -167,6 +181,29 @@ describe('files of every kind are read', () => {
     expect(lookInFile(little, names)).toEqual({ readable: true, hits: [{ what, line: 3 }] });
     const big = Buffer.from(little).swap16();
     expect(lookInFile(big, names)).toEqual({ readable: true, hits: [{ what, line: 3 }] });
+  });
+
+  it('also with letters as older programs on Windows write them', () => {
+    const list = newFolder();
+    git(list, 'init', '--quiet');
+    put(join(list, '.autobuild/private-names.txt'), 'Café Größe\nСиняя Цапля\n');
+    const old = Buffer.from('one\nfor Café Größe\n', 'latin1');
+    const accents = readNames(list);
+    expect(lookInFile(old, accents)).toEqual({
+      readable: true,
+      hits: [{ what: 'the name in line 1 of your list', line: 2 }],
+    });
+    // One letter in the old way does not hide the rest of the file.
+    const both = Buffer.concat([Buffer.from('für Café Größe\n'), Buffer.from('Größe\n', 'latin1')]);
+    expect(lookInFile(both, accents).hits).toEqual([
+      { what: 'the name in line 1 of your list', line: 1 },
+    ]);
+    // UTF-16 without a mark, in letters that are not those of English.
+    const wide = Buffer.from('для Синяя Цапля\n', 'utf16le');
+    for (const content of [wide, Buffer.from(wide).swap16()])
+      expect(lookInFile(content, accents).hits).toEqual([
+        { what: 'the name in line 2 of your list' },
+      ]);
   });
 
   it('also the texts inside of a picture, which nobody can search otherwise', () => {
