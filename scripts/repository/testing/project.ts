@@ -151,6 +151,9 @@ interface Call {
   body: Record<string, unknown>;
 }
 
+/** What a person types, or what happens before that while the question is open. */
+type TypedAnswer = string | (() => string | Promise<string>);
+
 /** A GitHub that is played by ./gh.ts, with its state and everything it was asked. */
 export class PlayedGitHub {
   readonly address = emptyRemote();
@@ -208,20 +211,28 @@ export class PlayedGitHub {
    * The same like a person: each answer comes when its question stands there, and settings get only
    * Enter. What a function does happens while the question is open.
    */
-  talk(folder: string, ...answers: (string | (() => string))[]): Promise<Answer> {
+  talk(folder: string, ...answers: (TypedAnswer | Record<string, TypedAnswer>)[]): Promise<Answer> {
     return new Promise((resolve, reject) => {
       const child = spawn(process.execPath, [join(folder, 'scripts/repository/set-up.ts')], {
         cwd: folder,
         env: environment([this.#program, ...forHooks()], { PLAYED_GITHUB: this.#folder }),
       });
       const text = { out: '', err: '' };
-      const open = [...answers];
+      const open = answers.filter((one) => typeof one !== 'object');
+      const settings = Object.assign(
+        {},
+        ...answers.filter((one) => typeof one === 'object'),
+      ) as Record<string, TypedAnswer>;
       child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
         text.out += chunk;
         // Only a question leaves the line open.
         if (!text.out.endsWith(': ')) return;
-        const answer = text.out.endsWith('Type "yes" to do it: ') ? (open.shift() ?? '') : '';
-        child.stdin.write(`${typeof answer === 'string' ? answer : answer()}\n`);
+        const question = text.out.split('\n').at(-1)?.trim().slice(0, -1) ?? '';
+        const answer = question.endsWith('Type "yes" to do it') ? open.shift() : settings[question];
+        void Promise.resolve(typeof answer === 'function' ? answer() : (answer ?? '')).then(
+          (typed) => child.stdin.write(`${typed}\n`),
+          reject,
+        );
       });
       child.stderr.setEncoding('utf8').on('data', (chunk: string) => (text.err += chunk));
       child.on('error', reject);

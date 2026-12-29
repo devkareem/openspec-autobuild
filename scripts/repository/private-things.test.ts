@@ -1,5 +1,6 @@
 // Made-up keys, folders and addresses are put together from pieces. So no file looks as if it holds a
 // real one, and the search does not stop at its own tests.
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, newFolder, put } from '../../test/helpers.js';
@@ -22,6 +23,18 @@ describe('keys are found', () => {
     ['Slack', ['xoxb', '1234567890', letters(12)].join('-')],
     ['Stripe', ['sk', 'live', letters(24)].join('_')],
     ['Hugging Face', ['hf', letters(34)].join('_')],
+    ['an AI service', ['xai', letters(80)].join('-')],
+    ['an AI service', ['gsk', letters(52)].join('_')],
+    ['SendGrid', ['SG', letters(22), letters(43)].join('.')],
+    ['DigitalOcean', ['dop', 'v1', 'a1b2'.repeat(16)].join('_')],
+    ['Google', ['GOCSPX', letters(28)].join('-')],
+    ['Slack', ['xapp', '1', 'A0123456789', '1234567890', letters(24)].join('-')],
+    [
+      'Slack',
+      ['https://hooks.slack.com', 'services', 'T0123456789', 'B0123456789', letters(24)].join('/'),
+    ],
+    ['PyPI', ['pypi', `AgE${letters(60)}`].join('-')],
+    ['Shopify', ['shpat', 'a1b2'.repeat(8)].join('_')],
   ])('of %s', (maker, key) => {
     for (const text of [key, `KEY="${key}"`, `{"key":"${key}"}`, `x\n  ${key}\n`]) {
       expect(whats(text)).toEqual([expect.stringContaining(`a key of ${maker}`)]);
@@ -34,6 +47,8 @@ describe('keys are found', () => {
     ['a private key', `${dashes}BEGIN OPENSSH PRIVATE KEY${dashes}`],
     ['a private key', `${dashes}BEGIN PRIVATE KEY${dashes}`],
     ['a sign-in token', ['eyJhbGciOiJIUzI1', 'eyJzdWIiOiIxMjM0', letters(20)].join('.')],
+    ['a key of Amazon', `aws_secret_access_key = ${letters(20)}/${letters(19)}`],
+    ['a key of Amazon', `"AWS_SECRET_ACCESS_KEY": "${letters(40)}"`],
     ['a password in an address', ['postgres://admin', 'hunter2@db:5432/shop'].join(':')],
   ])('as %s', (what, text) => {
     expect(whats(text)).toEqual([expect.stringContaining(what)]);
@@ -98,6 +113,12 @@ describe('home folders are found', () => {
     of('/', '', 'mnt', 'c', 'users', 'maria'),
     of('/', '', 'var', 'home', 'maria', 'x'),
     of('/', '', 'System', 'Volumes', 'Data', 'Users', 'maria'),
+    of('/', 'vscode-remote:', '', 'wsl+Ubuntu', 'home', 'maria', 'x'),
+    of('/', '-v', 'home', 'maria:', 'x'),
+    of('/', '-I', 'home', 'maria', 'include'),
+    of('\\', '-IC:', 'Users', 'maria', 'include'),
+    of('/', '\u001b[32m', 'home', 'maria'),
+    of('\\', '[1;32mC:', 'Users', 'maria'),
     of('/', '.claude', 'projects', of('-', '', 'mnt', 'c', 'Users', 'maria', 'shop')),
   ])('form %#', (path) => {
     for (const text of [path, `"${path}"`, `at run (${path})`])
@@ -115,6 +136,8 @@ describe('home folders are found', () => {
     of('/', 'https://example.com', 'home', 'start'),
     of('/', 'GET ', 'users', 'octocat'),
     of('/', 'src', 'home', 'page.ts'),
+    of('/', 'http:', '', 'users', 'octocat'),
+    of('/', 'my-app', 'home', 'start'),
     '--home-color: blue',
   ])('and number %# is nobody’s', (text) => {
     expect(whats(text)).toEqual([]);
@@ -125,7 +148,8 @@ describe('names from the list are found', () => {
   const list = (text: string | Buffer) => {
     const folder = newFolder();
     git(folder, 'init', '--quiet');
-    put(join(folder, '.autobuild/private-names.txt'), text.toString('latin1' as never));
+    put(join(folder, '.autobuild/private-names.txt'), '');
+    writeFileSync(join(folder, '.autobuild/private-names.txt'), text);
     return readNames(folder);
   };
   const names = list('# customers\n\n  Blue Heron  \r\nCafé Größe\nc++ (old)\n---\n');
@@ -150,6 +174,39 @@ describe('names from the list are found', () => {
     const mail = ['maria', 'heron.com'].join('@');
     expect(hide(`docs/Blue Heron/BLUE_HERON ${mail}/a.md`, names)).toBe('docs/B…/B… m…/a.md');
     expect(hide('docs/plan.md', names)).toBe('docs/plan.md');
+  });
+
+  it('from a list that Windows wrote, and never guessed', () => {
+    const text = 'Café Größe\r\n';
+    for (const fine of [text, `\ufeff${text}`, Buffer.from(`\ufeff${text}`, 'utf16le')])
+      expect(look('Café Größe', list(fine))).toHaveLength(1);
+    for (const unsure of [
+      Buffer.from(text, 'latin1'),
+      Buffer.from(text, 'utf16le'),
+      'Caf\ufffd Gr\ufffd\ufffde\n',
+    ])
+      expect(() => list(unsure)).toThrow(/is not saved as UTF-8/);
+  });
+
+  it('and a short one only as a word of its own', () => {
+    const short = list('Tim\nAnna\nBlue Heron\nМаша\n');
+    const count = (text: string) => look(text, short).length;
+    for (const word of ['It is time to optimize', 'timing', 'Savannah', 'a hosanna', 'машар'])
+      expect(count(word), word).toBe(0);
+    for (const word of [
+      'Tim',
+      'for tim.',
+      'TIM_KEY',
+      'tim-2',
+      'TimProject',
+      'forTim',
+      'tim2',
+      'mail/anna/x',
+      'AnnaShop',
+      'для Маша',
+    ])
+      expect(count(word), word).toBe(1);
+    expect(count('blueheronapp.example.com')).toBe(1);
   });
 
   it('and nothing else', () => {
@@ -189,8 +246,9 @@ describe('files of every kind are read', () => {
     put(join(list, '.autobuild/private-names.txt'), 'Café Größe\nСиняя Цапля\n');
     const old = Buffer.from('one\nfor Café Größe\n', 'latin1');
     const accents = readNames(list);
+    // Which letters these bytes mean depends on the computer, so a person has to look at the file too.
     expect(lookInFile(old, accents)).toEqual({
-      readable: true,
+      readable: false,
       hits: [{ what: 'the name in line 1 of your list', line: 2 }],
     });
     // One letter in the old way does not hide the rest of the file.

@@ -2,8 +2,9 @@
 // <local name> <local id> <remote name> <remote id>. An exit code other than 0 stops the push.
 import { readFileSync } from 'node:fs';
 import { oneLine, Problem } from '../../src/messages/index.ts';
-import { commitOf, git, MAIN, ofGitHub, topOf, withoutSignIn } from './git.ts';
-import { asLine, commitsOf, tagOf } from './history.ts';
+import { isGitHub, isSame, whereIs } from './address.ts';
+import { commitOf, git, MAIN, topOf, withoutSignIn } from './git.ts';
+import { asLine, tagOf, type Commit } from './history.ts';
 import { FIRST_PUSH } from './hook.ts';
 import { hide, look, lookForNames, readNames, type Name } from './private-things.ts';
 import {
@@ -16,6 +17,7 @@ import {
   short,
   summary,
   type Finding,
+  type HistoryResult,
   type Kind,
 } from './search.ts';
 
@@ -53,17 +55,37 @@ function ask(top: string, name: string, address: string): Remote {
   }
 }
 
-/** Where the project lives. Another remote, such as a copy on a disk, has no rules of its own. */
-const isProject = ({ name, address }: Remote) => name === 'origin' || ofGitHub(address) !== null;
+/**
+ * Is this where the project lives? That is "origin", everything on GitHub, and every other name or
+ * address for the same place. Another remote, such as a copy on a disk, has no rules of its own.
+ */
+async function isProject(top: string, name: string, address: string): Promise<boolean> {
+  if (name === 'origin') return true;
+  const there = await whereIs(top, address);
+  if (isGitHub(there)) return true;
+  const known = [[], ['--push']].flatMap((kind) =>
+    git(top, ['remote', 'get-url', ...kind, '--all', 'origin'], { allow: [2] }).split('\n'),
+  );
+  for (const one of new Set(known.filter(Boolean)))
+    if (isSame(there, await whereIs(top, one))) return true;
+  return false;
+}
 
-/** The main branch changes only through a proposed change, except for the first push of all. */
-function protectMain(sent: readonly Sent[], remote: Remote): void {
-  const main = sent.find(({ remoteName }) => remoteName === branch);
+const mainOf = (sent: readonly Sent[]) => sent.find(({ remoteName }) => remoteName === branch);
+
+/** The main branch changes only through a proposed change. */
+function protectMain(sent: readonly Sent[], name: string): void {
+  const main = mainOf(sent);
   if (main && !NONE.test(main.remoteId))
     throw new Problem(
       `Nothing was pushed, because the branch ${MAIN} changes only through a proposed change that passed all checks.`,
-      `Push your work as a branch of its own, with: git push ${oneLine(withoutSignIn(remote.name))} HEAD:refs/heads/<name of your branch>. Then open a pull request for it on GitHub.`,
+      `Push your work as a branch of its own, with: git push ${oneLine(withoutSignIn(name))} HEAD:refs/heads/<name of your branch>. Then open a pull request for it on GitHub.`,
     );
+}
+
+/** Only the script does the first push of all, after it asked. */
+function protectFirstPush(sent: readonly Sent[], remote: Remote): void {
+  const main = mainOf(sent);
   if (main ? !isAgreed(main) : !remote.main)
     throw new Problem(
       `Nothing was pushed, because the branch ${MAIN} does not exist at ${oneLine(withoutSignIn(remote.address))} yet, and the first push shows the whole history.`,
@@ -91,7 +113,9 @@ function aroundTheCommits(top: string, sent: readonly Sent[], names: readonly Na
       `the name of the ${isTag ? 'tag' : 'branch'} ${shown}`,
       all(name),
     );
-    for (let tag = tagOf(top, localId); tag; tag = tagOf(top, tag.object)) {
+    // Git takes only commits as a branch.
+    let tag = remoteName.startsWith('refs/heads/') ? undefined : tagOf(top, localId);
+    for (; tag; tag = tagOf(top, tag.object)) {
       if (tag.name !== name) add('tag', `the name inside of the tag ${shown}`, all(tag.name));
       add('tag', `the message of the tag ${shown}`, all(tag.message));
       if (tag.tagger)
@@ -102,22 +126,14 @@ function aroundTheCommits(top: string, sent: readonly Sent[], names: readonly Na
 }
 
 /** Those who wrote a new commit and are on the list, unless the main branch there shows them already. */
-function writers(
-  top: string,
-  sent: readonly Sent[],
-  names: readonly Name[],
-  known: string,
-): Finding[] {
-  const peopleIn = (commits: ReturnType<typeof commitsOf>) =>
+function writers({ fresh, there }: HistoryResult, names: readonly Name[]): Finding[] {
+  const peopleIn = (commits: readonly Commit[]) =>
     commits.flatMap(({ id, author, committer }) =>
       [...new Set([asLine(author), asLine(committer)])].map((person) => ({ id, person })),
     );
-  const visible = new Set(
-    known ? peopleIn(commitsOf(top, [known])).map(({ person }) => person) : [],
-  );
+  const visible = new Set(peopleIn(there).map(({ person }) => person));
   const findings = new Map<string, Finding>();
-  const revisions = [...sent.map(({ localId }) => localId), ...(known ? ['--not', known] : [])];
-  for (const { id, person } of peopleIn(commitsOf(top, revisions))) {
+  for (const { id, person } of peopleIn(fresh)) {
     if (visible.has(person)) continue;
     for (const what of lookForNames(person, names)) {
       const one = findings.get(what);
@@ -134,7 +150,7 @@ function writers(
   return [...findings.values()];
 }
 
-function beforePush(name: string, address: string, lines: string): void {
+async function beforePush(name: string, address: string, lines: string): Promise<void> {
   const top = topOf(process.cwd());
   const all = lines
     .split('\n')
@@ -144,8 +160,10 @@ function beforePush(name: string, address: string, lines: string): void {
       return { localId, remoteName, remoteId };
     });
   if (!all.length) return;
+  const project = await isProject(top, name, address);
+  if (project) protectMain(all, name);
   const remote = ask(top, name, address);
-  if (isProject(remote)) protectMain(all, remote);
+  if (project) protectFirstPush(all, remote);
   const sent = all.filter(({ localId }) => !NONE.test(localId));
   if (!sent.length) return;
   const strange = sent.find(({ localId }) => !commitOf(top, localId));
@@ -160,7 +178,7 @@ function beforePush(name: string, address: string, lines: string): void {
   const result = searchHistory(top, ids, names, known);
   const findings = [
     ...aroundTheCommits(top, sent, names),
-    ...(sent.some(isAgreed) ? [] : writers(top, sent, names, known)),
+    ...(sent.some(isAgreed) ? [] : writers(result, names)),
     ...result.findings,
   ];
   if (!findings.length) {
@@ -172,7 +190,7 @@ function beforePush(name: string, address: string, lines: string): void {
     next.unshift(
       `Run: git fetch ${oneLine(withoutSignIn(name))}. The main branch there has commits that are not here, and what they show already is no finding. Push again, and go on here only if this stays.`,
     );
-  if (!isProject(remote))
+  if (!project)
     next.push(
       'This remote is not the project on GitHub. If only you can see it, you can decide to pass by the search, with: git push --no-verify.',
     );
@@ -184,7 +202,7 @@ function beforePush(name: string, address: string, lines: string): void {
 
 const [remote = '', address = ''] = process.argv.slice(2);
 try {
-  beforePush(remote, address, readFileSync(0, 'utf8'));
+  await beforePush(remote, address, readFileSync(0, 'utf8'));
 } catch (error) {
   explain(error);
 }

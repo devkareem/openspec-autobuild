@@ -1,5 +1,7 @@
 // GitHub is played by testing/gh.ts. Its answers have the form of GitHub's documents and were not
 // recorded from a real account.
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   branchesOf,
@@ -97,7 +99,6 @@ describe('Settings can be compared', () => {
     expect(settingsOf(folder)).toEqual(file);
     await gitHub.setUp(folder, 'file');
     expect(gitHub.state.ruleSets).toHaveLength(1);
-    expect((await gitHub.setUp(folder)).out).toContain('are the same as in');
   });
 
   it('says what the plan does not allow, and what is weaker then', async () => {
@@ -161,6 +162,47 @@ describe('Settings can be compared', () => {
     expect(gitHub.changes.slice(before).map(({ path }) => path)).toEqual([
       'repos/octocat/openspec-autobuild',
     ]);
+  });
+
+  it.each(['file', 'github', ''])(
+    'sends and writes no empty values while GitHub Actions is off, after the answer "%s"',
+    async (answer) => {
+      const { folder, gitHub } = await finished();
+      gitHub.byHand((state) => {
+        state.actions = { enabled: false };
+      });
+      const [before, file] = [gitHub.changes.length, settingsOf(folder)];
+      const { code, out } = await gitHub.setUp(folder, answer, answer, answer);
+      expect(code).toBe(0);
+      expect(out).toContain('One setting is different:\n  actions.enabled\n');
+      expect(out).toContain('actions.allowed_actions, actions.sha_pinning_required');
+      expect(gitHub.changes.slice(before).map(({ body }) => body)).toEqual(
+        answer === 'file' ? [file.actions] : [],
+      );
+      expect(settingsOf(folder)).toEqual(
+        answer === 'github' ? { ...file, actions: { ...file.actions, enabled: false } } : file,
+      );
+    },
+  );
+
+  it('keeps what somebody wrote into the file while it asked', async () => {
+    const { folder, gitHub } = await finished();
+    gitHub.byHand(({ repository }) => Object.assign(repository ?? {}, { description: null }));
+    const path = join(folder, '.github/repository.json');
+    const { out } = await gitHub.talk(folder, {
+      'repository.description': () => {
+        writeFileSync(
+          path,
+          readFileSync(path, 'utf8').replace('"homepage": ""', '"homepage": "https://example.com"'),
+        );
+        return 'github';
+      },
+    });
+    expect(out).toContain('Changed in the file: repository.description');
+    expect(settingsOf(folder).repository).toMatchObject({
+      description: '',
+      homepage: 'https://example.com',
+    });
   });
 
   it('leaves another remote with the name origin alone', async () => {

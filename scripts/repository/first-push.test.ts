@@ -1,5 +1,5 @@
 // GitHub is played by testing/gh.ts, and the push goes to a folder. Nothing leaves this computer.
-import { chmodSync, rmSync } from 'node:fs';
+import { chmodSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, put } from '../../test/helpers.js';
@@ -91,7 +91,9 @@ describe('Private things are found before a push', () => {
 
     // The commands of the guide lead out of it, and keep the old commits on this computer only.
     git(folder, 'config', 'user.name', 'Red Kite');
+    renameSync(join(folder, 'notes.txt'), join(folder, 'renamed.txt'));
     await followGuide(folder, 'When nothing was pushed yet');
+    expect(git(folder, 'ls-files', 'notes.txt', 'renamed.txt')).toBe('renamed.txt\n');
     const again = await gitHub.setUp(folder, 'yes', 'yes');
     expect(again).toMatchObject({ code: 0, err: '' });
     expect(again.out).toContain('  Red Kite <test@example.com>, 1 of them\n');
@@ -139,47 +141,82 @@ describe('Private things are found before a push', () => {
     },
   );
 
-  it('says in the question who will see it', async () => {
-    const folder = project();
-    const secret = emptyOnGitHub();
-    expect((await secret.setUp(folder, 'no', 'no')).out).toContain(
-      `Send 1 commit of main to ${secret.address}, and add it as the remote "origin"? It is a private repository.`,
+  it('says in the question that only invited people see it', async () => {
+    const gitHub = emptyOnGitHub();
+    expect((await gitHub.setUp(project(), 'no', 'no')).out).toContain(
+      `Send 1 commit of main to ${gitHub.address}, and add it as the remote "origin"? It is a private repository.`,
     );
-    const repository = { name: 'openspec-autobuild', private: false };
-    const open = new PlayedGitHub({ repository });
-    const { out } = await open.talk(folder, 'no', 'no');
+  });
+
+  it('says in the question that everybody will see it', async () => {
+    const gitHub = new PlayedGitHub({ repository: { name: 'openspec-autobuild', private: false } });
+    const { out } = await gitHub.talk(project(), 'no', 'no');
     const [, question = ''] = /\n(Send .+)$/m.exec(out) ?? [];
     expect(question).toContain(
       '? It is a PUBLIC repository. Everybody can see it, and this cannot be undone. Type "yes"',
     );
     expect(out).not.toContain('In a private repository they use');
+  });
 
-    // Somebody makes it public while the question about a private one is open.
-    const changed = emptyOnGitHub();
-    const { code, err } = await changed.talk(folder, 'no', () => {
-      changed.byHand((state) => Object.assign(state.repository ?? {}, { private: false }));
+  it('does not push when somebody makes it public while it asks about a private one', async () => {
+    const gitHub = emptyOnGitHub();
+    const { code, err } = await gitHub.talk(project(), 'no', () => {
+      gitHub.byHand((state) => Object.assign(state.repository ?? {}, { private: false }));
       return 'yes';
     });
     expect(code).toBe(1);
     expect(err).toContain('was made public in the meantime');
-    expect(branchesOf(changed.address)).toEqual([]);
+    expect(branchesOf(gitHub.address)).toEqual([]);
   });
 
-  it('shows where the push really goes', async () => {
+  it.each(['a push address of its own', 'a setting for every address'])(
+    'does not push to another address because of %s',
+    async (reason) => {
+      const { folder, gitHub } = twoPeople();
+      const elsewhere = emptyRemote();
+      if (reason.startsWith('a push')) {
+        git(folder, 'remote', 'add', 'origin', gitHub.address);
+        git(folder, 'config', 'remote.origin.pushurl', elsewhere);
+      } else git(folder, 'config', `url.${elsewhere}.pushInsteadOf`, gitHub.address);
+      const { code, err } = await gitHub.setUp(folder, 'no', 'yes');
+      expect(code).toBe(1);
+      expect(err).toContain(
+        `because Git would send it to ${elsewhere}, and not to ${gitHub.address}.`,
+      );
+      // A remote that it made stays, so the next start says the same before it asks.
+      expect(git(folder, 'remote')).toBe('origin\n');
+      expect([...branchesOf(elsewhere), ...branchesOf(gitHub.address)]).toEqual([]);
+    },
+  );
+
+  it('never touches a remote that somebody made while it asked', async () => {
     const { folder, gitHub } = twoPeople();
-    const elsewhere = emptyRemote();
-    git(folder, 'remote', 'add', 'origin', gitHub.address);
-    git(folder, 'config', 'remote.origin.pushurl', elsewhere);
-    const { code, err } = await gitHub.setUp(folder, 'no', 'yes');
+    const mine = emptyRemote();
+    const { code, err } = await gitHub.talk(folder, 'no', () => {
+      git(folder, 'remote', 'add', 'origin', mine);
+      git(folder, 'config', 'remote.origin.note', 'my own setting');
+      return 'yes';
+    });
     expect(code).toBe(1);
-    const refusal = `because Git would send it to ${elsewhere}, and not to ${gitHub.address}.`;
-    expect(err).toContain(refusal);
-    // The same with a setting for every address, and before there is a remote.
-    git(folder, 'remote', 'remove', 'origin');
-    git(folder, 'config', `url.${elsewhere}.pushInsteadOf`, gitHub.address);
-    expect((await gitHub.setUp(folder, 'no', 'yes')).err).toContain(refusal);
-    expect(git(folder, 'remote')).toBe('');
-    expect([...branchesOf(elsewhere), ...branchesOf(gitHub.address)]).toEqual([]);
+    expect(err).toMatch(
+      /^Nothing was pushed, because a remote "origin" was made here in the meantime\.\nNext: .+git remote -v/,
+    );
+    expect(git(folder, 'config', 'remote.origin.url').trim()).toBe(mine);
+    expect(git(folder, 'config', 'remote.origin.note').trim()).toBe('my own setting');
+    expect([...branchesOf(mine), ...branchesOf(gitHub.address)]).toEqual([]);
+  });
+
+  it('can run twice at the same time without harm', async () => {
+    const { folder, gitHub } = twoPeople();
+    const first = await gitHub.talk(folder, 'no', async () => {
+      expect((await gitHub.setUp(folder, 'no', 'yes')).out).toContain('Pushed: main');
+      return 'yes';
+    });
+    expect(first.code).toBe(1);
+    expect(first.err).toContain('was made here in the meantime');
+    expect(git(folder, 'config', 'remote.origin.url').trim()).toBe(gitHub.address);
+    expect(branchesOf(gitHub.address)).toEqual(['refs/heads/main']);
+    expect((await gitHub.setUp(folder, 'no')).code).toBe(0);
   });
 
   it('shows the words of whoever refused the push', async () => {

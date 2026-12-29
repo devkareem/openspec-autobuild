@@ -4,7 +4,14 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, photograph } from '../../test/helpers.js';
-import { branchesOf, PlayedGitHub, project, script, settingsOf } from './testing/project.js';
+import {
+  branchesOf,
+  PlayedGitHub,
+  project,
+  script,
+  settingsOf,
+  finished,
+} from './testing/project.js';
 
 describe('Nothing happens on GitHub without a yes', () => {
   it('The first time', async () => {
@@ -50,6 +57,21 @@ describe('Nothing happens on GitHub without a yes', () => {
     expect(photograph(folder)).toEqual(before);
   });
 
+  it('The first time, with a file that says "public" from an earlier repository', async () => {
+    const folder = project();
+    const file = join(folder, '.github/repository.json');
+    writeFileSync(file, readFileSync(file, 'utf8').replace('"private"', '"public"'));
+    const gitHub = new PlayedGitHub();
+    const { code, out, err } = await gitHub.setUp(folder, 'yes');
+    expect({ code, err }).toEqual({ code: 0, err: '' });
+    expect(out).toContain('The file says "public". It is made private all the same.');
+    const { state } = gitHub;
+    expect(state.repository?.private).toBe(true);
+    expect(state.topics).toEqual(settingsOf(folder).topics);
+    expect(state.actions).toEqual(settingsOf(folder).actions);
+    expect(state.workflows).toEqual(settingsOf(folder).workflows);
+  });
+
   it('Nobody is signed in', async () => {
     const gitHub = new PlayedGitHub({ signedIn: false });
     const { code, out, err } = await gitHub.setUp(project(), 'yes', 'yes');
@@ -83,18 +105,12 @@ describe('Nothing happens on GitHub without a yes', () => {
   );
 
   it.each(['free', 'pro'] as const)(
-    'asks for nothing that costs money, and makes nothing public, with the plan %s',
+    'asks for nothing that costs money, with the plan %s',
     async (plan) => {
       const folder = project();
       const gitHub = new PlayedGitHub({ plan });
       const { code, err } = await gitHub.setUp(folder, 'yes', 'yes', 'yes', 'yes');
       expect({ code, err }).toEqual({ code: 0, err: '' });
-      // The file cannot make it public either, also not with a yes to everything.
-      const file = join(folder, '.github/repository.json');
-      writeFileSync(file, readFileSync(file, 'utf8').replace('"private"', '"public"'));
-      const { out } = await gitHub.setUp(folder, 'file', 'yes', 'file', 'yes');
-      expect(out).toContain('This script never makes it public.');
-      expect(gitHub.state.repository?.private).toBe(true);
       for (const { path, body } of gitHub.changes) {
         expect(path).toMatch(
           /^(?:user\/repos|repos\/octocat\/openspec-autobuild(?:\/(?:topics|rulesets|actions\/permissions(?:\/workflow)?))?)$/,
@@ -105,6 +121,16 @@ describe('Nothing happens on GitHub without a yes', () => {
       }
     },
   );
+
+  it('is never made public by the file, also not after a yes to everything', async () => {
+    const { folder, gitHub } = await finished();
+    const file = join(folder, '.github/repository.json');
+    writeFileSync(file, readFileSync(file, 'utf8').replace('"private"', '"public"'));
+    const { out } = await gitHub.setUp(folder, 'file', 'yes', 'file', 'yes');
+    expect(out).toContain('This script never makes it public.');
+    expect(gitHub.state.repository?.private).toBe(true);
+    expect(gitHub.changes).toEqual([]);
+  });
 
   it('goes on where it stopped when the connection was lost', async () => {
     const folder = project();

@@ -5,8 +5,9 @@
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { oneLine, Problem } from '../../src/messages/index.ts';
+import { isGitHub, isSame, whereIs } from './address.ts';
 import { GitHub, isTree, reasonOf, textOf, treeOf, type Json, type Tree } from './gh.ts';
-import { commitOf, git, GitProblem, MAIN, ofGitHub, topOf, withoutSignIn } from './git.ts';
+import { commitOf, git, GitProblem, MAIN, topOf, withoutSignIn } from './git.ts';
 import { asLine, commitsOf, peopleOf } from './history.ts';
 import { FIRST_PUSH, HOOKS, isOn, obstacle, turnOn } from './hook.ts';
 import { readNames } from './private-things.ts';
@@ -92,14 +93,12 @@ const targetOf = (top: string) =>
   git(top, ['remote', 'get-url', '--push', '--all', 'origin']).split('\n').join(' and ');
 
 /** The same repository can have several addresses, such as one for the web and one for SSH. */
-const isSame = (one: string, other: string) =>
-  one === other ||
-  (ofGitHub(one)?.slice(1).join('/').toLowerCase() ?? 1) ===
-    (ofGitHub(other)?.slice(1).join('/').toLowerCase() ?? 2);
+const areSame = async (top: string, one: string, other: string) =>
+  isSame(await whereIs(top, one), await whereIs(top, other));
 
-function checkTarget(top: string, address: string): void {
+async function checkTarget(top: string, address: string): Promise<void> {
   const target = targetOf(top);
-  if (isSame(target, address)) return;
+  if (await areSame(top, target, address)) return;
   throw new Problem(
     `Nothing was pushed, because Git would send it to ${oneLine(withoutSignIn(target))}, and not to ${address}.`,
     'Look for "pushurl" and "pushInsteadOf" in: git config --show-origin --get-regexp "url|remote". Then start this script again.',
@@ -121,6 +120,21 @@ If the account has a way to pay, GitHub charges for more. To rule that out, set 
 for Actions that stops usage, at https://github.com/settings/billing, under "Budgets and alerts".
 `;
 
+const BY_HAND =
+  'This script never makes it public. You can do that on its website, under Settings.';
+
+/** The file asks for something else than private, which only the owner does, by hand. */
+const isWish = ({ part, path, file }: Difference) =>
+  part === 'repository' && path[0] === 'visibility' && file !== 'private';
+
+/** GitHub says nothing about the rest while its Actions are off. They are set with the first one. */
+const unsaid = (settings: Tree, differences: readonly Difference[]): string[] => {
+  const off = differences.some(
+    ({ part, path, github }) => part === 'actions' && path[0] === 'enabled' && github === false,
+  );
+  return off ? Object.keys(treeOf(settings.actions)).filter((key) => key !== 'enabled') : [];
+};
+
 class SetUp {
   readonly #top: string;
   readonly #person: Person;
@@ -139,7 +153,11 @@ class SetUp {
     const account = treeOf(await this.#gh.read('who is signed in', 'user'));
     const login = textOf(account.login);
     const origin = originOf(this.#top);
-    const [, owner = login, name = textOf(this.#settings.name)] = ofGitHub(origin) ?? [];
+    const known = origin ? await whereIs(this.#top, origin) : undefined;
+    const belongs = known !== undefined && isGitHub(known);
+    const [owner = '', name = ''] = belongs
+      ? known.path.split('/')
+      : [login, textOf(this.#settings.name)];
     say(`Signed in to GitHub as: ${oneLine(login)}`);
 
     const reply = await this.#gh.ask(`repos/${owner}/${name}`);
@@ -150,7 +168,7 @@ class SetUp {
       );
     let place: Place | undefined;
     if (reply.status === 404) {
-      if (ofGitHub(origin))
+      if (belongs)
         throw new Problem(
           `This copy belongs to ${owner}/${name}, and the account ${login} cannot see that repository on GitHub.`,
           'Sign in with the right account, with: gh auth login. Or, if the repository is gone, run: git remote remove origin. Then start this script again.',
@@ -187,6 +205,9 @@ class SetUp {
     for (const part of PARTS.filter((one) => one !== 'security'))
       for (const [key, value] of Object.entries(wantedOf(this.#settings, part)))
         if (key !== 'visibility') say(`  ${nameOf({ part, path: [key] })}: ${show(value)}`);
+    const { visibility } = wantedOf(this.#settings, 'repository');
+    if (visibility !== 'private')
+      say(`\nThe file says "${show(visibility)}". It is made private all the same. ${BY_HAND}`);
     say(`\nThese come later. ${ONLY_PUBLIC}`);
     for (const [key, value] of Object.entries(wantedOf(this.#settings, 'security')))
       say(`  ${nameOf({ part: 'security', path: [key] })}: ${show(value)}`);
@@ -215,7 +236,8 @@ class SetUp {
     // The yes was for all of these settings. A new repository begins with those of GitHub.
     for (const part of PARTS) {
       const present = await readPart(this.#gh, place, part, this.#settings);
-      await this.#apply(place, part, this.#compare(part, present), present);
+      const differences = this.#compare(part, present).filter((one) => !isWish(one));
+      await this.#apply(place, part, differences, present);
     }
     return place;
   }
@@ -241,23 +263,19 @@ class SetUp {
       return [];
     }
     const missing = part === 'main_branch' && !Object.keys(present.has).length;
-    return compare(part, wantedOf(this.#settings, part), missing ? undefined : present.has);
+    const all = compare(part, wantedOf(this.#settings, part), missing ? undefined : present.has);
+    return part === 'actions' ? all.filter(({ github }) => github !== undefined) : all;
   }
 
   async #compareAll(place: Place, isThere: boolean): Promise<void> {
     const parts: Part[] = isThere ? [...PARTS, 'main_branch'] : PARTS;
     const all = (await Promise.all(parts.map((part) => this.#differences(place, part)))).flat();
     // Only the owner makes a repository public, on the website.
-    const wish = all.find(
-      ({ part, path, file }) =>
-        part === 'repository' && path[0] === 'visibility' && file !== 'private',
-    );
+    const wish = all.find(isWish);
     const differences = all.filter((one) => one !== wish);
     if (isPrivate(place)) say(`\nNot compared: security. ${ONLY_PUBLIC}`);
     if (wish)
-      say(
-        `\nThe file says "${show(wish.file)}", and the repository is private. This script never makes it public. You can do that on its website, under Settings.`,
-      );
+      say(`\nThe file says "${show(wish.file)}", and the repository is private. ${BY_HAND}`);
     if (!differences.length) {
       say(`\nThe settings on GitHub are the same as in ${FILE}.`);
       if (isThere) this.#privateRule(place);
@@ -271,6 +289,11 @@ class SetUp {
       say(block('    in the file:', one.file));
       say(block('    on GitHub:  ', one.github));
     }
+    const silent = unsaid(this.#settings, differences).map((key) => `actions.${key}`);
+    if (silent.length)
+      say(
+        `\nWhile GitHub Actions is off, GitHub does not say what it has for ${silent.join(', ')}. The file counts for them when it is turned on.`,
+      );
     if (differences.some(({ path, github }) => path[0] === 'visibility' && github === 'public'))
       say('\nIf you make it private again, GitHub deletes its stars and watchers for good.');
     say(
@@ -281,6 +304,8 @@ class SetUp {
     for (const one of differences) {
       const answer = await this.#person.answer(`  ${nameOf(one)}:`);
       if (answer === 'file') chosen.push(one);
+      else if (answer === 'github' && one.github === undefined && one.part !== 'main_branch')
+        say('    The file keeps it, because GitHub does not say what it has.');
       else if (answer === 'github' && one.path.length) kept.push(one);
       else if (answer === 'github')
         say(
@@ -317,7 +342,14 @@ class SetUp {
     for (const { path, file } of chosen)
       wanted = path.length ? put(wanted, path, file) : treeOf(file);
     const changed = chosen.map(({ path }) => path[0] ?? '');
-    const refusal = await writePart(this.#gh, place, part, wanted, changed);
+    const refusal = await writePart(
+      this.#gh,
+      place,
+      part,
+      wanted,
+      changed,
+      wantedOf(this.#settings, part),
+    );
     if (refusal) {
       this.#notOffered(part, refusal.not);
       return;
@@ -334,9 +366,13 @@ class SetUp {
   /** Changes the file to what GitHub has. */
   #keep(kept: readonly Difference[]): void {
     if (!kept.length) return;
-    for (const { part, path, github } of kept) {
+    // Somebody can have changed the file while the questions were open, and that stays.
+    this.#settings = readSettings(this.#top);
+    for (const { part, path, file, github } of kept) {
       const place = part === 'topics' ? ['topics'] : [part, ...path];
-      this.#settings = put(this.#settings, place, github);
+      // GitHub has no value for an empty text.
+      const value = github === null && typeof file === 'string' ? '' : github;
+      this.#settings = put(this.#settings, place, value);
     }
     saveSettings(this.#top, this.#settings);
     this.#changes++;
@@ -372,12 +408,12 @@ class SetUp {
     }
     const address = textOf(place.about.clone_url);
     const origin = originOf(top);
-    if (origin && !isSame(origin, address))
+    if (origin && !(await areSame(top, origin, address)))
       throw new Problem(
         `The remote "origin" of this copy is ${oneLine(withoutSignIn(origin))}, and not ${address}.`,
         'Give it another name, with: git remote rename origin old. Then start this script again.',
       );
-    if (origin) checkTarget(top, address);
+    if (origin) await checkTarget(top, address);
     const target = origin ? targetOf(top) : address;
     const names = readNames(top);
     const result = searchHistory(top, [commit], names);
@@ -414,14 +450,7 @@ class SetUp {
       return false;
     }
     await this.#isStill(place);
-    if (!origin)
-      try {
-        git(top, ['remote', 'add', 'origin', address]);
-        checkTarget(top, address);
-      } catch (error) {
-        git(top, ['remote', 'remove', 'origin'], { allow: [2] });
-        throw error;
-      }
+    if (!origin) await this.#addOrigin(address);
     this.#changes++;
     this.#send(commit);
     say(`Pushed: ${MAIN} is at ${oneLine(withoutSignIn(target))} now.`);
@@ -430,6 +459,18 @@ class SetUp {
         `${MAIN} went on here while you answered. The later commits were not searched, and were not sent.`,
       );
     return true;
+  }
+
+  /** Makes the remote. Nothing here removes one, because it could be that of somebody else by now. */
+  async #addOrigin(address: string): Promise<void> {
+    if (originOf(this.#top))
+      throw new Problem(
+        'Nothing was pushed, because a remote "origin" was made here in the meantime.',
+        'See where it goes, with: git remote -v. Then start this script again. It compares first, so it goes on where it stopped.',
+      );
+    git(this.#top, ['remote', 'add', 'origin', address]);
+    this.#changes++;
+    await checkTarget(this.#top, address);
   }
 
   /** The yes was for what the question said. Somebody can have changed it on the website since then. */

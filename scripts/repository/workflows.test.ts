@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { newFolder, put, root } from '../../test/helpers.js';
 import { SYSTEMS, table } from './systems.ts';
 import { project, script } from './testing/project.js';
-import { evaluate, mistakesOf, read, textOf, type Step } from './testing/workflow.js';
+import { evaluate, mistakesOf, read, textOf, type Job, type Step } from './testing/workflow.js';
 
 const all = readdirSync(join(root, '.github/workflows'));
 const checks = read('checks.yml');
@@ -87,6 +87,65 @@ describe('Every change is checked on three systems', () => {
     ['workflow_dispatch', 'public', SYSTEMS],
   ])('a %s in a %s repository runs on %j', (event, visible, systems) => {
     expect(systemsOf(event, visible === 'private')).toEqual(systems);
+  });
+
+  it('starts the checks without a condition, and compares every word that decides about them', () => {
+    // Whole, because each word that is added here could leave out a system or pass over a failure.
+    const start = (name: string, systems: string) => ({
+      name,
+      uses: './.github/workflows/checks.yml',
+      with: { systems },
+    });
+    expect(read('all-systems.yml').jobs).toEqual({
+      checks: start('Checks', '["Windows", "macOS", "Linux"]'),
+    });
+    expect(read('push.yml').jobs).toEqual({
+      push: start(
+        'Push',
+        '${{ github.event.repository.private && \'["Linux"]\' || \'["Windows", "macOS", "Linux"]\' }}',
+      ),
+    });
+    expect(Object.keys(checks).sort()).toEqual([
+      'defaults',
+      'env',
+      'jobs',
+      'name',
+      'on',
+      'permissions',
+    ]);
+    expect(checks.env).toEqual({ OPENSPEC_TELEMETRY: '0' });
+    const withoutSteps = (job: Job) =>
+      Object.fromEntries(Object.entries(job).filter(([key]) => key !== 'steps'));
+    expect(Object.keys(checks.jobs)).toEqual(['private', 'check', 'result']);
+    expect(search && withoutSteps(search)).toEqual({
+      name: 'Private things',
+      'runs-on': 'ubuntu-latest',
+      'timeout-minutes': 10,
+    });
+    expect(check && withoutSteps(check)).toEqual({
+      name: '${{ matrix.system }}',
+      strategy: { 'fail-fast': false, matrix: { system: '${{ fromJSON(inputs.systems) }}' } },
+      'runs-on': check?.['runs-on'],
+      'timeout-minutes': 45,
+      outputs: check?.outputs,
+      env: { SYSTEM: '${{ matrix.system }}' },
+    });
+    expect(result && withoutSteps(result)).toEqual({
+      name: 'What was checked',
+      needs: 'check',
+      if: '${{ !cancelled() }}',
+      'runs-on': 'ubuntu-latest',
+      'timeout-minutes': 5,
+    });
+    for (const { steps: list = [] } of [search, result] as Job[])
+      for (const one of list)
+        expect(Object.keys(one)).not.toEqual(
+          expect.arrayContaining([
+            expect.stringMatching(
+              /^(?:if|continue-on-error|shell|working-directory|timeout-minutes)$/,
+            ),
+          ]),
+        );
   });
 
   it('runs once a week, for every branch, and for every file', () => {

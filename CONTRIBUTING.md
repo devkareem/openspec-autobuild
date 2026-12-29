@@ -17,7 +17,7 @@ pnpm check
 
 This repository is public or will be. What was pushed once can be read by others, also after it was deleted. So this is searched before each push: all files, all commit messages and the whole history.
 
-1. Make the file `.autobuild/private-names.txt` with one name on each line: customers, projects, people. Git ignores it, and it must never get into the repository. If you have no private names, leave it empty. A line that begins with `#` is a note.
+1. Make the file `.autobuild/private-names.txt` with one name on each line: customers, projects, people. Git ignores it, and it must never get into the repository. If you have no private names, leave it empty. A line that begins with `#` is a note. Save it as UTF-8. A name with up to four letters is found only as a word of its own, and a longer one also inside of other words. So write full names.
 2. Turn the search on for your copy:
 
    ```bash
@@ -26,7 +26,7 @@ This repository is public or will be. What was pushed once can be read by others
 
    If you have hooks of your own, this command changes nothing, and says how to keep both. The search belongs to the files of the project. So it does not run while you are on an older branch without the folder `.githooks`.
 
-Keys, mail addresses and home folders are found without a list. To search at any time, also what is not committed yet:
+The forms of common keys, mail addresses and home folders are found without a list. A password or a key without a form of its own is not. To search at any time, also what is not committed yet:
 
 ```bash
 pnpm search:private
@@ -44,12 +44,13 @@ The message says what to change for what it found: a file, a commit, the name of
 
 A new commit that removes it does not help, because the old commits are sent along. So make one new commit out of all commits of your branch:
 
-1. Remove the private thing from your files. If the message is about who wrote the commits, set another name or address first, with `git config user.name` or `git config user.email`.
+1. Remove the private thing from your files. Then look at `git status`: everything that it lists goes into the new commit, also new files. If the message is about who wrote the commits, set another name or address first, with `git config user.name` or `git config user.email`.
 2. Put your commits together. This goes back to where your branch began, so the work of others stays:
 
    ```bash
    git reset --soft $(git merge-base origin/main HEAD)
-   git commit -a -m "What you changed"
+   git add -A
+   git commit -m "What you changed"
    ```
 
    It works in PowerShell and in the shells of macOS, Linux and Git, but not in the old command prompt of Windows.
@@ -60,12 +61,13 @@ If a key was ever pushed, turn it off and make a new one, before anything else.
 
 ### When nothing was pushed yet
 
-Before the first push of all, the main branch can still get a new history. Go to the branch `main`, remove the private thing from your files, and run:
+Before the first push of all, the main branch can still get a new history. Go to the branch `main`, remove the private thing from your files, and look at `git status`: everything that it lists goes into the new commit. Then run:
 
 ```bash
 git branch -m main old
 git checkout --orphan main
-git commit -a -m "Start"
+git add -A
+git commit -m "Start"
 ```
 
 The main branch then has one commit with your files as they are. It shows the name and the address that are set now. The old commits stay on this computer, in the branch `old`. Never push that one.
@@ -76,7 +78,9 @@ Then everybody who can see the repository can read it, and no push takes it back
 
 ### The search is wrong
 
-If the text belongs to nobody, add it to the lists at the top of `scripts/repository/private-things.ts`, in the same change. Then everybody can see the decision.
+- A mail address or a home folder that belongs to nobody: add it to the lists at the top of `scripts/repository/private-things.ts`, in the same change. Then everybody can see the decision.
+- A name from your list that is a part of an ordinary word, or a word itself: write more of it on the list, such as the first and the last name.
+- Something that only looks like a key: write it in another way, such as in two pieces.
 
 ## Propose a change
 

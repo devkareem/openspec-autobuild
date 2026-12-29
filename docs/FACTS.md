@@ -61,6 +61,8 @@ Tested on 2026-12-29 with Git 2.47.0 on Windows and in a Linux container.
 |---|---|
 | Git on Linux passes over a hook that is not marked as executable, prints only a hint, and pushes all the same. On Windows the mark has no meaning, and is set with `git add --chmod=+x` | Tested |
 | After the merge of a signed tag, the head of the commit holds the whole tag, with its text and who made it. `git log` does not show it | Read: https://git-scm.com/docs/gitformat-signature |
+| `ssh -G <name>` prints which computer a name from the settings of SSH stands for, and connects to nobody | Tested with OpenSSH 9.9 |
+| `Set-Content` of Windows PowerShell 5.1 writes one byte for each letter unless `-Encoding utf8` is given. So a name with an accent is not UTF-8 | Tested |
 | `core.hooksPath` replaces the hooks in `.git/hooks`. Git runs those of one folder only, and says nothing about the others | Tested |
 | The `git.exe` in the folder `mingw64\bin` of Git for Windows crashes with code 0xC0000005 at a hook when no `sh` is in PATH. The one in the folder `cmd` finds it by itself | Tested |
 | Node 22.20 starts a TypeScript file without a build when its imports end in `.ts` and it has only types that can be removed. This needs Node 22.18 or newer | Tested with 22.24.0, and read: https://nodejs.org/docs/latest-v22.x/api/typescript.html |
@@ -88,6 +90,7 @@ Read on 2026-12-29.
 | Private reports of security problems work only in public repositories, and have to be turned on | Read: https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configuring-private-vulnerability-reporting-for-a-repository |
 | The mail address that GitHub gives out for commits is `<number>+<account>@users.noreply.github.com` for accounts since July 2017 | Read: https://docs.github.com/en/account-and-profile/reference/email-addresses-reference |
 | Steps of others should be pinned by the full fingerprint of a commit. A setting of the repository can demand it | Read: https://docs.github.com/en/actions/reference/security/secure-use and https://docs.github.com/en/rest/actions/permissions |
+| While GitHub Actions is turned off, the answer about its settings may have only `enabled` | Read: https://docs.github.com/en/rest/actions/permissions |
 | A lock file for workflows is newer and stronger, because it also covers the steps inside of steps. It is made by `gh actions-lock`. The three steps that we use have none inside | Read: https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles, and the files of these steps |
 | `gh api --include` prints the status and the headers before the answer. `gh` ends with code 4 when nobody is signed in, and asks nothing with `GH_PROMPT_DISABLED` | Read: https://cli.github.com/manual/gh_api, its page on exit codes, and its code. Not tried with a real account |
 

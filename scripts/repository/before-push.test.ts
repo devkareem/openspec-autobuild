@@ -1,4 +1,4 @@
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, put, root } from '../../test/helpers.js';
@@ -118,6 +118,20 @@ describe('Private things are found before a push', () => {
     expect(err).toMatch(/Next: Make the file .+private-names\.txt with one name on each line/);
   });
 
+  it('stops when the list is written in a way that it cannot read for sure', async () => {
+    const { folder, remote } = await ready();
+    // Windows PowerShell 5.1 writes one byte for a letter with an accent, and which one depends on the computer.
+    writeFileSync(
+      join(folder, '.autobuild/private-names.txt'),
+      Buffer.from('Café Größe\r\n', 'latin1'),
+    );
+    commit(folder, 'x', { 'a.txt': 'made for Café Größe' });
+    const err = await stopped(folder, remote);
+    expect(err).toContain('is not saved as UTF-8');
+    expect(err).toMatch(/Next: Save it again as UTF-8/);
+    expect(err).not.toContain('Nothing private was found');
+  });
+
   it('uses the list of the first folder in a second working folder', async () => {
     const { folder, remote } = await ready();
     const second = `${folder} 2`;
@@ -151,7 +165,11 @@ describe('Private things are found before a push', () => {
 
   it('lets the push through after the steps of the guide, and keeps the work of others', async () => {
     const { folder, remote } = await ready();
-    commit(folder, 'Add a plan', { 'plan.md': 'for Blue Heron', 'mine.txt': 'one' });
+    commit(folder, 'Add a plan', {
+      'plan.md': 'for Blue Heron',
+      'mine.txt': 'one',
+      'docs/BlueHeron.md': 'about the client',
+    });
     // Somebody else changes the main branch in the meantime, and this copy knows it.
     const other = `${folder} of somebody else`;
     git(folder, 'clone', '--quiet', remote, other);
@@ -167,12 +185,17 @@ describe('Private things are found before a push', () => {
     );
 
     rmSync(join(folder, 'plan.md'));
+    // The name of a file is changed outside of Git, so the new one is a new file for it.
+    renameSync(join(folder, 'docs/BlueHeron.md'), join(folder, 'docs/client.md'));
     await followGuide(folder, 'It is in the commits of your branch');
     const { code, err } = await push(folder, 'origin', 'work');
     expect(code, err).toBe(0);
     expect(git(remote, 'log', '--format=%s', 'work')).toBe('What you changed\nStart\n');
     // The proposed change has only the own work in it, and takes nothing away.
-    expect(git(remote, 'diff', '--name-status', 'main...work')).toBe('A\tmine.txt\n');
+    expect(git(remote, 'diff', '--name-status', 'main...work')).toBe(
+      'A\tdocs/client.md\nA\tmine.txt\n',
+    );
+    expect(git(folder, 'status', '--short')).toBe('');
     git(folder, 'merge', '--quiet', 'origin/main');
     expect(git(folder, 'ls-files', 'theirs.txt', 'mine.txt', 'plan.md')).toBe(
       'mine.txt\ntheirs.txt\n',
@@ -186,7 +209,9 @@ describe('Private things are found before a push', () => {
     const { code, err } = await push(folder, 'origin', 'work');
     expect(code, err).toBe(0);
     expect(err).toMatch(/Nothing private was found in 2 commits and \d+ files\./);
-    expect(err).toContain('Look at this file yourself: picture.png');
+    expect(err).toContain(
+      'The search cannot read all of this file, such as what a picture shows. Look at it yourself: picture.png',
+    );
     expect(branchesOf(remote)).toEqual(['refs/heads/main', 'refs/heads/work']);
     // It can be deleted again. Nothing is sent then.
     expect((await push(folder, 'origin', '--delete', 'work')).code).toBe(0);

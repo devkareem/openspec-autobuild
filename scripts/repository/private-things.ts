@@ -13,7 +13,11 @@ export interface Name {
   /** The line in the list. Messages say this number, and never the name. */
   line: number;
   form: RegExp;
+  /** A short name is also a part of many ordinary words, so it counts only as a word of its own. */
+  short: boolean;
 }
+
+const SHORT = 4;
 
 export interface Hit {
   what: string;
@@ -45,12 +49,19 @@ const NOBODYS_HOME =
 // in a packed file, that would take hours.
 const KEYS: [string, RegExp][] = [
   ['a key of an AI service', /\bsk-(?:ant-[a-z0-9]|(?:(?:proj|svcacct|admin)-)?[\w-]{20})[\w-]*/gi],
+  ['a key of an AI service', /\b(?:xai-|gsk_)\w{20,}/g],
   ['a key of GitHub', /\b(?:gh[pousr]_|github_pat_)\w{20,}/g],
   ['a key of GitLab', /\bglpat-[\w-]{20,}/g],
   ['a key of npm', /\bnpm_[A-Za-z0-9]{36}/g],
   ['a key of Amazon', /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g],
-  ['a key of Google', /\bAIza[\w-]{35}/g],
-  ['a key of Slack', /\bxox[a-z]-[\w-]{10,}/g],
+  ['a key of Amazon', /\baws_?secret_?(?:access_?)?key["']?\s{0,9}[:=]\s{0,9}["']?[\w/+]{40}/gi],
+  ['a key of Google', /\b(?:AIza[\w-]{35}|GOCSPX-[\w-]{20,})/g],
+  ['a key of Slack', /\b(?:xox[a-z]|xapp)-[\w-]{10,}/g],
+  ['a key of Slack', /https:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[\w/-]{20,}/g],
+  ['a key of SendGrid', /\bSG\.[\w-]{16,}\.[\w-]{16,}/g],
+  ['a key of DigitalOcean', /\bdo[opr]_v1_[0-9a-f]{40,}/g],
+  ['a key of PyPI', /\bpypi-AgE[\w-]{40,}/g],
+  ['a key of Shopify', /\bshp(?:at|ca|pa|ss)_[0-9a-f]{32}/g],
   ['a key of Stripe', /\b[rs]k_live_\w{16,}/g],
   ['a key of Hugging Face', /\bhf_[A-Za-z0-9]{30,}/g],
   ['a sign-in token', /(?<![\w-])eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}/g],
@@ -64,18 +75,27 @@ const KEYS: [string, RegExp][] = [
 const MAIL =
   /(?<![\p{L}\p{N}_.+-])[\p{L}\p{N}_.+-]+@(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?![\p{L}\p{N}_])/gu;
 
+/**
+ * Where a path can begin: not inside of a word or of another path, but directly behind an option such as
+ * -I or -v, and behind the code of a color in the output of a terminal.
+ */
+const before = (not: string) =>
+  String.raw`(?:(?<!${not})|(?<=(?<![\w-])-[A-Za-z])|(?<=\[[\d;]{0,20}m))`;
+const DRIVE = before('[A-Za-z]');
+const PATH = before(String.raw`[\w.~/\\-]`);
+
 const OWNER = String.raw`([^\\/\s"'\x60<>|:*?,;(){}\[\]$%]+)`;
 /** Each has the name of the person in brackets. The first one that fits counts. */
 const HOME = new RegExp(
   [
     // C:\Users\..., also with / or doubled signs, and the way an address writes them.
-    String.raw`(?<![A-Za-z])[A-Za-z](?::|%3[Aa])(?:[\\/]|%5[Cc]|%2[Ff])+[Uu][Ss][Ee][Rr][Ss](?:[\\/]|%5[Cc]|%2[Ff])+${OWNER}`,
+    String.raw`${DRIVE}[A-Za-z](?::|%3[Aa])(?:[\\/]|%5[Cc]|%2[Ff])+[Uu][Ss][Ee][Rr][Ss](?:[\\/]|%5[Cc]|%2[Ff])+${OWNER}`,
     // /Users/... of macOS and /home/... of Linux, also below the places where some systems keep them.
-    String.raw`(?<![\w.~/\\-])(?:\/(?:var|usr|export|host|hostfs|System\/Volumes\/Data))?(?:\\?\/)+(?:Users|home)(?:\\?\/)+${OWNER}`,
+    String.raw`${PATH}(?:\/(?:var|usr|export|host|hostfs|System\/Volumes\/Data))?(?:\\?\/)+(?:Users|home)(?:\\?\/)+${OWNER}`,
     // The same folder of Windows in Git Bash, Cygwin, WSL and Docker Desktop: /c/Users/..., /mnt/c/Users/...
-    String.raw`(?<![\w.~/\\-])(?:\/(?:mnt|cygdrive|host_mnt|run\/desktop\/mnt\/host))?\/[A-Za-z]\/[Uu]sers\/+${OWNER}`,
-    // Linux inside of Windows, with / instead of \.
-    String.raw`\/\/wsl(?:\.localhost|\$)\/[^\/\s"'\x60<>|]+\/+home\/+${OWNER}`,
+    String.raw`${PATH}(?:\/(?:mnt|cygdrive|host_mnt|run\/desktop\/mnt\/host))?\/[A-Za-z]\/[Uu]sers\/+${OWNER}`,
+    // Linux inside of Windows: //wsl.localhost/Ubuntu/home/..., //wsl$/..., and //wsl+Ubuntu/home/... of editors.
+    String.raw`\/\/wsl[^\/\s"'\x60<>|]*(?:\/[^\/\s"'\x60<>|]+)?\/+home\/+${OWNER}`,
     String.raw`%2[Ff](?:Users|home)%2[Ff]${OWNER}`,
     // \home\... and \Users\... in a network path, such as the one of Linux inside of Windows.
     String.raw`(?<!\\)\\+(?:[Uu]sers|home)\\+${OWNER}`,
@@ -108,13 +128,22 @@ function general(text: string): Hit[] {
   return hits;
 }
 
+/** Does a word begin or end between these two letters? It does so in "TimProject" and "forTim" too. */
+const isEdge = (one = '', next = '') =>
+  !/\p{L}/u.test(one) || !/\p{L}/u.test(next) || (/\p{Ll}/u.test(one) && /\p{Lu}/u.test(next));
+
+const standsAlone = (text: string, index: number, length: number) =>
+  isEdge(text[index - 1], text[index]) && isEdge(text[index + length - 1], text[index + length]);
+
 const named = (text: string, names: readonly Name[]): Hit[] =>
-  names.flatMap(({ line, form }) =>
-    [...text.matchAll(form)].map(({ 0: { length }, index }) => ({
-      what: `the name in line ${line} of your list`,
-      index,
-      length,
-    })),
+  names.flatMap(({ line, form, short }) =>
+    [...text.matchAll(form)]
+      .filter(({ 0: { length }, index }) => !short || standsAlone(text, index, length))
+      .map(({ 0: { length }, index }) => ({
+        what: `the name in line ${line} of your list`,
+        index,
+        length,
+      })),
   );
 
 /** Only the names from the list, for who wrote something. An address belongs to every commit. */
@@ -147,11 +176,12 @@ export function lookInFile(
   const text = decode(content).normalize('NFC');
   if (!text.includes('\0')) {
     const hits = withLines(text, names);
-    // Older programs on Windows write a letter with an accent as one byte.
+    // Older programs on Windows write a letter with an accent as one byte, most often in this way.
     if (!hasMark(content) && !isUtf8(content))
       for (const hit of withLines(new TextDecoder('windows-1252').decode(content), names))
         if (!hits.some(({ what, line }) => what === hit.what && line === hit.line)) hits.push(hit);
-    return { readable: true, hits };
+    // Which letters such bytes mean depends on the computer. So a person has to look at the file too.
+    return { readable: hasMark(content) || isUtf8(content), hits };
   }
   // A picture or a program. Its texts are read, but nobody can read here what a picture shows.
   // Inside of it, each letter can have an empty byte next to it. Other empty bytes end a text.
@@ -212,10 +242,22 @@ export function readNames(top: string): Name[] {
       `The list of private names is missing, so nobody can say if one of them is in here.`,
       `Make the file ${join(top, LIST)} with one name on each line. Git ignores it. If you have no private names, leave it empty.`,
     );
-  return decode(readFileSync(file))
-    .replace(/^\ufeff/, '')
+  const content = readFileSync(file);
+  const list = decode(content).replace(/^\ufeff/, '');
+  // Older programs on Windows write one byte for each letter, and which letter it is depends on the
+  // computer. A wrong guess would look for another name, and then say that nothing was found.
+  if ((!hasMark(content) && !isUtf8(content)) || /[\0\ufffd]/.test(list))
+    throw new Problem(
+      `The list of private names in ${file} is not saved as UTF-8, so its letters cannot be read for sure.`,
+      'Save it again as UTF-8, and look at each name with an accent. In an editor, choose "UTF-8" when you save it. In PowerShell, add: -Encoding utf8',
+    );
+  return list
     .split(/\r?\n/)
     .map((text, index) => ({ line: index + 1, text: text.trim() }))
     .filter(({ text }) => /[^\s_-]/.test(text) && !text.startsWith('#'))
-    .map(({ line, text }) => ({ line, form: asForm(text) }));
+    .map(({ line, text }) => ({
+      line,
+      form: asForm(text),
+      short: text.replace(/[^\p{L}\p{N}]/gu, '').length <= SHORT,
+    }));
 }

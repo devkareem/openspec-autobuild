@@ -116,8 +116,9 @@ export function put(
     : { ...tree, [key]: next };
 }
 
+/** Only what the file names too, and only what GitHub said something about. */
 const pick = (from: Tree, like: Tree): Tree =>
-  Object.fromEntries(Object.keys(like).map((key) => [key, from[key] ?? null]));
+  Object.fromEntries(Object.entries(from).filter(([key]) => key in like));
 
 const at = ({ owner, name }: Place) => `repos/${owner}/${name}`;
 
@@ -225,8 +226,10 @@ export async function writePart(
   part: Part,
   wanted: Tree,
   changed: readonly string[],
+  /** What the file says about the part, for what GitHub did not say anything about. */
+  rest: Tree = {},
 ): Promise<{ not: string } | undefined> {
-  const only = Object.fromEntries(changed.map((key) => [key, wanted[key] ?? null]));
+  const only = Object.fromEntries(Object.entries(wanted).filter(([key]) => changed.includes(key)));
   switch (part) {
     case 'repository':
       // The owner makes a repository public by hand, and never this script.
@@ -242,7 +245,10 @@ export async function writePart(
       await gh.change('the topics', `${at(place)}/topics`, 'PUT', { names: wanted.topics ?? [] });
       return;
     case 'actions':
-      await gh.change('GitHub Actions', `${at(place)}/actions/permissions`, 'PUT', wanted);
+      await gh.change('GitHub Actions', `${at(place)}/actions/permissions`, 'PUT', {
+        ...rest,
+        ...wanted,
+      });
       return;
     case 'workflows':
       await gh.change(

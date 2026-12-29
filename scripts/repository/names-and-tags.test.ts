@@ -6,30 +6,58 @@ import { commit, followGuide, push, stopped, withSearch } from './testing/projec
 const ready = () => withSearch('# made up\nBlue Heron\n');
 
 describe('what goes along with the files', () => {
-  it('searches everything that a tag says, also who made it', async () => {
+  const tag = (folder: string, name: string, person: string, message: string, on = 'HEAD') =>
+    git(folder, '-c', `user.name=${person}`, 'tag', '-a', name, '-m', message, on);
+
+  it.each([
+    [
+      'its message',
+      'v1',
+      'the message of the tag v1',
+      (folder: string) => tag(folder, 'v1', 'Test', 'For Blue Heron'),
+    ],
+    [
+      'who made it',
+      'v2',
+      'who made the tag v2',
+      (folder: string) => tag(folder, 'v2', 'Blue Heron', 'Fine'),
+    ],
+    [
+      'the tag that it points at',
+      'v3',
+      'who made the tag v3',
+      (folder: string) => {
+        tag(folder, 'v2', 'Blue Heron', 'Fine');
+        tag(folder, 'v3', 'Test', 'A tag of a tag', 'v2');
+      },
+    ],
+    [
+      'its name',
+      'blue-heron-1',
+      'the name of the tag b…-1',
+      (folder: string) => tag(folder, 'blue-heron-1', 'Test', 'Fine'),
+    ],
+    [
+      'the name inside of it',
+      'blue-heron-1:refs/tags/v4',
+      'the name inside of the tag v4',
+      (folder: string) => tag(folder, 'blue-heron-1', 'Test', 'Fine'),
+    ],
+  ] as const)('searches %s in a tag', async (_, what, where, make) => {
     const { folder, remote } = await ready();
-    const tag = (name: string, person: string, message: string, on = 'HEAD') =>
-      git(folder, '-c', `user.name=${person}`, 'tag', '-a', name, '-m', message, on);
-    tag('v1', 'Test', 'For Blue Heron');
-    tag('v2', 'Blue Heron', 'Fine');
-    tag('v3', 'Test', 'A tag of a tag', 'v2');
-    tag('blue-heron-1', 'Test', 'Fine');
-    for (const [name, message] of [
-      ['v1', 'the message of the tag v1: the name in line 2'],
-      ['v2', 'who made the tag v2: the name in line 2'],
-      ['v3', 'who made the tag v3: the name in line 2'],
-      ['blue-heron-1', 'the name of the tag b…-1: the name in line 2'],
-      ['blue-heron-1:refs/tags/v4', 'the name inside of the tag v4: the name in line 2'],
-    ] as const) {
-      const err = await stopped(folder, remote, 'origin', name);
-      expect(err).toContain(message);
-      expect(err).toMatch(/Next: .+git tag -d/);
-      expect(err).not.toMatch(/blue.heron(?!-1)/i);
-    }
-    // The advice helps: another name, and the tag again.
+    make(folder);
+    const err = await stopped(folder, remote, 'origin', what);
+    expect(err).toContain(`${where}: the name in line 2`);
+    expect(err).toMatch(/Next: .+git tag -d/);
+    expect(err).not.toMatch(/blue.heron(?!-1)/i);
+  });
+
+  it('gives advice for who made a tag that helps', async () => {
+    const { folder, remote } = await ready();
+    tag(folder, 'v2', 'Blue Heron', 'Fine');
     expect(await stopped(folder, remote, 'origin', 'v2')).toContain('git config user.name');
     git(folder, 'tag', '-d', 'v2');
-    tag('v2', 'Red Kite', 'Fine');
+    tag(folder, 'v2', 'Red Kite', 'Fine');
     expect((await push(folder, 'origin', 'v2')).code).toBe(0);
   });
 

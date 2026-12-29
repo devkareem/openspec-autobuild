@@ -1,13 +1,13 @@
-import { chmodSync, existsSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, put, root } from '../../test/helpers.js';
+import { git, programFolder, put, root } from '../../test/helpers.js';
 import {
   branchesOf,
   commit,
+  emptyOnGitHub,
   emptyRemote,
   forHooks,
-  PlayedGitHub,
   project,
   push,
   script,
@@ -25,6 +25,36 @@ describe('The main branch stays whole', () => {
       expect(err).toMatch(
         /Next: Push your work as a branch .+ git push origin HEAD:refs\/heads\/.+ pull request/,
       );
+    }
+  });
+
+  it('A direct push, with another name or address for the same repository', async () => {
+    const { folder, remote } = await withSearch('');
+    commit(folder, 'Clean', { 'a.txt': 'a' });
+    git(folder, 'remote', 'add', 'also', remote);
+    git(folder, 'remote', 'add', 'other', emptyRemote());
+    git(folder, 'config', 'remote.other.pushurl', `${remote}/`);
+    for (const to of [remote, remote.replaceAll('\\', '/'), 'also', 'other']) {
+      const err = await stopped(folder, remote, to, 'work:main');
+      expect(err).toContain('the branch main changes only through a proposed change');
+    }
+    // Also the address that origin only pushes to.
+    git(folder, 'config', 'remote.origin.url', emptyRemote());
+    git(folder, 'config', 'remote.origin.pushurl', remote);
+    expect(await stopped(folder, remote, remote, 'work:main')).toContain('changes only through');
+    // GitHub under a name from the settings of SSH. This is refused before anybody is asked.
+    const ssh = programFolder('ssh', "console.log('hostname github.com');");
+    const id = git(folder, 'rev-parse', 'work').trim();
+    for (const address of [
+      'git@github-work:octocat/x.git',
+      'https://www.github.com/octocat/x.git',
+    ]) {
+      const { code, err } = await script(folder, 'before-push.ts', ['work', address], {
+        path: [ssh, ...forHooks()],
+        input: `refs/heads/work ${id} refs/heads/main ${'1'.repeat(40)}\n`,
+      });
+      expect(code).toBe(1);
+      expect(err).toContain('the branch main changes only through a proposed change');
     }
   });
 
@@ -102,35 +132,51 @@ describe('turning the search on', () => {
     expect(existsSync(join(folder, '.other'))).toBe(false);
   });
 
-  it('does not turn off the hooks of the person without a word', async () => {
-    const { folder, remote } = await withSearch('Blue Heron\n');
-    git(folder, 'config', '--unset', 'core.hooksPath');
-    const own = (name: string, text: string) => {
+  describe('with hooks of the person', () => {
+    const own = (folder: string, name: string, text: string) => {
       put(join(folder, '.git/hooks', name), `#!/bin/sh\n${text}\n`);
       chmodSync(join(folder, '.git/hooks', name), 0o755);
     };
-    put(join(folder, '.git/hooks/pre-rebase.sample'), 'a sample of Git');
-    own('pre-commit', 'echo my own check >> checked.txt');
-    const { code, err } = await script(folder, 'hook.ts');
-    expect(code).toBe(1);
-    expect(err).toMatch(
-      /^This copy already has hooks in .+hooks: pre-commit\. .+ so the search was not turned on\.\n/,
-    );
-    expect(() => git(folder, 'config', 'core.hooksPath')).toThrow();
-    commit(folder, 'x', { 'x.txt': 'Blue Heron' });
-    expect(existsSync(join(folder, 'checked.txt'))).toBe(true);
+    const LINE = 'sh .githooks/pre-push "$@"';
 
-    // The script for GitHub says the same, and goes on.
-    const { code: ended, out } = await new PlayedGitHub().setUp(folder, 'yes');
-    expect(ended).toBe(1);
-    expect(out).toContain('hooks: pre-commit. Git runs the hooks of one folder only');
+    it('changes nothing, and names them and the line that keeps both', async () => {
+      const folder = project();
+      put(join(folder, '.git/hooks/pre-rebase.sample'), 'a sample of Git');
+      own(folder, 'pre-commit', 'echo my own check >> checked.txt');
+      // A note about the search does not start it.
+      own(folder, 'pre-push', `# later: ${LINE}`);
+      const { code, err } = await script(folder, 'hook.ts');
+      expect(code).toBe(1);
+      expect(err).toMatch(
+        /^This copy already has hooks in .+hooks: pre-commit, pre-push\. .+ so the search was not turned on\.\n/,
+      );
+      expect(err).toContain(`let your own pre-push hook run this line: ${LINE}. If you`);
+      expect(() => git(folder, 'config', 'core.hooksPath')).toThrow();
+      commit(folder, 'x');
+      expect(existsSync(join(folder, 'checked.txt'))).toBe(true);
+    });
 
-    // The way that keeps both, with the line that the message names.
-    own('pre-push', /run this line: (.+?)\. If you/.exec(err)?.[1] ?? '');
-    expect(await stopped(folder, remote)).toContain('x.txt, line 1: the name');
+    it('says the same in the script for GitHub, and goes on', async () => {
+      const folder = project();
+      own(folder, 'pre-commit', 'exit 0');
+      const { code, out } = await emptyOnGitHub().setUp(folder, 'no');
+      expect(code).toBe(0);
+      expect(out).toContain('hooks: pre-commit. Git runs the hooks of one folder only');
+      expect(out).toContain('This is the first push.');
+    });
 
-    rmSync(join(folder, '.git/hooks/pre-commit'));
-    rmSync(join(folder, '.git/hooks/pre-push'));
-    expect((await script(folder, 'hook.ts')).code).toBe(0);
+    it('is on when their own hook starts it, and nobody is sent in circles', async () => {
+      const { folder, remote } = await withSearch('Blue Heron\n');
+      git(folder, 'config', '--unset', 'core.hooksPath');
+      own(folder, 'pre-push', LINE);
+      commit(folder, 'x', { 'x.txt': 'Blue Heron' });
+      expect(await stopped(folder, remote)).toContain('x.txt, line 1: the name');
+      const again = await script(folder, 'hook.ts');
+      expect(again).toMatchObject({ code: 0, err: '' });
+      expect(again.out).toContain('Your own pre-push hook starts the search already.');
+      expect(() => git(folder, 'config', 'core.hooksPath')).toThrow();
+      const { out } = await emptyOnGitHub().setUp(folder, 'no');
+      expect(out).not.toMatch(/not turned on|Turn it on/);
+    });
   });
 });

@@ -16,6 +16,7 @@ import {
   headsOf,
   peopleOf,
   versionsOf,
+  type Commit,
   type Person,
   type Version,
 } from './history.ts';
@@ -42,6 +43,12 @@ export interface Result {
   files: number;
   /** Pictures and the like. Only the texts inside of them were searched. */
   unreadable: string[];
+}
+
+/** The result for a history, with its commits: those that are new, and those that are there already. */
+export interface HistoryResult extends Result {
+  fresh: Commit[];
+  there: Commit[];
 }
 
 const GUIDE = 'CONTRIBUTING.md says how, under "When the search finds something".';
@@ -134,15 +141,16 @@ export function searchHistory(
   revisions: readonly string[],
   names: readonly Name[],
   known = '',
-): Result {
+): HistoryResult {
   if (git(folder, ['rev-parse', '--is-shallow-repository']) === 'true')
     throw new Problem(
       'This copy of the repository has only a part of the history, so the rest cannot be searched.',
       'Get the rest with: git fetch --unshallow',
     );
   const [fresh, visible] = [new Collection('commit', names), new Collection('commit', names)];
-  const there = new Set(known ? commitsOf(folder, [known]).map(({ id }) => id) : []);
-  const found = (commit: string) => (there.has(commit) ? visible : fresh);
+  const there = known ? commitsOf(folder, [known]) : [];
+  const old = new Set(there.map(({ id }) => id));
+  const found = (commit: string) => (old.has(commit) ? visible : fresh);
 
   const commits = commitsOf(folder, revisions);
   for (const { id, message } of commits)
@@ -164,6 +172,8 @@ export function searchHistory(
     for (const { path, commit } of places.get(id) ?? [])
       if (!found(commit).file(path, content, short(commit))) unreadable.add(hide(path, names));
   return {
+    fresh: commits.filter(({ id }) => !old.has(id)),
+    there,
     findings: fresh.findings,
     visible: visible.findings,
     commits: commits.length,
@@ -273,7 +283,7 @@ export function summary({ visible, commits, files, unreadable }: Result): string
     );
   if (unreadable.length)
     lines.push(
-      `Nobody can search what a picture shows. Look at ${unreadable.length === 1 ? 'this file' : 'these files'} yourself: ${unreadable.slice(0, 20).map(oneLine).join(', ')}${unreadable.length > 20 ? `, and ${unreadable.length - 20} more` : ''}`,
+      `The search cannot read all of ${unreadable.length === 1 ? 'this file' : 'these files'}, such as what a picture shows. Look at ${unreadable.length === 1 ? 'it' : 'them'} yourself: ${unreadable.slice(0, 20).map(oneLine).join(', ')}${unreadable.length > 20 ? `, and ${unreadable.length - 20} more` : ''}`,
     );
   return lines.join('\n');
 }

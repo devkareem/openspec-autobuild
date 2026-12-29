@@ -61,12 +61,6 @@ export const git = (...all: Parameters<typeof gitBytes>) =>
 /** An address can hold a name and a password. Those are never shown. */
 export const withoutSignIn = (address: string) => address.replace(/\/\/[^/@]*@/, '//');
 
-/** The account and the name in an address of GitHub, in one of the forms that Git takes. */
-export const ofGitHub = (address: string) =>
-  /^(?:https:\/\/(?:[^/@]+@)?github\.com\/|(?:ssh:\/\/)?git@(?:ssh\.)?github\.com(?::443)?[:/])([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(
-    address,
-  );
-
 /** The top folder of the repository that a folder belongs to. */
 export const topOf = (folder: string) => git(folder, ['rev-parse', '--show-toplevel']);
 
