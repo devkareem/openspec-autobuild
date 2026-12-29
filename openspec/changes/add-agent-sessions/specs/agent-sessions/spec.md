@@ -76,6 +76,10 @@ The program SHALL be able to start a session that cannot change the project, and
 ### Requirement: Limits on time and money are kept
 The program SHALL pause the run when the total time or the reported cost passes the limit that the person set.
 
+#### Scenario: A continued session
+- **WHEN** a session is continued three times, and the agent reports its whole cost each time
+- **THEN** the total of the run has it once
+
 #### Scenario: The money limit is reached
 - **WHEN** the reported cost passes the limit during a session
 - **THEN** no new session starts after it, and the run says what was reached and how to go on

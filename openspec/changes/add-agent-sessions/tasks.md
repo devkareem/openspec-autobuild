@@ -8,7 +8,7 @@
 - [ ] 2.1 Read the current documents of Claude Code's headless mode, correct docs/FACTS.md, and verify the corrected facts with the recorded output of a small real session, which becomes a test fixture
 - [ ] 2.2 Write the adapter with start, continue, structured answer and read-only, and verify it against the recorded output
 - [ ] 2.3 Map every way a session can end to a kind of failure, and verify each with a recorded or built example
-- [ ] 2.4 Continue a real session twice and compare the reported cost, write the answer into docs/FACTS.md, and verify that the total of a run counts nothing twice
+- [ ] 2.4 Keep the last reported cost of each session, and verify with the recorded output of a session that was continued twice that the total of a run counts nothing twice
 
 ## 3. Keeping sessions alive
 

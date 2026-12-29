@@ -3,6 +3,7 @@
 - [ ] 1.1 Write the skill for scan, questions, plan, start, state and stop, and verify in Claude Code on the trial project
 - [ ] 1.2 Find all places with OpenSpec skills and write next to them, and verify for five agents, for the project and for the whole computer
 - [ ] 1.3 Update and remove it, and verify that edits of the person are never lost and that `openspec update` keeps it
+- [ ] 1.4 Answer "is there a picture?", and verify in one agent that can show pictures and in one that cannot, and that nothing is uploaded
 
 ## 2. Starting
 

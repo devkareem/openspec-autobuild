@@ -38,11 +38,15 @@ A started run SHALL go on when the agent, its window or the terminal is closed.
 - **THEN** the run goes on, and the skill finds it again in a new session
 
 ### Requirement: The skill can report
-The skill SHALL answer how far the run is, what it found and what it needs, in a few sentences from the data of the run.
+The skill SHALL answer how far the run is, what it found, what it needs and how the result looks, in a few sentences from the data of the run. It MUST NOT send a picture to another place unless the person asks for that.
 
 #### Scenario: How far is it
 - **WHEN** a person asks for the state in a new session
 - **THEN** the answer matches the dashboard, and names what needs them
+
+#### Scenario: Is there a picture
+- **WHEN** a person asks for pictures, and three changes are finished
+- **THEN** the agent shows the chosen ones with their captions, or gives the address of the dashboard and the folder when it cannot show pictures
 
 ### Requirement: The skill comes and goes cleanly
 Running `init` again SHALL update the skill. Removing it MUST delete only files that this program wrote and that the person did not change.

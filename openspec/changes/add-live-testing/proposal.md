@@ -6,11 +6,12 @@ Tests prove what somebody thought of. In our first build, all unit tests passed 
 
 - Start the project as the plan says, and prove that it answers before a session uses it.
 - Let the builder and the reviewer use it like a person: a web app in a real browser, a command in a terminal, a service with real requests.
-- Keep pictures and steps as evidence for each change.
+- Keep pictures and steps as evidence for each change. Each picture says what it shows.
+- Choose up to six pictures that show the result of a change, and have the program take them again itself from the finished version.
 - Say what cannot be tested on this computer, and why.
 - Check the project as a whole after the last change.
 
-Out of scope: phone simulators, real phones and desktop apps. They are listed for the person.
+Out of scope: phone simulators, real phones and desktop apps. They are listed for the person. Showing the pictures is part of `add-progress-dashboard`.
 
 Depends on no open point.
 

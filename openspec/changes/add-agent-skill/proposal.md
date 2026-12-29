@@ -5,7 +5,7 @@ People who use OpenSpec work in their coding agent and not in a second program. 
 ## What Changes
 
 - Add `openspec-autobuild init`. It puts one skill next to the skills of OpenSpec, for every agent that is set up.
-- The skill leads through scan, questions, plan and start, and answers "how far is it?" later.
+- The skill leads through scan, questions, plan and start, and answers "how far is it?" and "can I see it?" later.
 - Let the run go on when the agent is closed.
 - Update and remove the skill cleanly.
 

@@ -36,6 +36,10 @@ A run that was started with an older version SHALL either go on after an update,
 - **WHEN** a person updates the program while a run is paused
 - **THEN** the run goes on, or names the version it needs, and nothing is lost
 
+#### Scenario: Update while it works
+- **WHEN** a person updates the program while a change is being built
+- **THEN** the run finishes this change with the old version, and uses the new one from the next change on
+
 ### Requirement: It can be removed completely
 The program SHALL list every folder that it uses, and remove skills, copies and records on request.
 

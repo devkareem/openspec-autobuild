@@ -1,12 +1,12 @@
 ## Why
 
-In our first build, the first review found serious problems in 3 of 4 changes after every check had passed. One change needed five reviews and a new idea before it was right. A build without this step is not finished.
+In our first build, the first review found serious problems in 7 of 9 changes after every check had passed. One change needed ten reviews and a new session before it was right. A build without this step is not finished.
 
 ## What Changes
 
 - Review each change with a new session that did not build it and cannot edit it.
 - Send problems back, and review again until no serious one is left.
-- From the third review on, look for the shared cause first.
+- From the third review on, look for the shared cause first. From the fifth on, a new session takes over.
 - Set a stuck change aside with its work, go on with the others, and try it once more later.
 - Keep a record of every decision that was made without the person.
 

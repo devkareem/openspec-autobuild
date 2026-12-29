@@ -5,14 +5,15 @@ Until now the program works for the people who wrote it. Others have to be able 
 ## What Changes
 
 - Make a package that installs with one command and works on Windows, macOS and Linux.
-- Test it on all three systems with every commit.
+- Test the installed package on all three systems, with the checks of `set-up-github`.
 - Write the documents: start, plan file, safety, supported agents, help when something goes wrong.
 - Publish honest results of trial builds.
-- Look through the whole history for private names, paths and keys before anything becomes public.
+- Look through the whole history for private names, paths, keys and pictures before anything becomes public.
+- Show in the documents what a run looks like, with pictures of the trial project.
 
-Out of scope: publishing itself. The owner does it, or asks for it.
+Out of scope: publishing itself. The owner does it, or asks for it. The repository comes from `set-up-github` and the website from `add-website`.
 
-Depends on open points 1 to 5 of docs/PRODUCT.md. They have to be answered before this change starts.
+Depends on open points 1 to 6 of docs/PRODUCT.md. They have to be answered before this change starts.
 
 ## Capabilities
 
@@ -25,4 +26,4 @@ None.
 
 ## Impact
 
-Package, continuous integration, documents, license. First step toward a public repository.
+Package, documents, license. The last step before the repository, the website and the package become public.

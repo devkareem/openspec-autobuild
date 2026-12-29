@@ -12,6 +12,9 @@
 
 - [ ] 3.1 Save steps, output and pictures for each change, and verify that old or missing evidence is refused
 - [ ] 3.2 List what was not tested with its reason, and verify that only the approved plan can excuse a scenario
+- [ ] 3.3 Keep caption, page or scenario, size, theme, time and commit for each picture, and verify that a picture without a caption is never chosen, and that one from before a repair says so
+- [ ] 3.4 Take the chosen pictures again after the last check, and verify: works, steps no longer lead there, a change without pages
+- [ ] 3.5 Refuse a picture of a page that shows a secret of the plan, and verify with a page that has one in its text and one in a field
 
 ## 4. The whole project
 

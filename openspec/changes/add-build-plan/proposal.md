@@ -9,6 +9,7 @@ Changes build on each other, but OpenSpec has no field that says so. A wrong ord
 - Mark commands that erase data, and ask about each.
 - Save everything in `openspec/autobuild.yaml`, which a person can read and change.
 - Start a run only from an approved plan.
+- Let the plan grow while a run works, without disturbing it.
 
 Out of scope: questions about accounts, keys and open decisions (`add-questions-first`), and running the project live (`add-live-testing`).
 

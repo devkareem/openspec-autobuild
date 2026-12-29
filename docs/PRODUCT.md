@@ -16,19 +16,20 @@ Somebody who has several OpenSpec changes planned and ready to apply, and a codi
 2. **Questions.** It reads all of them and asks everything it can foresee in one go: open decisions, accounts, keys, commands that erase data. Each question comes with a recommended answer.
 3. **Plan.** It shows the order with a reason for each step, the checks it will run, the protection level and the limits. You change what you want and approve it.
 4. **Build.** Each change gets its own session. The program runs the checks itself. A new session reviews the result and uses the running project. Problems go back until no serious one is left.
-5. **Follow.** A local dashboard shows the progress, the problems, the decisions and what is left for you.
+5. **Follow.** A local dashboard shows the progress, pictures of what was built, the problems, the decisions and what is left for you. `status` in the terminal and your coding agent say the same in a few lines.
 6. **Take over.** The result is a branch in your repository. You look at it and merge it.
 
 ## What it promises
 
 - Every finished change passed checks that the program ran itself, and a review by a session that did not build it.
-- You can see the proof: which tests ran, what the reviewer did, and pictures of the running project.
+- You can see the proof: which tests ran, what the reviewer did, and pictures of the running project. A few chosen pictures for each finished change are on the first screen, in the status and in the report.
 - What was not tested is listed, with the reason.
 - Your files, your current branch and your other programs stay as they are.
 
 ## What it does not promise
 
-- **No bugs.** In our first build, the first review found serious problems in 3 of 4 changes after all checks had passed. A review can miss things too.
+- **No bugs.** In our first build, the first review found serious problems in 7 of 9 changes after all checks had passed. A review can miss things too.
+- **An end time.** One change took an hour and another one 36. Every forecast that we tried on our own numbers was too low.
 - **Never needing you.** Real phones, payments, store accounts and some decisions stay with a person.
 - **Every agent as the builder.** Most agents that OpenSpec supports can start a run. Only those that can work without a person can build.
 
@@ -45,6 +46,8 @@ Somebody who has several OpenSpec changes planned and ready to apply, and a codi
 | Problem | What a review found. *Must* breaks a spec, *should* is something a person notices, *could* is polish |
 | Stuck | A change that did not get finished within the limits. Its work is kept, and others go on |
 | Proof | Something the program ran or saw itself |
+| Picture | A screenshot of the running project with its caption, page, size, theme and time |
+| Chosen picture | One of up to six for a finished change. The program takes it again itself after the last check |
 
 ## Decided
 
@@ -57,6 +60,8 @@ Somebody who has several OpenSpec changes planned and ready to apply, and a codi
 | Result | A branch in the person's repository, never a push | They decide what is published |
 | Settings | `openspec/autobuild.yaml`, without secrets | It can be read, changed and shared. We tested that OpenSpec leaves the file alone |
 | Dashboard | A page on this computer only | No service, no account, nothing leaves the computer |
+| Pictures | On the first screen, in the status and in the report, not only on the page of a change | In our first build there were hundreds, and the owner did not know |
+| Website | GitHub Pages, in `site/` of the same repository. It explains a run with animated scenes in an isometric 3D view, drawn as SVG | Free, no server of our own, and the documents have one source. A 3D engine would be slower and harder to read aloud |
 | Language | TypeScript on Node, one package | The same as OpenSpec, so nothing new has to be installed |
 
 ## What exists already
@@ -75,22 +80,24 @@ What we want to do better: all questions first, proof instead of claims, live te
 | # | Change | What it adds | Needs |
 |---|---|---|---|
 | 1 | `add-project-scan` | The program itself, and the list of changes that are left | |
-| 2 | `add-agent-sessions` | Run Claude Code without a person, through limits and crashes | 1 |
-| 3 | `add-safe-workspace` | Own copy, protection levels, only own programs are stopped | 2 |
-| 4 | `add-build-plan` | Order, checks and approval in one file | 1, 3 |
-| 5 | `add-build-loop` | Build, check, fix, archive and commit each change | 4 |
-| 6 | `add-review-loop` | Independent reviews, stuck changes and second tries | 5 |
-| 7 | `add-live-testing` | Use the running project like a person, with evidence | 6 |
+| 2 | `set-up-github` | A private repository on GitHub, with checks on Windows, macOS and Linux | 1 |
+| 3 | `add-agent-sessions` | Run Claude Code without a person, through limits and crashes | 1 |
+| 4 | `add-safe-workspace` | Own copy, protection levels, only own programs are stopped | 2, 3 |
+| 5 | `add-build-plan` | Order, checks and approval in one file | 1, 4 |
+| 6 | `add-build-loop` | Build, check, fix, archive and commit each change | 5 |
+| 7 | `add-review-loop` | Independent reviews, stuck changes and second tries | 6 |
+| 8 | `add-live-testing` | Use the running project like a person, with evidence | 7 |
 | | **Stop: build the trial project and one real project** | | |
-| 8 | `add-questions-first` | Ask everything before the start, and prove accounts and keys | 4, 7 |
-| 9 | `add-progress-dashboard` | The local dashboard and the written report | 6, 7 |
-| 10 | `add-agent-skill` | Start it from every agent that OpenSpec supports | 8, 9 |
-| 11 | `add-codex-builder` | The second builder | 3, 6 |
-| 12 | `prepare-first-release` | Install with one command, on three systems, with documents | 10, 11 |
+| 9 | `add-questions-first` | Ask everything before the start, and prove accounts and keys | 5, 8 |
+| 10 | `add-progress-dashboard` | The local dashboard and the written report, with pictures. `status` shows them too | 7, 8 |
+| 11 | `add-agent-skill` | Start it from every agent that OpenSpec supports | 9, 10 |
+| 12 | `add-codex-builder` | The second builder | 4, 7 |
+| 13 | `add-website` | A website on GitHub Pages that explains a run with animated 3D scenes | 2, 10, 11 |
+| 14 | `prepare-first-release` | Install with one command, on three systems, with documents. Last look before anything becomes public | 12, 13 |
 
 ## Open points for the owner
 
-Nothing here stops the first seven changes.
+Only a small part is needed early: an account for the private repository of `set-up-github` (point 5). Nothing else stops the first eight changes.
 
 | # | Question | Recommendation |
 |---|---|---|
@@ -98,8 +105,11 @@ Nothing here stops the first seven changes.
 | 2 | Which name? | Keep `openspec-autobuild` for now. We found no rule about using the name OpenSpec, so ask its makers before publishing |
 | 3 | Go on alone, or help Conflux? | Decide after trying it, see above |
 | 4 | May a tool like this start a person's own Claude Code with their subscription? | The terms do not answer it clearly, see docs/FACTS.md. Ask Anthropic before publishing. For own use nothing changes |
-| 5 | Where is it published, and by which account? | Decide with `prepare-first-release` |
+| 5 | Where is it published, and by which account? | Start with a private repository in your own account. GitHub can rename and move it later. Decide about the public one with `prepare-first-release` |
+| 6 | Which address does the website get? | The free one of GitHub Pages at first. A domain of its own can follow, and only one setting changes |
 
 ## Later
 
-Not planned yet: independent changes side by side, more builders, messages to a phone when something needs you, following a run from another computer, building in the cloud, live tests on phone simulators.
+Not planned yet: the website in more languages, independent changes side by side, more builders, messages to a phone when something needs you, following a run from another computer, building in the cloud, live tests on phone simulators.
+
+Messages and following a run from elsewhere matter more than we thought: the owner of our first build was away and asked for the state three times in one day. They need a service or an account, so they come after the first release. Until then, a person can ask their agent to send them the chosen pictures.

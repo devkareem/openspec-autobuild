@@ -1,6 +1,6 @@
 ## Why
 
-A run works for days on somebody's computer, next to their other projects. In our first build, a session most likely stopped Docker by accident and took down databases of other projects. That must not happen to anybody else.
+A run works for days on somebody's computer, next to their other projects. In our first build, sessions took down Docker twice by accident, together with databases of other projects. After the first time we blocked the command that did it, and another one did the same a day later. That must not happen to anybody else.
 
 ## What Changes
 

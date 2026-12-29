@@ -1,6 +1,6 @@
 ## Context
 
-See proposal.md. Our first build ran Claude Code this way for days (docs/LESSONS.md, 8 and 13). The flags are in docs/FACTS.md.
+See proposal.md. Our first build ran Claude Code this way for days (docs/LESSONS.md, 8 and 13). It never met a usage limit or a lost connection, so what follows about them is planned and not tried. The flags are in docs/FACTS.md.
 
 ## Goals / Non-Goals
 
@@ -16,7 +16,7 @@ See proposal.md. Our first build ran Claude Code this way for days (docs/LESSONS
 - **The prompt goes through standard input,** because long command lines fail on Windows.
 - **The environment is cleaned.** Variables of an outer agent session are removed, so that a run started from inside an agent does not look like a nested one. An API key is removed or kept as the plan says.
 - **A scripted agent** plays a file of steps: write these files, say this, fail like that. It is an ordinary program that is started like a real agent, so the process handling is tested too.
-- **Cost is what the agent reports.** Task 2.4 finds out if a continued session counts its earlier cost again. Until then no text calls it a bill.
+- **Cost is what the agent reports.** Claude Code reports the cost of a continued session with everything before it (docs/FACTS.md). So the adapter gives back the cost of the session so far, and the program keeps the last number of each session and adds up only those. With a subscription this is not a bill, and no text calls it one.
 
 ## Risks / Trade-offs
 

@@ -2,6 +2,7 @@
 
 - [ ] 1.1 Write a small trial that starts a process tree on Windows, lets a child leave the tree, and ends everything through a job object. Verify that nothing is left and that an outside program with the same name still runs. Write the result into design.md
 - [ ] 1.2 Do the same with a process group on Linux and macOS, and verify the same two points
+- [ ] 1.3 Try on Windows if `kill` and `timeout` of Git Bash can still end an outside program from inside the job object, with a program that is made to look like a child. Write the result into design.md
 
 ## 2. The copy
 
@@ -12,13 +13,13 @@
 
 ## 3. The protection
 
-- [ ] 3.1 Give the blocked commands to the builder, and verify each one with a real session that is told to try it
+- [ ] 3.1 Give the blocked commands to the builder and check each command before it runs, and verify each one with a real session that is told to try it, also inside of longer commands. Words such as `statement_timeout` must still work
 - [ ] 3.2 Find out which level is available, prove a sandbox with a forbidden write, and verify the question on Windows
 - [ ] 3.3 End everything of a session when it ends, and verify with a server, a browser and a process that left its parent
 
 ## 4. Noticing damage
 
-- [ ] 4.1 Compare containers and listening programs before and after each session, and verify with a container that the test stops
+- [ ] 4.1 Watch containers and listening programs during each session, and verify with a container that the test stops, one that is back after ten seconds, and one that restarts all the time
 - [ ] 4.2 Pause and continue the run after such a finding, and verify both ways
 
 ## 5. Integration

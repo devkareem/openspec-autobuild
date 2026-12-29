@@ -55,12 +55,24 @@ The program SHALL stop everything that a session started when that session ends,
 - **WHEN** the person runs a program with the same name as one that the session started
 - **THEN** only the one of the session is stopped
 
+#### Scenario: A time limit runs out
+- **WHEN** a command of a session reaches its time limit and is ended
+- **THEN** only this command and what it started end, and every other program goes on
+
 ### Requirement: Damage to others is noticed
-The program SHALL compare the running containers and listening programs that do not belong to the run before and after each session. When one disappeared, the run MUST pause and tell the person.
+While a session runs, the program SHALL watch the containers and listening programs that do not belong to the run. When one stopped or was started again, the run MUST pause within a minute and tell the person.
 
 #### Scenario: Containers of another project went down
-- **WHEN** a container that ran before a session is gone after it
+- **WHEN** a container that does not belong to the run stops during a session
 - **THEN** the run pauses, names the container and the time, and shows the last commands of the session
+
+#### Scenario: Back after a minute
+- **WHEN** such a container stops and is running again a minute later
+- **THEN** the person learns this too, with both times, because its users were cut off
+
+#### Scenario: Unstable before the run
+- **WHEN** a container already restarted again and again before the run
+- **THEN** it is named once at the start, and does not pause the run
 
 #### Scenario: The person stopped it
 - **WHEN** the person stopped that container on purpose

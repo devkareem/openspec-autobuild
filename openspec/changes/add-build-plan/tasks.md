@@ -19,6 +19,7 @@
 
 - [ ] 4.1 Show the plan and take the approval, and verify that any later edit of the plan or a change needs a new one
 - [ ] 4.2 Describe the file in docs/plan-file.md, and verify that its example passes the check of 1.1
+- [ ] 4.3 Give a newly approved plan to the run between two changes, and verify: a new change, a new answer, a removed change, and an edit of the change that is being built
 
 ## 5. Integration
 

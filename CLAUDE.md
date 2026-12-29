@@ -9,4 +9,4 @@ A program that builds, tests and reviews all planned OpenSpec changes of a proje
 
 `pnpm specs` validates OpenSpec.
 
-This repository will become public. Never write the name of a private project, a person or a path of somebody's computer into it. Do not publish or push anything unless the owner asks.
+This repository will become public. Never write the name of a private project, a person or a path of somebody's computer into it, and never add a picture of a private project. Do not publish or push anything unless the owner asks.

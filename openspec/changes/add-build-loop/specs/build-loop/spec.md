@@ -29,6 +29,10 @@ The program SHALL give the output of failed checks to a session to repair, up to
 - **WHEN** a check fails, and passes when it is repeated without a change
 - **THEN** the check is recorded as unreliable, the session is told to find the reason, and the pass alone does not count
 
+#### Scenario: The test tool tried again by itself
+- **WHEN** a test fails, and the test tool repeats it or starts again and then reports a pass
+- **THEN** it counts as unreliable too, and the session gets the output of the failed try
+
 ### Requirement: Goalposts stay where they are
 A session SHALL NOT be able to finish a change by changing what was asked. Changed specs, reworded or removed tasks, other changes, the plan and weakened checks MUST be put back or lead to a failed check.
 
@@ -76,6 +80,17 @@ After a stop, a crash or a restart of the computer, the program SHALL go on with
 #### Scenario: Started twice
 - **WHEN** a run is active and somebody starts it again
 - **THEN** the second start says so and changes nothing
+
+### Requirement: The state can be asked at any time
+`status` SHALL say in a few lines if the run is working, which change and step it is in and since when, how many changes are finished, and what needs the person, also as JSON. It MUST NOT disturb the run.
+
+#### Scenario: In the middle of a run
+- **WHEN** a person asks for the status from another terminal
+- **THEN** they get the answer at once, and the run goes on
+
+#### Scenario: After a crash
+- **WHEN** the run ended because of a crash
+- **THEN** the status says when it last worked and how to go on
 
 ### Requirement: A run can be stopped
 A person SHALL be able to stop a run after the current step, or at once. Both MUST keep the work.

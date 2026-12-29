@@ -7,7 +7,7 @@ context: |
   docs/LESSONS.md says what the first unattended build taught us. docs/FACTS.md lists what we know about OpenSpec and the coding agents, with the source and the date. Check a fact again before you build on it.
 
   Constraints:
-  - TypeScript strict, ES modules, Node 22.20 or newer, the same as OpenSpec. One package. As few dependencies as possible.
+  - TypeScript strict, ES modules, Node 22.20 or newer, the same as OpenSpec. One package. As few dependencies as possible. The website in site/ has its own list of packages and is never part of the program.
   - One folder for each capability in src/<capability>. Other folders import only its index.ts.
   - Works on Windows, macOS and Linux. Windows without WSL is a first-class platform and not an afterthought.
   - The program is in charge and not an agent. An agent session never decides that a change is finished.
@@ -17,7 +17,8 @@ context: |
   - Nothing is pushed, published, deployed or paid for by a run. Nothing about a run is sent to us. No telemetry.
   - Secrets never appear in the repository, the logs, the dashboard or a prompt.
   - Only programs that a run started are stopped, by their own process id. Never by name or by port.
-  - This repository will become public. Never name a private project, person or path in it.
+  - This repository will become public. Never name a private project, person or path in it, and never add a picture of one. Pictures in the documents show the trial project.
+  - Pictures of a run stay on the computer. The program never sends one anywhere.
   - US spelling, plain words, short sentences in every text a person reads. Say what happened and what to do next.
 
 rules:

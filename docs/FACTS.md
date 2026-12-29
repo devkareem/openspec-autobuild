@@ -1,6 +1,6 @@
 # Facts we build on
 
-Checked on 2026-12-26. "Tested" means that we ran it on Windows. "Read" means that we read the page. Pages were read by a tool, partly as a summary, so read the original again before you rely on the wording.
+Checked on 2026-12-26, unless a line names another date. "Tested" means that we ran it on Windows. "Read" means that we read the page. Pages were read by a tool, partly as a summary, so read the original again before you rely on the wording.
 
 ## OpenSpec 2.4.2
 
@@ -22,6 +22,8 @@ Checked on 2026-12-26. "Tested" means that we ran it on Windows. "Read" means th
 |---|---|
 | `claude -p` runs without a person. `--output-format stream-json --verbose` shows the progress, `--resume <id>` continues, `--json-schema` gives a structured answer | Tested |
 | `--permission-mode auto --permission-prompts none` works for hours without a person, and refuses what is not allowed | Tested |
+| `total_cost_usd` and `modelUsage` in the last event of a continued session include everything before it. `usage` has only the last part. So the cost of a run is the last number of each session, added up | Tested on 2026-12-29 with version 2.1.358, in the logs of 8 finished changes |
+| A `PreToolUse` hook gets each command before it runs, and refuses it with exit code 2. The session reads the reason and goes on in another way | Tested on 2026-12-27, for `timeout` and `kill` in Git Bash |
 | After a usage limit, the last event can say `is_error: true` and still have the subtype `success`. Look at `is_error` | Read: https://code.claude.com/docs/en/headless |
 | The sandbox works on macOS, Linux and WSL2, not on Windows itself. The page says that it is not a security boundary, and that commands can still read most files | Read: https://code.claude.com/docs/en/sandboxing |
 | In a dev container, a run can work without permission questions. The login inside the container can still be read by the project | Read: https://code.claude.com/docs/en/devcontainer |
@@ -36,3 +38,38 @@ Checked on 2026-12-26. "Tested" means that we ran it on Windows. "Read" means th
 | It starts read-only. Other modes are `workspace-write` and `danger-full-access` | Read: https://learn.chatgpt.com/codex/sandboxing |
 | It has a sandbox on Windows itself | Read: https://learn.chatgpt.com/codex/windows/windows-sandbox |
 | An API key is recommended for automation. The page advises against a ChatGPT login for public repositories | Read: the page on non-interactive mode |
+
+## Git Bash on Windows
+
+| Fact | How we know |
+|---|---|
+| `kill` and `timeout` can end programs that do not belong to them. Docker Desktop went down twice in the second in which one of them acted, and its programs ended with the code that these commands use | Seen on 2026-12-26 and 2026-12-27 |
+| It looks for child programs by the number of the parent and does not compare which of them is older. Windows gives numbers out again, so a stranger can look like a child | Read in its code: https://github.com/git-for-windows/msys2-runtime/blob/main/winsup/cygwin/include/cygwin/exit_process.h |
+| That this is the reason for what we saw is likely and not proven. More than 41,000 tries with small programs did not repeat it | Tested on 2026-12-27 |
+
+## GitHub
+
+Read on 2026-12-29.
+
+| Fact | How we know |
+|---|---|
+| Pages is free for public repositories. For private ones it needs a paid plan, and the website is public even then | Read: https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages |
+| A website may have 1 GB and about 100 GB of traffic a month. It must not be mainly a shop or a paid online service. We take from this that a page about a free program is allowed | Read: https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits |
+| GitHub records the internet address of each visitor | Read: the first page above |
+| The address of a project has its name in the path: `<account>.github.io/<repository>/` | Read: the first page above |
+| Tests on normal test computers are free for public repositories. A private one on the free plan has 12 dollars a month. A minute costs 0.006 dollars on Linux, 0.010 on Windows and 0.062 on macOS | Read: https://docs.github.com/en/billing/concepts/product-billing/github-actions |
+| Rules for a branch need a public repository or a paid plan | Read: https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets |
+| The search for secrets runs by itself in public repositories. Private ones of a person do not have it | Read: https://docs.github.com/en/code-security/concepts/secret-security/about-secret-scanning |
+| Steps of others should be pinned by the full fingerprint of a commit | Read: https://docs.github.com/en/actions/reference/security/secure-use |
+
+## Websites
+
+Looked at in a browser on 2026-12-29.
+
+| Fact | How we know |
+|---|---|
+| The website of Conflux is https://cflx.dev, in three languages, and comes from Cloudflare. GitHub Pages is off in its repository | Seen in the answers of the server and of GitHub |
+| Its front page has: one sentence and a sketch of a run, three basic ideas, what goes wrong without it, five steps as boxes, a comparison with a single agent, for whom and for whom not, three commands, a demo, questions and documents | Seen |
+| https://designedtoscale.app shows its lessons as SVG in an isometric view, without a 3D engine. The devices in it are pictures. It has back, next, a line of steps, replay, pause and keys, and no step comes by itself | Seen, and looked up in the page |
+| Astro builds plain pages for GitHub Pages and needs the name of the repository as `base`. Links inside the site need it too | Read: https://github.com/withastro/docs/blob/main/src/content/docs/en/guides/deploy/github.mdx |
+| Starlight, its theme for documents, reads only from its own folder `src/content/docs` | Read in its code: https://github.com/withastro/starlight/blob/main/packages/starlight/src/loaders.ts |
