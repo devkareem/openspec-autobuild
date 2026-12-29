@@ -8,6 +8,12 @@ importers:
 
   .:
     devDependencies:
+      '@actions/expressions':
+        specifier: 0.3.62
+        version: 0.3.62
+      '@actions/workflow-parser':
+        specifier: 0.3.62
+        version: 0.3.62
       '@eslint/js':
         specifier: 10.0.1
         version: 10.0.1(eslint@10.17.0)
@@ -35,8 +41,19 @@ importers:
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@types/node@22.20.8)(vite@8.4.6(@types/node@22.20.8)(yaml@2.9.1))
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
 packages:
+
+  '@actions/expressions@0.3.62':
+    resolution: {integrity: sha512-z3cIOc3phey4kAUZeVQaAlphewdR3UGp68wyC9KKypMGS4RYTi+jr/qxTzKGV+CI5HIb7WwJn/8yuORNyOuV2w==}
+    engines: {node: '>= 20'}
+
+  '@actions/workflow-parser@0.3.62':
+    resolution: {integrity: sha512-Y+vzxXYDcx3KqoyA8WDxmwWC9kH2e6SLpdSNG7CxDh5qfPDrOIkuqhRdYPwm/aolmXts0/h5tIVQbBoC8vjPkA==}
+    engines: {node: '>= 20'}
 
   '@cacheable/memory@2.2.2':
     resolution: {integrity: sha512-3hVfIqv0zB6W6TmFQS/O5qJY5G/PHpIFWn97VJso4m/GhjQra3X5Pwr7ST1e2QH5I0XBVCY55IK4ZvaP/HO1qw==}
@@ -543,6 +560,10 @@ packages:
   commander@14.0.3:
     resolution: {integrity: sha512-H+y0Jo/T1RZ9qPP4Eh1pkcQcLRglraJaSLoyOtHxu6AapkjWVCy2Sit1QQ4x3Dng8qDlSsZEet7g5Pq06MvTgw==}
     engines: {node: '>=20'}
+
+  cronstrue@2.59.0:
+    resolution: {integrity: sha512-YKGmAy84hKH+hHIIER07VCAHf9u0Ldelx1uU6EBxsRPDXIA1m5fsKmJfyC3xBhw6cVC/1i83VdbL4PvepTrt8A==}
+    hasBin: true
 
   cross-spawn@7.0.6:
     resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
@@ -1138,6 +1159,14 @@ packages:
 
 snapshots:
 
+  '@actions/expressions@0.3.62': {}
+
+  '@actions/workflow-parser@0.3.62':
+    dependencies:
+      '@actions/expressions': 0.3.62
+      cronstrue: 2.59.0
+      yaml: 2.9.1
+
   '@cacheable/memory@2.2.2':
     dependencies:
       '@cacheable/utils': 2.5.2
@@ -1605,6 +1634,8 @@ snapshots:
   cli-width@4.1.0: {}
 
   commander@14.0.3: {}
+
+  cronstrue@2.59.0: {}
 
   cross-spawn@7.0.6:
     dependencies:

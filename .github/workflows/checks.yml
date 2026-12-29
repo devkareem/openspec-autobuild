@@ -1,0 +1,124 @@
+# All checks. all-systems.yml and push.yml start this and say on which systems it runs.
+#
+# A system never counts as passed when it did not run: no check here depends on another one, can be
+# left out by a condition, or may fail without a red mark. GitHub counts a job that was left out as
+# passed. Each step of others is pinned to one commit, and nothing here can change the repository.
+name: Checks
+on:
+  workflow_call:
+    inputs:
+      systems:
+        description: The systems to check, as a JSON list
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    # On all systems. It stops at the first failure, also in front of a "|".
+    shell: bash
+
+env:
+  # Nothing about a test is sent to the makers of OpenSpec.
+  OPENSPEC_TELEMETRY: '0'
+
+jobs:
+  private:
+    name: Private things
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Get the files and the whole history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Get Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.20.0
+          package-manager-cache: false
+      - name: Search for keys, mail addresses and home folders
+        run: node scripts/repository/search.ts --general
+
+  check:
+    name: ${{ matrix.system }}
+    strategy:
+      # A failure on one system does not stop the others.
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON(inputs.systems) }}
+    runs-on: ${{ matrix.system == 'Windows' && 'windows-latest' || matrix.system == 'macOS' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    outputs:
+      # Each system has a name of its own here, so none can write over another one.
+      Windows: ${{ steps.passed.outputs.Windows || steps.started.outputs.Windows }}
+      macOS: ${{ steps.passed.outputs.macOS || steps.started.outputs.macOS }}
+      Linux: ${{ steps.passed.outputs.Linux || steps.started.outputs.Linux }}
+    env:
+      SYSTEM: ${{ matrix.system }}
+    steps:
+      - name: Say that this system started
+        id: started
+        run: echo "$SYSTEM=started" >> "$GITHUB_OUTPUT"
+      - name: Get the files
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the oldest Node that is supported
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.20.0
+          package-manager-cache: false
+      - name: Get pnpm in the version that package.json names
+        run: corepack enable
+        env:
+          COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      - name: Install the packages
+        run: pnpm install --frozen-lockfile
+        env:
+          COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      - name: Run all checks
+        id: checks
+        run: |
+          mkdir "$RUNNER_TEMP/output"
+          { pnpm format:check && pnpm check && pnpm specs; } 2>&1 | tee "$RUNNER_TEMP/output/checks.txt"
+      - name: Say that this system passed
+        id: passed
+        run: echo "$SYSTEM=passed" >> "$GITHUB_OUTPUT"
+      - name: Search the output of a failure for private things
+        id: search
+        if: ${{ failure() && steps.checks.outcome == 'failure' }}
+        run: node scripts/repository/search.ts --folder "$RUNNER_TEMP/output"
+      - name: Keep the output of a failure
+        if: ${{ failure() && steps.search.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Output of ${{ matrix.system }}
+          path: ${{ runner.temp }}/output
+          if-no-files-found: error
+          retention-days: 14
+
+  result:
+    name: What was checked
+    needs: check
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Get the files
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.20.0
+          package-manager-cache: false
+      - name: Show each system
+        run: node scripts/repository/systems.ts
+        env:
+          SAID: ${{ toJSON(needs.check.outputs) }}
+          RESULT: ${{ needs.check.result }}

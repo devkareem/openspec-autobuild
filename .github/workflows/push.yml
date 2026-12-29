@@ -1,0 +1,18 @@
+# Each push. While the repository is private, only on Linux, because macOS costs ten times as much.
+# In a public repository all three are free.
+#
+# This is a workflow of its own, because GitHub looks only at the newest run of each workflow. With
+# one for both, a push on Linux only could hide the checks of a proposed change on all systems.
+name: Push
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  push:
+    name: Push
+    uses: ./.github/workflows/checks.yml
+    with:
+      systems: ${{ github.event.repository.private && '["Linux"]' || '["Windows", "macOS", "Linux"]' }}

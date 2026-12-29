@@ -1,0 +1,86 @@
+name: A problem
+description: Something does not work, or says something wrong.
+title: 'Problem: '
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Can somebody do harm with it?** Then do not write it here, because everybody can read this. Close this form, open the tab "Security" of this repository, and choose "Report a vulnerability". Only the owner sees that. `SECURITY.md` says more.
+
+        **Before you paste anything:** logs and pictures often show names of projects and people, folders of your computer, mail addresses and keys. Remove them first. GitHub keeps older versions of what you write.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what did you see? The exact message helps most.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of OpenSpec Autobuild
+      description: 'From: openspec-autobuild --version. If you built it yourself, add the commit from: git rev-parse HEAD'
+    validations:
+      required: true
+  - type: input
+    id: openspec
+    attributes:
+      label: Version of OpenSpec
+      description: 'From: npx openspec --version'
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Version of Node
+      description: 'From: node --version'
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows
+        - Windows, inside of WSL
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: system-version
+    attributes:
+      label: Version of the system
+      description: Such as Windows 11 25H2, macOS 26 or Ubuntu 24.04.
+    validations:
+      required: true
+  - type: dropdown
+    id: builder
+    attributes:
+      label: Builder
+      description: The coding agent that did the work.
+      options:
+        - None, I only listed the changes
+        - Claude Code
+        - Codex
+        - Another one, named above
+    validations:
+      required: true
+  - type: input
+    id: builder-version
+    attributes:
+      label: Version of the builder
+      description: 'Such as from: claude --version. Leave it empty when there was none.'
+  - type: textarea
+    id: log
+    attributes:
+      label: Log or pictures
+      description: Only the part around the problem, without private things.
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Private things
+      options:
+        - label: I removed names, folders, mail addresses and keys from everything above, also from pictures.
+          required: true

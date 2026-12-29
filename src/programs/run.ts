@@ -1,5 +1,5 @@
 import { spawn, type SpawnOptions } from 'node:child_process';
-import { Problem } from '../messages/index.js';
+import { Problem } from '../messages/index.ts';
 
 export interface Answer {
   code: number | null;
@@ -11,15 +11,21 @@ const FILE = 'OPENSPEC_AUTOBUILD_FILE';
 
 /**
  * Starts a program, waits until it has ended, and gives back what it printed.
+ * It gets `input` to read, or nothing at all.
  * Windows starts batch files only through its command line, which gives characters such as & and %
  * a meaning of their own. So the path goes there as a variable, and only plain arguments are allowed.
  */
 export async function run(
   file: string,
   args: readonly string[],
-  { cwd, env = process.env }: { cwd: string; env?: NodeJS.ProcessEnv },
+  { cwd, env = process.env, input }: { cwd: string; env?: NodeJS.ProcessEnv; input?: string },
 ): Promise<Answer> {
-  const options: SpawnOptions = { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] };
+  const options: SpawnOptions = {
+    cwd,
+    env,
+    windowsHide: true,
+    stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+  };
   const batch = /\.(cmd|bat)$/i.test(file);
   if (batch) {
     const special = args.find((arg) => !/^[\w./:=-]+$/.test(arg));
@@ -43,6 +49,9 @@ export async function run(
     child.stdout?.on('data', (chunk: Buffer) => out.push(chunk));
     child.stderr?.on('data', (chunk: Buffer) => err.push(chunk));
     child.on('error', reject);
+    // A program may end before it has read everything. Its exit code says if that was a failure.
+    child.stdin?.on('error', () => undefined);
+    child.stdin?.end(input);
     child.on('close', (code) => {
       resolve({
         code,

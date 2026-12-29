@@ -1,0 +1,67 @@
+name: The result of a trial build
+description: You let it build something. Bad results help as much as good ones.
+title: 'Trial build: '
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Before you paste anything:** reports, logs and pictures often show names of projects and people, folders of your computer, mail addresses and keys. Remove them first. GitHub keeps older versions of what you write.
+
+        Say what kind of project it was, and not its name.
+  - type: textarea
+    id: project
+    attributes:
+      label: What was built?
+      description: The kind of project, its size, and how many changes were planned.
+      placeholder: A web shop with a database, about 20,000 lines, 6 planned changes
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What came out?
+      description: How many changes were finished, how many got stuck, how long it took, and what it cost if you know it.
+    validations:
+      required: true
+  - type: textarea
+    id: missed
+    attributes:
+      label: What did the checks and reviews miss?
+      description: What did you find yourself afterward? "Nothing so far" is an answer too.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: OpenSpec Autobuild, OpenSpec, Node and the builder.
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows
+        - Windows, inside of WSL
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: dropdown
+    id: builder
+    attributes:
+      label: Builder
+      options:
+        - Claude Code
+        - Codex
+        - Another one, named above
+    validations:
+      required: true
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Private things
+      options:
+        - label: I removed names, folders, mail addresses and keys from everything above, also from pictures.
+          required: true

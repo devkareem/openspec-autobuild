@@ -53,6 +53,16 @@ Checked on 2026-12-26, unless a line names another date. "Tested" means that we 
 | It looks for child programs by the number of the parent and does not compare which of them is older. Windows gives numbers out again, so a stranger can look like a child | Read in its code: https://github.com/git-for-windows/msys2-runtime/blob/main/winsup/cygwin/include/cygwin/exit_process.h |
 | That this is the reason for what we saw is likely and not proven. More than 41,000 tries with small programs did not repeat it | Tested on 2026-12-27 |
 
+## Git and Node
+
+Tested on 2026-12-29 with Git 2.47.0 on Windows and in a Linux container.
+
+| Fact | How we know |
+|---|---|
+| Git on Linux passes over a hook that is not marked as executable, prints only a hint, and pushes all the same. On Windows the mark has no meaning, and is set with `git add --chmod=+x` | Tested |
+| The `git.exe` in the folder `mingw64\bin` of Git for Windows crashes with code 0xC0000005 at a hook when no `sh` is in PATH. The one in the folder `cmd` finds it by itself | Tested |
+| Node 22.20 starts a TypeScript file without a build when its imports end in `.ts` and it has only types that can be removed. This needs Node 22.18 or newer | Tested with 22.24.0, and read: https://nodejs.org/docs/latest-v22.x/api/typescript.html |
+
 ## GitHub
 
 Read on 2026-12-29.
@@ -63,10 +73,20 @@ Read on 2026-12-29.
 | A website may have 1 GB and about 100 GB of traffic a month. It must not be mainly a shop or a paid online service. We take from this that a page about a free program is allowed | Read: https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits |
 | GitHub records the internet address of each visitor | Read: the first page above |
 | The address of a project has its name in the path: `<account>.github.io/<repository>/` | Read: the first page above |
-| Tests on normal test computers are free for public repositories. A private one on the free plan has 12 dollars a month. A minute costs 0.006 dollars on Linux, 0.010 on Windows and 0.062 on macOS | Read: https://docs.github.com/en/billing/concepts/product-billing/github-actions |
-| Rules for a branch need a public repository or a paid plan | Read: https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets |
-| The search for secrets runs by itself in public repositories. Private ones of a person do not have it | Read: https://docs.github.com/en/code-security/concepts/secret-security/about-secret-scanning |
-| Steps of others should be pinned by the full fingerprint of a commit | Read: https://docs.github.com/en/actions/reference/security/secure-use |
+| Tests on normal test computers are free for public repositories. A private one on the free plan has 12 dollars a month. A minute costs 0.006 dollars on Linux, 0.010 on Windows and 0.062 on macOS, and each job is rounded up to a whole minute | Read: https://docs.github.com/en/billing/concepts/product-billing/github-actions and https://docs.github.com/en/billing/reference/actions-runner-pricing |
+| When the amount is used up, everything stops if the account has no way to pay. If it has one, GitHub charges for more, unless a budget has "Stop usage when budget limit is reached" | Read: the first page above, and https://docs.github.com/en/billing/how-tos/set-up-budgets |
+| The names `windows-latest`, `macos-latest` and `ubuntu-latest` stand for Windows Server 2025, macOS 26 on Apple's own chips and Ubuntu 24.04 today | Read: https://docs.github.com/en/actions/reference/runners/github-hosted-runners |
+| Rules for a branch need a public repository or a paid plan. For a person that is GitHub Pro | Read: https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets |
+| GitHub can take such a rule for a private repository and not follow it. The website says so to an organization without a paid plan. So a rule that is there does not prove that it works | Read in a public question: https://github.com/orgs/community/discussions/184363 |
+| A required check counts as passed when its job was left out by a condition, or because a job that it waits for failed | Read: https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks |
+| For a required check, GitHub looks only at the newest run of each workflow. So a push and a proposed change need workflows of their own when they check different systems | Read: the same page |
+| A job from a shared workflow is called `<job that starts it> / <job>`, also as a required check | Seen in the public answers of GitHub for its own repository actions/setup-node |
+| The search for secrets runs by itself and for free in public repositories. Private ones of a person do not have it. For private ones of an organization it is part of a paid product | Read: https://docs.github.com/en/code-security/concepts/secret-security/about-secret-scanning |
+| Private reports of security problems work only in public repositories, and have to be turned on | Read: https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configuring-private-vulnerability-reporting-for-a-repository |
+| The mail address that GitHub gives out for commits is `<number>+<account>@users.noreply.github.com` for accounts since July 2017 | Read: https://docs.github.com/en/account-and-profile/reference/email-addresses-reference |
+| Steps of others should be pinned by the full fingerprint of a commit. A setting of the repository can demand it | Read: https://docs.github.com/en/actions/reference/security/secure-use and https://docs.github.com/en/rest/actions/permissions |
+| A lock file for workflows is newer and stronger, because it also covers the steps inside of steps. It is made by `gh actions-lock`. The three steps that we use have none inside | Read: https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles, and the files of these steps |
+| `gh api --include` prints the status and the headers before the answer. `gh` ends with code 4 when nobody is signed in, and asks nothing with `GH_PROMPT_DISABLED` | Read: https://cli.github.com/manual/gh_api, its page on exit codes, and its code. Not tried with a real account |
 
 ## Websites
 

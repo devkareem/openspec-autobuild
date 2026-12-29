@@ -29,6 +29,17 @@ it('keeps a character that arrives in two pieces', async () => {
   expect(out).toBe('\u8a08');
 });
 
+it('gives the program something to read, or nothing at all', async () => {
+  const repeat = 'process.stdin.pipe(process.stdout)';
+  const file = join(programFolder('repeat', repeat), nameOf('repeat'));
+  const input = '{"text":"計画 & 100%"}\n'.repeat(20_000);
+  expect((await run(file, [], { cwd: newFolder(), input })).out).toBe(input);
+  expect(await run(file, [], { cwd: newFolder() })).toEqual({ code: 0, out: '', err: '' });
+  // A program that ends before it has read everything is no failure.
+  const early = await run(process.execPath, ['-e', 'process.exit(3)'], { cwd: newFolder(), input });
+  expect(early.code).toBe(3);
+});
+
 it('refuses what the command line of Windows would change', async () => {
   const settings = { cwd: newFolder() };
   await expect(run('x.cmd', ['a & b'], settings)).rejects.toThrow('cannot be given');

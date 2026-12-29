@@ -2,6 +2,7 @@
 dist/
 coverage/
 pnpm-lock.yaml
+.github/repository.json
 .autobuild/
 
 # Not changed by the work on the program

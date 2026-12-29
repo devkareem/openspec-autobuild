@@ -20,6 +20,9 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "specs": "openspec validate --all --strict",
+    "search:private": "node scripts/repository/search.ts",
+    "hook:on": "node scripts/repository/hook.ts",
+    "github": "node scripts/repository/set-up.ts",
     "autobuild:start": "node scripts/autobuild/autobuild.mjs start",
     "autobuild:status": "node scripts/autobuild/autobuild.mjs status",
     "autobuild:stop": "node scripts/autobuild/autobuild.mjs stop",
@@ -28,6 +31,8 @@
     "autobuild:test": "node --test \"scripts/autobuild/*.test.mjs\""
   },
   "devDependencies": {
+    "@actions/expressions": "0.3.62",
+    "@actions/workflow-parser": "0.3.62",
     "@eslint/js": "10.0.1",
     "@fission-ai/openspec": "2.4.2",
     "@types/node": "22.20.8",
@@ -36,6 +41,7 @@
     "prettier": "3.10.3",
     "typescript": "6.0.3",
     "typescript-eslint": "8.79.0",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
   }
 }

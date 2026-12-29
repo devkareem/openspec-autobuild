@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -7,7 +8,7 @@ import { join, resolve } from 'node:path';
  * Runs once before all tests. It compiles the program, because the tests start it like a person does,
  * and makes one place for all sample projects, away from the settings of the person.
  */
-export default function build(): () => void {
+export default function build(): () => Promise<void> {
   execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '-p', 'tsconfig.build.json'], {
     cwd: resolve(import.meta.dirname, '..'),
     stdio: 'inherit',
@@ -22,8 +23,9 @@ export default function build(): () => void {
     GIT_CONFIG_GLOBAL: join(place, 'gitconfig'),
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_CEILING_DIRECTORIES: place,
+    // No sample hooks. They would be most of the files of a small repository.
+    GIT_TEMPLATE_DIR: '',
   });
-  return () => {
-    rmSync(place, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-  };
+  // Vitest is still ending its workers then, so this may not block.
+  return () => rm(place, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }

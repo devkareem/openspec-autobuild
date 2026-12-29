@@ -1,0 +1,23 @@
+# Windows, macOS and Linux for each proposed change, once a week, and when somebody starts it.
+# The rule for the main branch waits for these checks. See .github/repository.json.
+name: All systems
+on:
+  pull_request:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer version of a proposed change stops the checks of the older one. They cost money.
+  group: all-systems-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: Checks
+    uses: ./.github/workflows/checks.yml
+    with:
+      systems: '["Windows", "macOS", "Linux"]'

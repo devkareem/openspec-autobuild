@@ -1,0 +1,9 @@
+#!/bin/sh
+# Git runs this before each push, after it was turned on with: pnpm hook:on
+# It looks for private things in everything that would be sent, and refuses the main branch.
+if ! node -e 'process.exit(process.features.typescript ? 0 : 1)' 2>/dev/null; then
+  echo 'Nothing was pushed, because the search for private things needs Node 22.20 or newer.' >&2
+  echo 'Next: Install it from https://nodejs.org, or start the push from a terminal that finds it.' >&2
+  exit 1
+fi
+exec node "$(dirname "$0")/../scripts/repository/before-push.ts" "$@"
