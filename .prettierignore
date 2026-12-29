@@ -1,0 +1,15 @@
+# Made by programs
+dist/
+coverage/
+pnpm-lock.yaml
+.autobuild/
+
+# Not changed by the work on the program
+scripts/autobuild/
+.agents/
+.claude/
+openspec/
+docs/
+
+# Written the way a person would write them, on purpose
+test/samples/

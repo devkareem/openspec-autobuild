@@ -4,11 +4,21 @@
   "private": true,
   "description": "Builds, tests and reviews all planned OpenSpec changes, one after another, while you are away.",
   "type": "module",
+  "bin": {
+    "openspec-autobuild": "dist/cli/index.js"
+  },
   "engines": {
     "node": ">=22.20.0"
   },
   "packageManager": "pnpm@10.26.2",
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "pnpm lint && pnpm types && pnpm test",
+    "lint": "eslint .",
+    "types": "tsc",
+    "test": "vitest run",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "specs": "openspec validate --all --strict",
     "autobuild:start": "node scripts/autobuild/autobuild.mjs start",
     "autobuild:status": "node scripts/autobuild/autobuild.mjs status",
@@ -18,6 +28,14 @@
     "autobuild:test": "node --test \"scripts/autobuild/*.test.mjs\""
   },
   "devDependencies": {
-    "@fission-ai/openspec": "2.4.2"
+    "@eslint/js": "10.0.1",
+    "@fission-ai/openspec": "2.4.2",
+    "@types/node": "22.20.8",
+    "eslint": "10.17.0",
+    "openspec-oldest": "npm:@fission-ai/openspec@2.0.0",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.79.0",
+    "vitest": "5.1.2"
   }
 }

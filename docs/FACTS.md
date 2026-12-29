@@ -9,6 +9,12 @@ Checked on 2026-12-26, unless a line names another date. "Tested" means that we 
 | `openspec init` offers 87 agents | Tested, counted in its help |
 | `openspec list --json`, `status --change <name> --json` and `instructions apply --change <name> --json` give everything a scan needs | Tested |
 | A change has no field for "needs another change". Known fields are schema, preset, created, goal, affected_areas, initiative, skip_specs and retire_capabilities | Read in its code |
+| `list --json`, `status --all --json` and `validate --changes --strict --json` answer for all changes at once, and have the same form in 2.0.0, 2.4.2 and 2.5.0. 1.8.0 does not know `status --all` | Tested on 2026-12-29 |
+| `validate` calls a change valid whose `.openspec.yaml` is broken or names an unknown schema. Only `status` shows that error. So a scan needs both | Tested on 2026-12-29 with 2.0.0 and 2.5.0 |
+| `list` also shows folders that begin with a dot. `status` and `validate` pass over them | Same test |
+| `status` and `validate` end with exit code 1 when any change has an error, and still give the complete JSON | Same test |
+| Without a folder `openspec`, it can take the changes of a "store" elsewhere on the computer. `root.source` in the answer says so | Tested on 2026-12-29 with a store in a temporary folder |
+| It sends anonymous numbers about its use, unless `OPENSPEC_TELEMETRY=0` is set. With `--json` it sends nothing before a person has seen the notice about it | Read in its code |
 | Skills go to a folder that belongs to each agent, or to the shared `.agents/skills`. Claude Code, Codex, Cursor, Gemini CLI and GitHub Copilot together needed two folders | Tested |
 | `openspec update --force` keeps an extra skill next to its own, and an extra file `openspec/autobuild.yaml` | Tested |
 | Skills can also be installed for the whole computer (`--scope global`) | Read in its help |
