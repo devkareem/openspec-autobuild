@@ -25,6 +25,7 @@ import {
 import { isAbsolute, sep, toNamespacedPath } from 'node:path';
 
 const windows = process.platform === 'win32';
+const linux = process.platform === 'linux';
 
 /**
  * A path inside of the folder, with "/" between its parts. Each letter is one byte of the name, because
@@ -43,8 +44,8 @@ export interface Entry {
   mode: number;
   /** The fingerprint of a file, or the place that a link names. */
   is: string;
-  /** Git ignores it. It is never changed here, and its content is kept nowhere. */
-  ignored?: true;
+  /** Only its name is known. Its content is kept nowhere, so nobody may ever change or remove it. */
+  named?: true;
   /** A link to a folder. */
   toFolder?: true;
   /** Where its content is kept. */
@@ -130,25 +131,49 @@ export class Contents {
   }
 }
 
+/** Windows and macOS take names for the same that only differ in their case. */
+export const fold = (path: Path): string =>
+  linux ? path : Buffer.from(shown(path).toLowerCase()).toString('latin1');
+
 export class Folder {
-  readonly #root: Buffer;
+  /** The folder itself, and the beginning of every path in it. */
+  readonly #self: Buffer;
+  readonly #start: Buffer;
+  readonly #id: string | undefined;
   /**
    * The fingerprints of this program's earlier looks, by everything that changes when a file is written. A
    * session could give a file its old time again, so begin with a new object after it.
    */
   readonly #seen = new Map<Path, { stamp: string; is: string }>();
 
-  /** A full path without a link in it. */
-  constructor(path: string) {
+  /**
+   * A full path without a link in it. With the `id` of an earlier look, it has to be that same folder still.
+   * Then a session has ended, so what it has closed may be opened for a look.
+   */
+  constructor(path: string, id?: string) {
     // With this form, Windows takes names of every length. At the top of a drive, the path ends with a sign.
-    this.#root = Buffer.from(toNamespacedPath(path).replace(/[\\/]$/, '') + sep);
+    const full = toNamespacedPath(path);
+    this.#self = Buffer.from(full);
+    this.#start = Buffer.from(/[\\/]$/.test(full) ? full : full + sep);
+    this.#id = id;
+  }
+
+  /** What the system knows the folder by, whatever its name is. */
+  get id(): string {
+    return String(lstatSync(this.#self, { bigint: true }).ino);
+  }
+
+  /** If this is a real folder, and still the same one. Some file systems know no numbers, so both are asked. */
+  get isHere(): boolean {
+    const about = lstatSync(this.#self, { bigint: true, throwIfNoEntry: false });
+    return about?.isDirectory() === true && (this.#id ?? String(about.ino)) === String(about.ino);
   }
 
   /** The full path for the system. */
   at(path: Path): Buffer {
-    if (path === '') return this.#root;
+    if (path === '') return this.#self;
     const inside = windows ? path.replaceAll('/', '\\') : path;
-    return Buffer.concat([this.#root, Buffer.from(inside, 'latin1')]);
+    return Buffer.concat([this.#start, Buffer.from(inside, 'latin1')]);
   }
 
   #about(path: Path): Stats | undefined {
@@ -162,15 +187,35 @@ export class Folder {
 
   /** If every folder above it is a real one. Whatever is behind a link is not in this folder. */
   isInside(path: Path): boolean {
+    if (!this.isHere) return false;
     for (let parent = parentOf(path); parent; parent = parentOf(parent))
-      if (!this.#about(parent)?.isDirectory()) return false;
+      if (!this.#opening(parent, () => this.#about(parent))?.isDirectory()) return false;
     return true;
   }
 
   names(folder: Path): Path[] {
-    return readdirSync(this.at(folder), { encoding: 'buffer' })
+    return this.#opening(folder, () => readdirSync(this.at(folder), { encoding: 'buffer' }))
       .map((name) => name.toString('latin1'))
       .sort();
+  }
+
+  /** A session can have closed something. Its rights are put back later. */
+  #opening<Value>(path: Path, work: () => Value): Value {
+    try {
+      return work();
+    } catch (error) {
+      if (this.#id === undefined || !/^(EACCES|EPERM)$/.test(codeOf(error))) throw error;
+      const above = path.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/'));
+      for (const one of ['', ...above]) this.#open(one);
+      return work();
+    }
+  }
+
+  #open(path: Path): void {
+    const about = this.#about(path);
+    if (!about || about.isSymbolicLink()) return;
+    const needed = about.isDirectory() ? 0o700 : 0o600;
+    if ((about.mode & needed) !== needed) chmodSync(this.at(path), (about.mode & 0o7777) | needed);
   }
 
   /** All files in this folder and in those inside of it. */
@@ -183,6 +228,21 @@ export class Folder {
 
   /** What is there, with the fingerprint of its content. With `contents`, that is also kept. */
   describe(path: Path, contents?: Contents): Entry | undefined {
+    return this.#opening(path, () => this.#described(path, contents));
+  }
+
+  /** The same for something that is only known by its name. Not even its rights are changed for a look. */
+  name(path: Path): Entry | undefined {
+    try {
+      const entry = this.#described(path);
+      return entry && { ...entry, named: true };
+    } catch {
+      // Another program can hold such a file, for example a database.
+      return { kind: 'file', mode: 0, is: 'cannot be read', named: true };
+    }
+  }
+
+  #described(path: Path, contents?: Contents): Entry | undefined {
     const about = this.#about(path);
     if (!about) return undefined;
     const mode = about.mode & 0o7777;
@@ -221,20 +281,17 @@ export class Folder {
     }
   }
 
-  /** Lets us look into something that a session has closed. Its rights are put back later. */
-  open(path: Path): void {
-    const about = this.#about(path);
-    if (about && !about.isSymbolicLink())
-      chmodSync(this.at(path), (about.mode & 0o7777) | (about.isDirectory() ? 0o700 : 0o600));
-  }
-
   read(path: Path, onPiece: (piece: Buffer) => void): void {
     pieces(this.at(path), onPiece);
   }
 
+  #mustBeInside(path: Path): void {
+    if (!this.isInside(path)) throw new Error(`${shown(path)} is behind a link or not there.`);
+  }
+
   /** Before each change. The folder above can have been closed, and is put back like everything else. */
   #prepare(path: Path): void {
-    if (!this.isInside(path)) throw new Error(`${shown(path)} is behind a link or not there.`);
+    this.#mustBeInside(path);
     const parent = parentOf(path);
     const mode = this.#about(parent)?.mode ?? 0;
     if (!windows && (mode & 0o300) !== 0o300) chmodSync(this.at(parent), (mode & 0o7777) | 0o300);
@@ -279,10 +336,9 @@ export class Folder {
       if (codeOf(error) !== 'EEXIST') throw error;
       // Windows and macOS take "Src" and "src" for the same. Then only the name has to change.
       const parent = parentOf(path);
-      const same = (name: Path) => shown(name).toLowerCase() === shown(path).toLowerCase();
       const now = this.names(parent)
         .map((name) => (parent ? `${parent}/${name}` : name))
-        .find((name) => name !== path && same(name));
+        .find((name) => name !== path && fold(name) === fold(path));
       if (now !== undefined) renameSync(this.at(now), this.at(path));
     }
   }
@@ -299,7 +355,7 @@ export class Folder {
   }
 
   setMode(path: Path, mode: number): void {
-    if (!this.isInside(path)) throw new Error(`${shown(path)} is behind a link or not there.`);
+    this.#mustBeInside(path);
     chmodSync(this.at(path), mode);
   }
 

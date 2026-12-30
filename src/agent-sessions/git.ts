@@ -4,6 +4,7 @@ import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Problem } from '../messages/index.js';
 import { findOnPath } from '../programs/index.js';
+import { textOf } from './whole-file.js';
 
 /** With these, somebody who starts this program from a hook of Git would point it to another repository. */
 const OF_ANOTHER =
@@ -111,10 +112,15 @@ export async function ignoredIn(repository: string): Promise<string[]> {
     .map((line) => line.slice(3).replace(/\/$/, ''));
 }
 
-/** Git writes this file anew when somebody only looks. If two of them say the same, only Git can tell. */
+/**
+ * Git writes its index anew when somebody only looks. If two of them say the same, only Git can tell. It
+ * needs the folder of a repository for that, but not one of the project, which a session can have changed.
+ */
 export async function isSameIndex(place: string, one: string, other: string): Promise<boolean> {
   const read = (file: string) =>
-    git(place, ['ls-files', '--stage', '-v', '-z'], { GIT_DIR: place, GIT_INDEX_FILE: file });
+    git(place, ['ls-files', '--stage', '-v', '-z'], {
+      ...{ GIT_DIR: place, GIT_WORK_TREE: place, GIT_INDEX_FILE: file },
+    });
   try {
     const [a, b] = await Promise.all([read(one), read(other)]);
     return a.equals(b);
@@ -123,11 +129,18 @@ export async function isSameIndex(place: string, one: string, other: string): Pr
   }
 }
 
-/** Why something that branches, stashes or the index need is not in the store of Git, if so. */
-export const whatIsLost = (place: string): Promise<string | undefined> =>
-  git(place, ['fsck', '--connectivity-only', '--no-dangling', '--no-progress'], {
-    GIT_DIR: place,
-  }).then(
+/**
+ * Why something is not in this store that branches, tags, stashes or the index of a repository need, if so.
+ * What only the history of a branch still names does not count, because Git itself removes that after some
+ * weeks. The same history has the stashes, and those count.
+ */
+export function whatIsLost(place: string, store: string): Promise<string | undefined> {
+  const history = textOf(join(place, 'logs/refs/stash')) ?? '';
+  const stashes = [...history.matchAll(/^\S+ (\S+) /gm)].map(([, commit = '']) => commit);
+  const args = ['rev-list', '--objects', '--quiet', '--all', '--indexed-objects', ...stashes];
+  const env = { GIT_DIR: place, GIT_WORK_TREE: place, GIT_OBJECT_DIRECTORY: store };
+  return git(place, args, env).then(
     () => undefined,
     (error: unknown) => (error instanceof Error ? error.message : String(error)),
   );
+}

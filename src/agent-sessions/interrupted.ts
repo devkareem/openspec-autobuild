@@ -33,15 +33,28 @@ export class Interrupted {
 
   /**
    * Takes the run for this program, until `release`. Refuses when another program has it. What a session
-   * left behind is stopped first. Otherwise two agents would work on the same project.
+   * left behind is stopped first. Otherwise two agents would work on the same project. If that is not
+   * possible, the run belongs to this program all the same, so that it can say so in the record.
    */
-  async claim(): Promise<void> {
+  async claim(): Promise<Problem | undefined> {
     this.#isLeft = false;
+    let left: { traces: Traces; problem: Problem } | undefined;
     for (;;) {
-      if (this.#create()) return;
+      if (this.#create()) {
+        if (left) this.leaves(left.traces);
+        return left?.problem;
+      }
       const text = await this.#runningText();
       if (text === undefined) continue;
-      await this.#stopLeft(JSON.parse(text) as Running);
+      const { owner, traces } = JSON.parse(text) as Running;
+      // After a new start of the computer, nothing is left, and the numbers belong to others.
+      if (owner && isSameSystem(owner) && isStillRunning(owner, (await allPrograms()).list))
+        throw new Problem(
+          `This run is already going on in another program, which has the number ${owner.pid}.`,
+          'Wait until it is done, or end that program first.',
+        );
+      const problem = traces && (await this.#stopLeft(traces));
+      left = traces && problem && { traces, problem };
       this.#remove(text);
     }
   }
@@ -105,17 +118,11 @@ export class Interrupted {
     else renameSync(aside, this.#running);
   }
 
-  async #stopLeft({ owner, traces }: Running): Promise<void> {
-    // After a new start of the computer, nothing is left, and the numbers belong to others.
-    if (owner && isSameSystem(owner) && isStillRunning(owner, (await allPrograms()).list))
-      throw new Problem(
-        `This run is already going on in another program, which has the number ${owner.pid}.`,
-        'Wait until it is done, or end that program first.',
-      );
-    const left = traces ? await ProgramTree.stopLeft(traces) : [];
-    if (left.length === 0) return;
+  async #stopLeft(traces: Traces): Promise<Problem | undefined> {
+    const left = await ProgramTree.stopLeft(traces);
+    if (left.length === 0) return undefined;
     const names = left.map(({ pid, name }) => `${pid} (${name})`).join(', ');
-    throw new Problem(
+    return new Problem(
       `A session was interrupted, and some of its programs could not be stopped: ${names}`,
       'End them yourself, and start the run again. It goes on where it stopped.',
     );

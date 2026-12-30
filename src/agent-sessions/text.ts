@@ -87,11 +87,13 @@ function describe(session: SessionRecord): string[] {
         : []),
     ]),
     ...setAside.map(
-      ({ what, folder }) =>
-        `   It may only read, and changed: ${some(what)}. This was put back. Its versions are in ${folder}`,
+      ({ what, folder, isOpen }) =>
+        `   It may only read, and changed: ${some(what)}. ${isOpen ? 'Not all of this could be put back yet' : 'This was put back'}. Its versions are in ${folder}`,
     ),
     ...(onlyRead?.stays.length
-      ? [`   This changed too and stays as it is, because Git ignores it: ${some(onlyRead.stays)}`]
+      ? [
+          `   This changed too and stays as it is, because nobody has a copy of it, such as when Git ignores it: ${some(onlyRead.stays)}`,
+        ]
       : []),
     ...(onlyRead?.notLookedInto.length
       ? [

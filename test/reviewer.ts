@@ -2,6 +2,7 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { join, toNamespacedPath } from 'node:path';
 import type { Agent, Session } from '../src/agent-sessions/contract.js';
+import type { NeedsYou } from '../src/agent-sessions/records.js';
 import { Run, type RunSettings, type StepResult } from '../src/agent-sessions/run.js';
 import { newFolder } from './helpers.js';
 
@@ -56,11 +57,29 @@ export async function review(
   };
 }
 
+/**
+ * What the person has to do, from a step that had to stop. The record for people has to say the same, because
+ * nobody may be there to see how the step ended.
+ */
+export function needsOf(result: StepResult, place: string): NeedsYou {
+  if (result.outcome !== 'paused') throw new Error(`It is ${result.outcome} and not paused.`);
+  const { message, next } = result.needsYou;
+  const [first, second, third, fourth] = readFileSync(join(place, 'sessions.txt'), 'utf8').split(
+    '\n',
+  );
+  const line = (text: string) => text.replace(/\s+/g, ' ').trim();
+  const shown = [second, line(third ?? ''), line(fourth ?? '')];
+  const wanted = ['Needs you:', `- ${line(message)}`, `Next: ${line(next)}`];
+  if (!first?.startsWith('Paused since ') || shown.join('\n') !== wanted.join('\n'))
+    throw new Error(`The record says something else than the result:\n${shown.join('\n')}`);
+  return result.needsYou;
+}
+
 const windows = process.platform === 'win32';
 
 /**
  * Everything in a folder, read in the simplest way and without the program: names with each byte as one
- * letter, rights, and content. Links are not followed. The store of Git is left out, because it only grows.
+ * letter, rights, and content. Links are not followed. The stores of Git are only told by `storesOf`.
  */
 export function truthOf(folder: string): Map<string, string> {
   const found = new Map<string, string>();
@@ -79,8 +98,11 @@ export function truthOf(folder: string): Map<string, string> {
       found.set(path, `link to ${readlinkSync(full, { encoding: 'buffer' }).toString('latin1')}`);
     else if (about.isFile()) found.set(path, `file ${mode} ${readFileSync(full, 'latin1')}`);
     else if (about.isDirectory()) {
-      if (path) found.set(path, `folder ${mode}`);
-      if (/\.git(\/modules\/[^/]+)?\/objects$/.test(path)) return;
+      // Where both are the same folder, a store can have another case, and is told under its usual name.
+      const usual = process.platform === 'linux' ? path : path.replace(/\/objects$/i, '/objects');
+      const isStore = /^\.git(\/modules\/[^/]+)?\/objects$/.test(usual);
+      found.set(isStore ? usual : path, `folder ${mode}`);
+      if (isStore) return;
       for (const name of readdirSync(full, { encoding: 'buffer' }))
         look(`${path && `${path}/`}${name.toString('latin1')}`);
     } else found.set(path, 'something else');
@@ -88,6 +110,20 @@ export function truthOf(folder: string): Map<string, string> {
   look('');
   return found;
 }
+
+/** The names of all files in the stores of Git. None of them may ever go away. */
+export function storesOf(project: string): string[] {
+  const places = [
+    '.git',
+    ...namesIn(join(project, '.git/modules')).map((name) => `.git/modules/${name}`),
+  ];
+  return places.flatMap((place) =>
+    namesIn(join(project, place, 'objects'), true).map((name) => `${place}: ${name}`),
+  );
+}
+
+const namesIn = (folder: string, recursive = false): string[] =>
+  existsSync(folder) ? readdirSync(folder, { recursive }).map(String).sort() : [];
 
 /** A new folder next to the projects, with files that no session and no program may touch. */
 export function elsewhere(): string {

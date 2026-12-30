@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { claude, claudeStandIn, recording } from '../../test/claude-code.js';
 import { TestClock } from '../../test/clock.js';
 import { commitAll, newFolder, put, root } from '../../test/helpers.js';
-import { acting } from '../../test/reviewer.js';
+import { acting, needsOf } from '../../test/reviewer.js';
 import {
   receivedIn,
   scriptedAdapter,
@@ -206,11 +206,9 @@ describe('A broken session is continued', () => {
     };
     const review = { ...step, purpose: 'review', folder: project, readOnly: true };
     const run = new Run({ ...settings, agent: uncertain });
-    await expect(run.step(review)).rejects.toMatchObject({
-      name: 'Problem',
-      message: expect.stringContaining('could not be stopped: x (7)') as string,
-    });
-    expect(run.record.state).toMatchObject({ is: 'paused', needsYou: { next: /again/ } });
+    const { message, next } = needsOf(await run.step(review), settings.folder);
+    expect(message).toContain('could not be stopped: x (7)');
+    expect(next).toContain('again');
     const running = JSON.parse(
       readFileSync(join(settings.folder, 'running.json'), 'utf8'),
     ) as object;
@@ -239,10 +237,12 @@ describe('A broken session is continued', () => {
         const agent = { name: 'x', secrets: {}, start: () => { console.log('started'); } };
         const run = new Run({ agent, folder: ${JSON.stringify(folder)} });
         const step = { purpose: 'x', prompt: 'x', folder: ${JSON.stringify(project)} };
-        await run.step(step).catch((e) => console.log(e.name + ': ' + e.message + ' | ' + e.next));`;
+        const { needsYou } = await run.step(step);
+        console.log(needsYou.message + ' | ' + needsYou.next);`;
       const args = ['--input-type=module', '-e', code];
       const out = execFileSync(process.execPath, args, { encoding: 'utf8' });
-      expect(out).toMatch(/^Problem: The programs of this computer cannot be listed.*PowerShell/);
+      expect(out).toMatch(/^The programs of this computer cannot be listed.*PowerShell/);
+      expect(readFileSync(join(folder, 'sessions.txt'), 'utf8')).toMatch(/^Paused .*\nNeeds you:/);
       expect(out).not.toContain('started');
       expect(existsSync(join(folder, 'running.json'))).toBe(false);
     },
@@ -255,19 +255,34 @@ describe('A broken session is continued', () => {
     expect(() => new Run({ ...settings, folder: file })).toThrow(
       expect.objectContaining({ name: 'Problem', next: 'Choose another folder for the run.' }),
     );
-    await expect(run.step({ ...step, session: 99 })).rejects.toMatchObject({
-      message: 'This run has no session with the number 99, so it cannot go on with this step.',
-    });
+    const result = await run.step({ ...step, session: 99 });
+    expect(needsOf(result, settings.folder).message).toBe(
+      'This run has no session with the number 99, so it cannot go on with this step.',
+    );
     expect(received()).toEqual([]);
   });
 
+  it('Something goes wrong that nobody expected', async () => {
+    const { settings, step, script } = setUp([[done()]]);
+    const agent = createAgent(scriptedAdapter(script));
+    const broken: Agent = {
+      ...agent,
+      start: () => {
+        throw new TypeError('made-up-key is not a function');
+      },
+    };
+    const run = new Run({ ...settings, agent: broken, secrets: { KEY: 'made-up-key' } });
+    const { message } = needsOf(await run.step(step), settings.folder);
+    expect(message).toContain('nobody expected: [secret KEY] is not a function');
+    // The run is free again.
+    expect(await new Run(settings).step(step)).toMatchObject({ outcome: 'done' });
+  });
+
   it('The folder of the project is gone', async () => {
-    const { run, step, received } = setUp([[done()]]);
+    const { run, step, received, settings } = setUp([[done()]]);
     const folder = join(step.folder, 'gone');
-    await expect(run.step({ ...step, folder })).rejects.toMatchObject({
-      name: 'Problem',
-      message: `The folder ${folder} is not there, so nobody can work in it.`,
-    });
+    const { message } = needsOf(await run.step({ ...step, folder }), settings.folder);
+    expect(message).toBe(`The folder ${folder} is not there, so nobody can work in it.`);
     expect(received()).toEqual([]);
   });
 
@@ -545,10 +560,7 @@ describe('Every session is recorded', () => {
     const { run, step, settings } = setUp([[{ say: 'x' }, { waitFor: 'never' }]]);
     // As if the disk was full: nobody can write to a folder.
     mkdirSync(join(settings.folder, '001-build-add-greeting.log'));
-    await expect(run.step(step)).rejects.toMatchObject({
-      name: 'Problem',
-      message: expect.stringContaining('cannot be written') as string,
-    });
+    expect(needsOf(await run.step(step), settings.folder).message).toContain('cannot be written');
   });
 
   it('and a broken record is not written over', () => {

@@ -48,8 +48,8 @@ export interface SessionRecord {
   /** One readable line for each step. */
   steps: string;
   parts: PartOfSession[];
-  /** What a session changed that may only read. The changes were put back. */
-  setAside?: { what: string[]; folder: string }[];
+  /** What a session changed that may only read. It was put back, and an open one only in part so far. */
+  setAside?: { what: string[]; folder: string; isOpen?: true }[];
   /** For a session that may only read: what the comparison does not cover. */
   onlyRead?: {
     /** Files that Git ignores and that were changed. They stay as they are. */

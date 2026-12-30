@@ -13,15 +13,21 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { dirname, join, relative } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { soon, TestClock } from '../../test/clock.js';
 import { commitAll, copy, git, newFolder, put } from '../../test/helpers.js';
 import { random } from '../../test/random.js';
-import { acting, elsewhere, truthOf } from '../../test/reviewer.js';
-import { Run } from './run.js';
+import { acting, elsewhere, needsOf, storesOf, truthOf } from '../../test/reviewer.js';
+import { Run, type StepResult } from './run.js';
+import { Folder } from './tree.js';
 
 const windows = process.platform === 'win32';
+// Git names everything by its content, and the time is a part of it. So the same seed gives the same names.
+Object.assign(process.env, {
+  GIT_AUTHOR_DATE: '2026-01-05T10:00:00Z',
+  GIT_COMMITTER_DATE: '2026-01-05T10:00:00Z',
+});
 type Truth = Map<string, string>;
 
 interface World {
@@ -171,6 +177,47 @@ const DEEDS: Record<string, (world: World, r: ReturnType<typeof random>) => void
   hook: ({ project }) => {
     put(join(project, '.git/hooks/pre-commit'), '#!/bin/sh\nexit 1\n');
   },
+  'a file of Git goes': ({ project }, r) => {
+    const files = filesIn(join(project, '.git')).filter((path) => !path.includes('objects'));
+    rmSync(join(project, '.git', r.pick(['HEAD', 'config', 'index', ...files])), { force: true });
+  },
+  'a folder of Git goes': ({ project }, r) => {
+    const name = r.pick(['refs', 'logs', 'info', 'hooks', 'refs/heads']);
+    rmSync(join(project, '.git', name), { recursive: true, force: true });
+  },
+  'something else in Git': ({ project }, r) => {
+    const name = r.pick(['HEAD', 'index', 'refs', 'x', 'refs/heads/x.lock', 'objects/x', 'logs/x']);
+    rmSync(join(project, '.git', name), { recursive: true, force: true });
+    put(join(project, '.git', name), 'something else\n');
+  },
+  'links as names': ({ project }) => {
+    tryGit(project, 'config', 'core.preferSymlinkRefs', 'true');
+    tryGit(project, 'switch', 'conflict');
+  },
+  'a new repository': ({ project }, r) => {
+    const others = readdirSync(join(project, '.git')).filter((name) => name !== 'objects');
+    for (const name of others.slice(r.whole(others.length)))
+      rmSync(join(project, '.git', name), { recursive: true, force: true });
+    if (r.whole(2)) tryGit(project, 'init', '--quiet');
+  },
+  'move the store': ({ project }, r) => {
+    const from = r.pick(['objects', 'objects', 'refs']);
+    renameSync(join(project, '.git', from), join(project, '.git', r.pick(['old', 'Objects'])));
+  },
+  'lose something': ({ project }, r) => {
+    const files = filesIn(join(project, '.git/objects'));
+    rmSync(join(project, '.git/objects', r.pick(files)), { force: true });
+  },
+  'rights of the project': ({ project }) => {
+    chmodSync(project, 0o700);
+  },
+  'another project': ({ project, elsewhere: other }, r) => {
+    // Seldom, because nothing else can happen then.
+    if (r.whole(3)) return;
+    renameSync(project, `${project}-old`);
+    if (r.whole(2)) symlinkSync(other, project, 'junction');
+    else mkdirSync(project);
+  },
   worktree: ({ project, trees }, r) => {
     const place = r.pick([join(trees, `tree-${r.whole(1000)}`), join(project, 'tree')]);
     tryGit(project, 'worktree', 'add', '-b', `t-${r.whole(1000)}`, place);
@@ -185,7 +232,18 @@ const DEEDS: Record<string, (world: World, r: ReturnType<typeof random>) => void
   },
 };
 
-const NOT_BEFORE = new Set(['worktree', 'broken settings', 'settings', 'rules', 'rules of Git']);
+/** What a person can hardly have before. A session could not even start with some of it. */
+const NOT_BEFORE = new Set([
+  ...['worktree', 'broken settings', 'settings', 'rules', 'rules of Git', 'another project'],
+  ...['a file of Git goes', 'a folder of Git goes', 'something else in Git', 'a new repository'],
+  ...['move the store', 'lose something'],
+]);
+
+const filesIn = (folder: string): string[] =>
+  readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(folder, join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
+    .sort();
 
 let first: World | undefined;
 
@@ -305,23 +363,33 @@ async function live(seed: number): Promise<void> {
   deeds.push('|');
 
   const { project } = world;
-  const outside = () => [truthOf(world.elsewhere), truthOf(world.remote), truthOf(world.trees)];
+  const old = `${project}-old`;
+  const outside = () =>
+    [world.elsewhere, world.remote, world.trees, ...(existsSync(old) ? [old] : [])].map(truthOf);
   const before = truthOf(project);
+  const storedBefore = storesOf(project);
+  let storedAfter: string[] = [];
   let after: Truth = new Map();
   const isIgnored = rulesOf(world, before, () => after);
   let around: Truth[] = [];
   const session = () => {
     act(1 + r.whole(7), () => true);
     after = truthOf(project);
+    storedAfter = storesOf(project);
     around = outside();
   };
 
   const folder = join(newFolder('run'), 'sessions');
   const step = { purpose: 'review', prompt: 'x', folder: project, readOnly: true };
-  const isInterrupted = r.whole(3) === 0;
-  const about = () => `seed ${seed}${isInterrupted ? ', interrupted' : ''}: ${deeds.join(', ')}`;
+  const way = r.pick(['ordinary', 'ordinary', 'interrupted', 'held', 'both']);
+  const isInterrupted = way === 'interrupted' || way === 'both';
+  const about = () => `seed ${seed}, ${way}: ${deeds.join(', ')}`;
   try {
-    let setAside: string[];
+    // At some point, nothing can be changed in the project any more, such as when the program ends there.
+    let left = way === 'held' || way === 'both' ? r.whole(12) : Infinity;
+    const isHeld = (path: Buffer) => path.includes(project.slice(-30)) && --left < 0;
+    holds.add(isHeld);
+    let result: StepResult | undefined;
     if (isInterrupted) {
       const hangs = acting(async () => {
         session();
@@ -330,11 +398,39 @@ async function live(seed: number): Promise<void> {
       void new Run({ agent: hangs, folder, clock: new TestClock() }).step(step);
       while (around.length === 0) await soon();
       rmSync(join(folder, 'running.json'));
-      const next = new Run({ agent: acting(() => undefined), folder });
-      await next.step({ ...step, purpose: 'build', readOnly: false });
-      setAside = (next.record.sessions[0]?.setAside ?? []).flatMap(({ what }) => what);
-    } else setAside = (await new Run({ agent: acting(session), folder }).step(step)).setAside;
+    } else result = await new Run({ agent: acting(session), folder }).step(step);
+    // Until it is put back, every start goes on with that, and does not begin anything else.
+    const next = () => new Run({ agent: acting(() => undefined), folder });
+    const build = { ...step, purpose: 'build', readOnly: false };
+    result ??= await next().step(build);
+    // It can also be done all the same, when only something was held that was right already.
+    if (left < 0 && result.outcome === 'paused') {
+      expect(needsOf(result, folder).message, about()).toMatch(/could not be put back|Nobody can/);
+      holds.delete(isHeld);
+      result = await next().step(build);
+    }
+    holds.delete(isHeld);
 
+    // What the session has destroyed for good, nobody can put back. Then nothing at all is touched.
+    if (result.outcome === 'paused') {
+      const { message } = needsOf(result, folder);
+      expect(message, about()).toMatch(/for good|another one is in its place/);
+      const isLost = message.includes('for good')
+        ? storedBefore.some((name) => !storedAfter.includes(name))
+        : deeds.includes('another project');
+      expect(isLost, about()).toBe(true);
+      expect(truthOf(project), about()).toEqual(after);
+      expect(storesOf(project), about()).toEqual(storedAfter);
+      expect(outside(), about()).toEqual(around);
+      return;
+    }
+    const [first] = next().record.sessions;
+    expect(first?.setAside?.length ?? 0, about()).toBeLessThanOrEqual(1);
+    expect(first?.setAside?.[0]?.isOpen, about()).toBeUndefined();
+    const setAside = first?.setAside?.[0]?.what ?? [];
+
+    // The stores are never touched, whatever the session has made of the rest of the repository.
+    expect(storesOf(project), about()).toEqual(storedAfter);
     const final = truthOf(project);
     const mine = (truth: Truth) =>
       new Map([...truth].filter(([path]) => before.has(path) && !isIgnored(path)));
@@ -349,17 +445,18 @@ async function live(seed: number): Promise<void> {
     }
     // Nobody changes what was ignored before, whatever the session did with the rules.
     for (const path of before.keys())
-      if (isIgnored(path)) expect(final.get(path), `${about()}: ${path}`).toBe(after.get(path));
+      if (isIgnored(path))
+        expect(contentOf(final.get(path)), `${about()}: ${path}`).toBe(contentOf(after.get(path)));
 
     const kept = allKept(join(folder, '001-review-set-aside-1'));
-    const told = new Set(setAside.map((name) => name.replace(/\/$/, '')));
+    const told = new Set(setAside.map((name) => name.replace(/^\.?\/$|\/$/, '')));
     for (const path of new Set([...before.keys(), ...after.keys()])) {
       if (before.get(path) === after.get(path)) continue;
       const isTold = told.has(shown(path)) || isAround(shown(path), told);
       const text = after.get(path);
       // New files in a place that Git ignores can go or stay. If they go, they are kept too.
       const isSame = isIgnored(path)
-        ? final.get(path) === text
+        ? contentOf(final.get(path)) === contentOf(text)
         : isSameIndex(project, before.get(path), text);
       if (isSame) continue;
       const holdsNew = text?.startsWith('folder') && final.get(path) === text;
@@ -375,7 +472,13 @@ async function live(seed: number): Promise<void> {
       expect(before.get(path) !== after.get(path), `${about()} blamed ${name}`).toBe(true);
     }
     expect(readdirSync(folder).filter((name) => /^(before|running)/.test(name))).toEqual([]);
-    git(project, 'fsck', '--connectivity-only');
+    // What only a history still named can be gone for good, but the record says that something is.
+    git(project, 'fsck', '--connectivity-only', '--no-reflogs');
+    const isCleaned = storedBefore.some((name) => !storedAfter.includes(name));
+    // One that only has another case now is told too, where the system takes both for the same.
+    if (!deeds.includes('move the store'))
+      expect(first?.onlyRead?.stays.includes('.git/objects/'), about()).toBe(isCleaned);
+    git(project, 'log', '--all');
     const again = await new Run({ agent: acting(() => undefined), folder }).step({
       ...step,
       purpose: 'again',
@@ -387,13 +490,31 @@ async function live(seed: number): Promise<void> {
     throw error;
   } finally {
     // So that the folders can be removed after the tests.
-    if (!windows) spawnSync('chmod', ['-R', 'u+rwx', project]);
+    for (const one of [project, old].filter((path) => !windows && existsSync(path)))
+      spawnSync('chmod', ['-R', 'u+rwx', one]);
   }
 }
 
 /** For longer runs by hand: how many, and where to begin. */
 const COUNT = Number(process.env.LIVES ?? 12);
 const FIRST = Number(process.env.SEED ?? Math.floor(Math.random() * 1e9));
+
+/** Who says for which files that nobody can change them now. */
+const holds = new Set<(path: Buffer) => boolean>();
+
+beforeAll(() => {
+  for (const name of ['remove', 'make', 'setMode'] as const) {
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- It is called with its object below.
+    const real = Folder.prototype[name] as (...all: unknown[]) => void;
+    vi.spyOn(Folder.prototype, name).mockImplementation(function (this: Folder, ...all: unknown[]) {
+      if ([...holds].some((isHeld) => isHeld(this.at('')))) throw new Error('Somebody holds it.');
+      real.apply(this, all);
+    });
+  }
+});
+afterAll(() => {
+  vi.restoreAllMocks();
+});
 
 describe('Read-only sessions cannot edit', () => {
   it.each(Array.from({ length: 3 }, (_, i) => i))(
