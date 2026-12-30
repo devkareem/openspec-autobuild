@@ -1,4 +1,5 @@
 // What the program needs from any coding agent. Everything special about one agent stays in its adapter.
+import type { Traces } from './programs.js';
 
 /** What a session is told to do. */
 export interface Task {
@@ -56,7 +57,7 @@ export interface Done extends Ended {
 export interface EndedEarly extends Ended {
   ok: false;
   failure: Failure;
-  /** One line that says why. */
+  /** Why, in the words of the agent and not changed, so that a secret in it can still be found. */
   reason: string;
   /** What a person can do about it, when the agent has its own way. */
   next?: string;
@@ -76,6 +77,8 @@ export interface Session {
   /** The agent's own name for the session, to continue it. Some agents tell it only after the start. */
   readonly id: string | undefined;
   readonly result: Promise<Result>;
+  /** How the programs of the session can be found again when this program has ended. */
+  readonly traces: Traces;
   /** Learns which programs belong to the session. Call it now and then, because later some cannot be found. */
   look: () => Promise<void>;
   /** Stops the session with everything it started, and nothing else. The result has this reason. */

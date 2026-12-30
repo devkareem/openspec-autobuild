@@ -1,67 +1,167 @@
 /** A part of a secret with several lines is only looked for when it is not an ordinary word. */
 const SHORTEST_LINE = 8;
 
-const inJson = (text: string) => JSON.stringify(text).slice(1, -1);
 const forPattern = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&');
+const inHex = (number: number, digits: number) =>
+  number
+    .toString(16)
+    .padStart(digits, '0')
+    .replace(/[a-f]/g, (digit) => `[${digit}${digit.toUpperCase()}]`);
 
-/** Every way in which programs commonly write a value: as it is, in JSON, in JSON inside of JSON, in a link. */
-function* spellings(value: string): Generator<string> {
-  const lines = value.split(/\r?\n/).map((line) => line.trim());
-  const long = lines.length > 1 ? lines.filter((line) => line.length >= SHORTEST_LINE) : [];
-  for (const text of [value, value.trim(), ...long]) {
-    yield text;
-    yield inJson(text);
-    yield inJson(inJson(text));
-    // The way through a buffer replaces broken characters, which a link cannot hold.
-    yield encodeURIComponent(Buffer.from(text).toString());
-  }
+/** JSON has short names for these signs. */
+const SHORT_NAMES: Record<string, string> = {
+  '\n': 'n',
+  '\r': 'r',
+  '\t': 't',
+  '\b': 'b',
+  '\f': 'f',
+};
+/** HTML has names for these. */
+const HTML_NAMES: Record<string, string> = {
+  ...{ '&': '&amp;', '<': '&lt;', '>': '&gt;' },
+  ...{ '"': '&quot;', "'": '&apos;' },
+};
+
+/** Backslashes, also in a link. Each JSON around another one doubles them, and shells use them too. */
+const BACKSLASH = String.raw`(?:\\|%5[cC])`;
+
+/**
+ * Every way in which programs commonly write one sign: as it is, in JSON also inside of JSON, in a link,
+ * and in HTML. Each sign can be written in its own way, because JSON leaves open which ones it escapes.
+ */
+function waysToWrite(sign: string): string {
+  // Nobody writes ordinary letters and numbers in another way.
+  if (/[A-Za-z0-9]/.test(sign)) return sign;
+  const units = Array.from({ length: sign.length }, (_, i) => sign.charCodeAt(i));
+  const point = sign.codePointAt(0) ?? 0;
+  const some = `${BACKSLASH}{1,16}`;
+  if (sign === '\\') return `(?:${some}u005[cC]|${some}|&#0*92;|&#[xX]0*5[cC];)`;
+  const named = [
+    ...(SHORT_NAMES[sign] ? [some + SHORT_NAMES[sign]] : []),
+    ...(sign === '\n' ? [`${some}r${some}n`] : []),
+    units.map((unit) => `${some}u${inHex(unit, 4)}`).join(''),
+  ];
+  const plain = [
+    ...(sign === '\n' ? [String.raw`\r\n`, '%0[dD]%0[aA]'] : []),
+    ...(sign === ' ' ? [String.raw`\+`] : []),
+    Array.from(Buffer.from(sign), (byte) => `%${inHex(byte, 2)}`).join(''),
+    ...(HTML_NAMES[sign] ? [HTML_NAMES[sign]] : []),
+    `&#0*${point};`,
+    `&#[xX]0*${inHex(point, 1)};`,
+    // The last one, because it can be the beginning of another way, such as of %25.
+    forPattern(sign),
+  ];
+  return `(?:${named.join('|')}|${BACKSLASH}{0,16}(?:${plain.join('|')}))`;
 }
 
-/** Replaces the values that nobody may see by their names. */
+/** The value, and each long line of it, because programs often show line by line. */
+function piecesOf(value: string): string[] {
+  const text = value.replaceAll('\r\n', '\n');
+  const lines = text.split('\n').map((line) => line.trim());
+  const long = lines.length > 1 ? lines.filter((line) => line.length >= SHORTEST_LINE) : [];
+  return [text, text.trim(), ...long];
+}
+
+/** One text to look for. */
+interface Piece {
+  place: string;
+  pattern: string;
+  /** Its longest part that everybody writes in the same way. Without it, the piece cannot be in a text. */
+  sure: string;
+}
+
+const longest = (texts: readonly string[]) =>
+  texts.reduce((found, text) => (text.length > found.length ? text : found), '');
+
+/**
+ * Replaces the values that nobody may see by their names. Clean a text before anything else is done with
+ * it: half of a value cannot be found, and neither can one whose signs were changed.
+ */
 export class Secrets {
-  readonly #names = new Map<string, string>();
-  readonly #pattern: RegExp | undefined;
+  readonly #pieces: Piece[];
+  readonly #places: string;
+  readonly #patterns = new Map<string, RegExp>();
 
   constructor(values: Readonly<Record<string, string>>) {
+    const names = new Map<string, string>();
     for (const [name, value] of Object.entries(values))
       if (value.trim())
-        for (const text of spellings(value))
-          if (!this.#names.has(text)) this.#names.set(text, `[secret ${name}]`);
+        for (const piece of piecesOf(value)) if (!names.has(piece)) names.set(piece, name);
     // The longest first, because one secret can be the beginning of another.
-    const all = [...this.#names.keys()].sort((a, b) => b.length - a.length);
-    if (all.length) this.#pattern = new RegExp(all.map(forPattern).join('|'), 'g');
+    this.#pieces = [...names]
+      .sort(([a], [b]) => b.length - a.length)
+      .map(([piece, name]) => ({
+        place: `[secret ${name}]`,
+        pattern: `(${Array.from(piece, waysToWrite).join('')})`,
+        sure: longest(piece.split(/[^A-Za-z0-9]+/)),
+      }));
+    this.#places = [...new Set(this.#pieces.map(({ place }) => forPattern(place)))].join('|');
   }
 
   clean(text: string): string {
-    return this.#pattern
-      ? text.replace(this.#pattern, (found) => this.#names.get(found) ?? '')
-      : text;
+    const pieces = this.#pieces.filter(({ sure }) => text.includes(sure));
+    if (pieces.length === 0) return text;
+    return text.replace(this.#patternOf(pieces), (found: string, ...groups: unknown[]) => {
+      const which = groups.slice(0, pieces.length).findIndex((group) => group !== undefined);
+      return pieces[which]?.place ?? found;
+    });
   }
 
-  /** The same for every text inside of a value, also in the names of its parts. */
-  cleanAll(value: unknown): unknown {
-    if (typeof value === 'string') return this.clean(value);
-    if (typeof value === 'number') {
-      const cleaned = this.clean(String(value));
-      return cleaned === String(value) ? value : cleaned;
-    }
-    if (Array.isArray(value)) return value.map((entry) => this.cleanAll(entry));
+  #patternOf(pieces: readonly Piece[]): RegExp {
+    const all = pieces.map(({ pattern }) => pattern).join('|');
+    // What was replaced before stays, also when a value is a part of a name or of the word "secret".
+    const pattern = this.#patterns.get(all) ?? new RegExp(`(?:${this.#places})|${all}`, 'g');
+    this.#patterns.set(all, pattern);
+    return pattern;
+  }
+
+  /**
+   * The same for every text inside of a value. Its form stays, so that a program can read it: numbers,
+   * and the words that are the program's own, such as the names of its parts.
+   */
+  cleanAll(value: unknown, own: ReadonlySet<string> = new Set()): unknown {
+    if (typeof value === 'string') return own.has(value) ? value : this.clean(value);
+    if (Array.isArray(value)) return value.map((entry) => this.cleanAll(entry, own));
     if (typeof value !== 'object' || value === null) return value;
     return Object.fromEntries(
-      Object.entries(value).map(([key, inner]) => [this.clean(key), this.cleanAll(inner)]),
+      Object.entries(value).map(([key, inner]) => [
+        own.has(key) ? key : this.clean(key),
+        this.cleanAll(inner, own),
+      ]),
     );
   }
 
   /** A line of a log. JSON stays JSON, and a line without a secret stays exactly as it was. */
   cleanLine(line: string): string {
-    if (!this.#pattern) return line;
+    if (this.#pieces.length === 0) return line;
+    let before: unknown;
     let value: unknown;
     try {
-      value = JSON.parse(line);
+      before = JSON.parse(line);
+      value = JSON.parse(line, (_, inner: unknown) => {
+        if (typeof inner !== 'number') return inner;
+        const cleaned = this.clean(String(inner));
+        return cleaned === String(inner) ? inner : cleaned;
+      });
     } catch {
       return this.clean(line);
     }
     const cleaned = JSON.stringify(this.cleanAll(value));
-    return cleaned === JSON.stringify(value) ? line : cleaned;
+    return cleaned === JSON.stringify(before) ? line : cleaned;
   }
+}
+
+/** Every word in a JSON schema. An answer of that form has them because the program asked for them. */
+export function wordsOf(schema: unknown): Set<string> {
+  const words = new Set<string>();
+  const collect = (value: unknown) => {
+    if (typeof value === 'string') words.add(value);
+    else if (typeof value === 'object' && value !== null)
+      for (const [key, inner] of Object.entries(value)) {
+        words.add(key);
+        collect(inner);
+      }
+  };
+  collect(schema);
+  return words;
 }

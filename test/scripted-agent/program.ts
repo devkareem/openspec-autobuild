@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ScriptedCall } from './index.ts';
-import { noteCall, play, readInput } from './play.ts';
+import { give, noteCall, play, readInput } from './play.ts';
 
 const [folder = '', sessionId] = process.argv.slice(2);
 const read = (name: string): unknown => JSON.parse(readFileSync(join(folder, name), 'utf8'));
@@ -11,6 +11,7 @@ const say = (event: object) => process.stdout.write(`${JSON.stringify(event)}\n`
 
 const input = JSON.parse(await readInput()) as object;
 const number = noteCall(folder, { ...input, sessionId, folder: process.cwd() });
+give(folder, `agent ${number + 1} runs`, `${process.pid} ${Date.now()}`);
 const known = existsSync(join(folder, 'known.json')) ? (read('known.json') as string[]) : [];
 const id = sessionId ?? `session-${number + 1}`;
 

@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -71,8 +71,17 @@ describe('Claude Code is started', () => {
     const stand = claudeStandIn({ calls: [claude.result()] });
     const env = { ...stand.env, PATH: newFolder('empty') };
     const agent = claudeCode({ env });
-    const { result } = await follow((l) => agent.start(task(), l));
-    expect(result).toMatchObject({ ok: false, failure: 'other' });
+    const start = task();
+    // Windows would look into the folder of the project first, when it only got the name.
+    for (const name of ['claude', 'claude.exe'])
+      copyFileSync(process.execPath, join(start.folder, name));
+    delete process.env.NoDefaultCurrentDirectoryInExePath;
+    const { result } = await follow((l) => agent.start(start, l));
+    expect(result).toEqual({
+      ...{ ok: false, failure: 'other', text: '', cost: undefined },
+      reason: 'Claude Code was not found on this computer.',
+      next: 'Install it as https://code.claude.com/docs/en/setup says, and try again.',
+    });
     env.PATH = stand.programs;
     expect((await follow((l) => agent.start(task(), l))).result.ok).toBe(true);
   });
@@ -346,6 +355,19 @@ describe('The builder is checked before use', () => {
       expect(await checked(oldest)).toMatchObject({ version: '2.1.277' });
     });
 
+    it.each([
+      ['2.1.300', 'see if a newer version can do it: claude update'],
+      ['2.1.358', 'see if a newer version can do it: claude update'],
+      ['2.1.400', 'use version 2.1.358, which this program was tested with'],
+    ])('and the advice fits to version %s', async (version, advice) => {
+      const [first = []] = readyCalls();
+      const calls = [first, claude.result({ structured_output: { word: 'another' } })];
+      const stand = claudeStandIn({ version: `${version} (Claude Code)`, calls });
+      await expect(checked(stand)).rejects.toMatchObject({
+        next: `Try again. If it stays, ${advice}${advice.endsWith('with') ? '.' : ''}`,
+      });
+    });
+
     it('although it says that it has all of them', async () => {
       const [first = []] = readyCalls();
       const other = claude.result({ structured_output: { word: 'another' } });
@@ -417,6 +439,39 @@ describe("The person's own sign-in is used", () => {
       'The cloud account pays that Claude Code uses because of CLAUDE_CODE_USE_VERTEX.',
     );
     await expect(paid(cloud, 'key')).rejects.toThrow('that cloud account pays');
+  });
+
+  it.each([
+    ...['CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD'],
+    ...['CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_FOUNDRY'],
+  ])('names the cloud account that pays: %s', async (name) => {
+    const env = { [name]: '1', ANTHROPIC_API_KEY: KEY };
+    expect((await checked(claudeStandIn({ calls: readyCalls(), env }))).pays).toBe(
+      `The cloud account pays that Claude Code uses because of ${name}.`,
+    );
+    const key = claudeStandIn({ calls: readyCalls(), env });
+    await expect(checked(key, { pays: 'key' })).rejects.toThrow('that cloud account pays');
+    expect(key.received()).toEqual([]);
+  });
+
+  it('names another way to sign in that comes before the login', async () => {
+    const env = { ANTHROPIC_PROFILE: 'made-up', ANTHROPIC_API_KEY: KEY };
+    expect((await checked(claudeStandIn({ calls: readyCalls(), env }))).pays).toBe(
+      'The account pays that ANTHROPIC_PROFILE names in this terminal. The API key in ANTHROPIC_API_KEY is not used.',
+    );
+  });
+
+  it('is only certain when Claude Code shows it, because its settings can name another account', async () => {
+    const unknown = claudeStandIn({ calls: readyCalls({}, { credential_expires_at: undefined }) });
+    expect((await checked(unknown)).pays).toBe(
+      'Your own sign-in in Claude Code pays. If the settings of Claude Code name a token or a cloud account, that one pays instead.',
+    );
+    // The key is in the terminal, and something in the settings comes before it.
+    const env = { ANTHROPIC_API_KEY: KEY };
+    const other = claudeStandIn({ calls: readyCalls({ apiKeySource: 'none' }), env });
+    await expect(checked(other, { pays: 'key' })).rejects.toThrow(
+      'but Claude Code does not use it',
+    );
   });
 
   it('says so when the key that should pay is missing, before anything starts', async () => {

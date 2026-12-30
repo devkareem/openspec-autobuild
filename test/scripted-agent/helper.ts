@@ -14,6 +14,6 @@ if (how === 'parent') {
   give(folder, `the parent of ${name} ends`);
   process.exit(0);
 }
-give(folder, `${name} runs`, `${process.pid} ${Date.now() - process.uptime() * 1000}`);
+give(folder, `${name} runs`, `${process.pid} ${Date.now()}`);
 await waitFor(folder, `${name} may end`);
 process.exit(0);

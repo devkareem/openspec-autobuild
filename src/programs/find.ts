@@ -42,8 +42,10 @@ export function behindBatchFile(file: string): { file: string; args: string[] } 
     .findLast((text) => /%\*\s*$/.test(text));
   const target = /"([^"]+)"\s+%\*\s*$/.exec(line ?? '')?.[1];
   if (target === undefined) return undefined;
-  const real = resolve(dirname(file), target.replace(/^%(?:~dp0|dp0%)[\\/]?/i, ''));
-  if (real.includes('%') || !canBeStarted(real)) return undefined;
+  // The folder of the batch file itself can have a % in its name. A variable in the rest is unknown.
+  const rest = target.replace(/^%(?:~dp0|dp0%)[\\/]?/i, '');
+  const real = resolve(dirname(file), rest);
+  if (rest.includes('%') || !canBeStarted(real)) return undefined;
   if (/\.exe$/i.test(real)) return { file: real, args: [] };
   return /\.[cm]?js$/i.test(real) ? { file: process.execPath, args: [real] } : undefined;
 }

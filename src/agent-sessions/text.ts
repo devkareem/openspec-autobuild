@@ -15,11 +15,15 @@ const dayAndTime = (text: string) => {
   return `${day} ${clockTime(date).slice(0, 5)}`;
 };
 
-/** The first line with words, short enough to read in passing. */
-export function firstLine(text: string): string {
-  const line = oneLine(text.split('\n').find((part) => part.trim()) ?? '').trim();
-  return line.length > 160 ? `${line.slice(0, 159)}…` : line;
+/** One line that is not longer than this. */
+export function short(text: string, most: number): string {
+  const line = oneLine(text).trim();
+  return line.length > most ? `${line.slice(0, most - 1)}…` : line;
 }
+
+/** The first line with words, short enough to read in passing. */
+export const firstLine = (text: string) =>
+  short(text.split('\n').find((part) => part.trim()) ?? '', 160);
 
 /** So that another sentence can follow. */
 export const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
@@ -60,8 +64,14 @@ const costOf = ({ cost, costIsIncomplete }: SessionRecord) => {
   return `${dollars(cost)} reported${costIsIncomplete ? ', and more that nobody knows' : ''}`;
 };
 
+/** Not more than some of them, because a project can have hundreds. */
+const some = (names: readonly string[]) =>
+  names.length > 12
+    ? `${names.slice(0, 10).join(', ')}, and ${names.length - 10} more`
+    : names.join(', ');
+
 function describe(session: SessionRecord): string[] {
-  const { number, agent, parts, log, steps, setAside = [] } = session;
+  const { number, agent, parts, log, steps, setAside = [], onlyRead } = session;
   const purposes = [...new Set(parts.map(({ purpose }) => purpose))];
   const from = parts[0] ? dayAndTime(parts[0].started) : '';
   const ended = parts.at(-1)?.ended;
@@ -75,8 +85,18 @@ function describe(session: SessionRecord): string[] {
     ),
     ...setAside.map(
       ({ what, folder }) =>
-        `   It may only read, and changed: ${what.join(', ')}. This was put back. Its versions are in ${folder}`,
+        `   It may only read, and changed: ${some(what)}. This was put back. Its versions are in ${folder}`,
     ),
+    ...(onlyRead?.stays.length
+      ? [
+          `   It also changed files that Git ignores, and they stay as they are: ${some(onlyRead.stays)}`,
+        ]
+      : []),
+    ...(onlyRead?.notLookedInto.length
+      ? [
+          `   Nobody looked for changes in these folders, because Git ignores them or they are repositories of their own: ${some(onlyRead.notLookedInto)}`,
+        ]
+      : []),
     `   Full log: ${log}`,
     `   Each step: ${steps}`,
   ];

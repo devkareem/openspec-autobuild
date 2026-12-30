@@ -3,11 +3,17 @@ import { waitFor } from './scripted-agent/play.js';
 
 /**
  * If a program that a scripted agent started is still running. Windows may have given its number to
- * another program since, so there the start time counts too.
+ * another program since. That one was started later than the time at which the first one spoke.
  */
 export async function stillRunning(folder: string, name: string): Promise<boolean> {
-  const [pid, started = 0] = (await waitFor(folder, `${name} runs`)).split(' ').map(Number);
+  const { pid, at } = await spokeAs(folder, name);
   const now = (await allPrograms()).list.find((program) => program.pid === pid);
-  if (process.platform !== 'win32') return now !== undefined;
-  return now !== undefined && Math.abs(now.started - started) < 1000;
+  // Linux counts start times in another unit. It gives a number out again only after all others.
+  return now !== undefined && (process.platform === 'linux' || now.started <= at);
+}
+
+/** The number of such a program, and a time at which it was certainly running. */
+export async function spokeAs(folder: string, name: string): Promise<{ pid: number; at: number }> {
+  const [pid = 0, at = 0] = (await waitFor(folder, `${name} runs`)).split(' ').map(Number);
+  return { pid, at };
 }

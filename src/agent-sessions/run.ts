@@ -3,8 +3,9 @@
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { Problem } from '../messages/index.js';
 import { HOUR, MINUTE, realClock, SECOND, type Clock } from './clock.js';
-import type { Agent, EndedEarly, Listener, Result, Session, Task } from './contract.js';
-import { photograph, putBack } from './read-only.js';
+import type { Agent, AgentEvent, EndedEarly, Listener, Result, Session, Task } from './contract.js';
+import { Interrupted } from './interrupted.js';
+import { photograph, putBack, type Photograph } from './read-only.js';
 import {
   Records,
   type NeedsYou,
@@ -12,8 +13,8 @@ import {
   type SessionRecord,
   type State,
 } from './records.js';
-import { Secrets } from './secrets.js';
-import { dollars, sentence } from './text.js';
+import { Secrets, wordsOf } from './secrets.js';
+import { dollars, sentence, short } from './text.js';
 import { LONGEST_WAIT, watched } from './watch.js';
 
 /** After this many early ends in a row, a step has failed. */
@@ -22,6 +23,10 @@ export const EARLY_ENDS = 4;
 const BEFORE_CONTINUE = [10 * SECOND, MINUTE, 5 * MINUTE];
 /** Before it tries again after a limit, when the agent did not say when it ends. The last one repeats. */
 const BEFORE_RETRY = [1, 2, 5, 10, 20, 30].map((minutes) => minutes * MINUTE);
+
+/** How much of the time can be lost when the program ends. */
+const SAVE_WHILE_WORKING = 30 * SECOND;
+const SAVE_WHILE_WAITING = 10 * MINUTE;
 
 /** What the person allows. Without a number there is no limit. */
 export interface Limits {
@@ -58,6 +63,8 @@ interface Came {
   session: number | undefined;
   /** What a session changed that may only read. All of it was put back. */
   setAside: string[];
+  /** Files that Git ignores and that such a session changed. They stay as they are. */
+  stays: string[];
 }
 
 export type StepResult = Came &
@@ -84,6 +91,7 @@ export class Run {
   readonly #clock: Clock;
   readonly #secrets: Secrets;
   readonly #records: Records;
+  readonly #interrupted: Interrupted;
   #busy = false;
   /** Until when the time of the run is counted. Undefined while nothing happens. */
   #counted: number | undefined;
@@ -93,7 +101,8 @@ export class Run {
     this.#settings = settings;
     this.#clock = settings.clock ?? realClock;
     this.#secrets = new Secrets({ ...settings.agent.secrets, ...settings.secrets });
-    this.#records = new Records(settings.folder, this.#secrets);
+    this.#records = new Records(settings.folder, () => this.#clock.now());
+    this.#interrupted = new Interrupted(settings.folder);
   }
 
   get record(): Readonly<RunRecord> {
@@ -109,34 +118,61 @@ export class Run {
    * Lets the agent do one thing, however many sessions that takes. A step that was paused or interrupted
    * goes on when it is called again with the same purpose.
    */
-  async step(step: Step): Promise<StepResult> {
+  async step(asked: Step): Promise<StepResult> {
     if (this.#busy) throw new Error('A run does one step at a time.');
     this.#busy = true;
     try {
-      const before = step.readOnly ? await this.#photograph(step.folder) : undefined;
+      const step = this.#withoutSecrets(asked);
+      // Whatever an interrupted session left behind comes first, because it changes what is there.
+      await this.#interrupted.stopLeft();
+      const came: Came = { session: undefined, setAside: [], stays: [] };
+      const late = this.#interrupted.picture();
+      if (late) {
+        const session = this.#records.last((purpose) => this.#isSame(purpose, late.purpose));
+        const difference = await this.#compare(late.photo, session);
+        if (this.#isSame(late.purpose, step.purpose)) Object.assign(came, difference);
+      }
+      const before = step.readOnly ? await this.#photograph(step) : undefined;
       this.#counted = this.#clock.now();
-      const setAside: string[] = [];
       let last: SessionRecord | undefined;
       let result: Outcome;
       try {
         result = await this.#untilItEnds(step, (session) => (last = session));
       } finally {
-        if (before) setAside.push(...(await this.#putBack(before, last)));
+        if (before) {
+          const { setAside, stays } = await this.#compare(before, last);
+          came.setAside = [...new Set([...came.setAside, ...setAside])];
+          came.stays = [...new Set([...came.stays, ...stays])];
+        }
       }
       if (result.outcome !== 'paused') this.#show({ is: 'resting' });
-      return { ...result, session: last?.number, setAside };
+      return { ...came, ...result, session: last?.number };
     } finally {
       this.#counted = undefined;
       this.#busy = false;
     }
   }
 
+  /** What the program itself says is cleaned here, and what the agent says in `#call`. Nowhere else. */
+  #withoutSecrets(step: Step): Step {
+    const clean = (text: string) => this.#secrets.clean(text);
+    return {
+      ...step,
+      ...{ purpose: clean(step.purpose), prompt: clean(step.prompt) },
+      ...(step.name === undefined ? {} : { name: clean(step.name) }),
+    };
+  }
+
+  /** The list of secrets can have grown since a purpose was written down. */
+  #isSame(purpose: string, other: string): boolean {
+    return this.#secrets.clean(purpose) === this.#secrets.clean(other);
+  }
+
   async #untilItEnds(step: Step, onSession: (session: SessionRecord) => void): Promise<Outcome> {
-    const task = { ...step, prompt: this.#secrets.clean(step.prompt) };
-    const broken = this.#records.unfinished(step.purpose);
+    const broken = this.#records.unfinished((purpose) => this.#isSame(purpose, step.purpose));
     let session =
       broken ?? this.#records.record.sessions.find(({ number }) => number === step.session);
-    let prompt = broken ? goOn(task.prompt) : task.prompt;
+    let prompt = broken ? goOn(step.prompt) : step.prompt;
     let earlyEnds = 0;
     let limitSince: number | undefined;
     let tries = 0;
@@ -145,18 +181,17 @@ export class Run {
       const reached = this.#limitReached();
       if (reached) return this.#pause(step, reached);
 
-      const called = await this.#call({ ...task, prompt }, session);
+      const called = await this.#call({ ...step, prompt }, session);
       session = called.session;
       onSession(session);
       const { result } = called;
       if (result.ok) {
         const { text, data } = result;
-        return {
-          outcome: 'done',
-          text: this.#secrets.clean(text),
-          data: this.#secrets.cleanAll(data),
-        };
+        return { outcome: 'done', text, data };
       }
+      // It can have been stopped for this, or have cost too much.
+      const over = this.#limitReached();
+      if (over) return this.#pause(step, over);
       if (called.worked) {
         // It got through in the meantime, so a limit now is a new one.
         limitSince = undefined;
@@ -168,7 +203,7 @@ export class Run {
 
       if (result.failure === 'lost session' && called.continued) {
         session = undefined;
-        prompt = takeOver(task.prompt);
+        prompt = takeOver(step.prompt);
         continue;
       }
       if (result.failure === 'limit') {
@@ -186,13 +221,12 @@ export class Run {
         if (!(await this.#sleepUntil(next))) continue;
       } else {
         earlyEnds++;
-        if (earlyEnds >= EARLY_ENDS)
-          return { outcome: 'failed', reason: this.#secrets.clean(result.reason) };
+        if (earlyEnds >= EARLY_ENDS) return { outcome: 'failed', reason: result.reason };
         await this.#sleepUntil(this.#clock.now() + (BEFORE_CONTINUE[earlyEnds - 1] ?? MINUTE));
       }
       // Without a name, nobody can continue it.
       if (session.id === undefined) session = undefined;
-      prompt = session ? goOn(task.prompt) : takeOver(task.prompt);
+      prompt = session ? goOn(step.prompt) : takeOver(step.prompt);
     }
   }
 
@@ -229,14 +263,14 @@ export class Run {
     const listener: Listener = {
       onLine: (line, from) => {
         write(() => {
-          log.line(line, from);
+          log.line(this.#secrets.cleanLine(line), from);
           log.knownAs(running.session?.id);
         });
       },
       onEvent: (event) => {
         if (event.kind !== 'waiting') worked = true;
         write(() => {
-          const line = log.event(event, now());
+          const line = log.event(this.#shownEvent(event), now());
           if (line !== undefined) onStep?.(line);
         });
       },
@@ -252,13 +286,24 @@ export class Run {
       {
         clock: this.#clock,
         ...(limits.silentMinutes === undefined ? {} : { silent: limits.silentMinutes * MINUTE }),
+        onBeat: () => {
+          // What only this program knows is written down, in case that it ends before the session.
+          write(() => {
+            this.#interrupted.runs(session.traces);
+            this.#saveNowAndThen(SAVE_WHILE_WORKING);
+          });
+          return this.#limitReached() && 'The time limit of the run was reached.';
+        },
         onWaiting: (reason) => {
           write(() => {
             const waiting = { is: 'waiting', since: iso(now()), purpose: step.purpose } as const;
             this.#show(
               reason === undefined
                 ? working
-                : { ...waiting, reason: `${agent.name} waits by itself, because ${reason}.` },
+                : {
+                    ...waiting,
+                    reason: `${agent.name} waits by itself, because ${this.#secrets.clean(reason)}.`,
+                  },
             );
           });
         },
@@ -266,8 +311,12 @@ export class Run {
     );
     const { session } = watchedSession;
     running.session = session;
-    log.knownAs(session.id);
-    const result = await session.result;
+    write(() => {
+      log.knownAs(session.id);
+      this.#interrupted.runs(session.traces);
+    });
+    const result = this.#shownResult(await session.result, step.schema);
+    this.#interrupted.ended();
     write(() => {
       this.#count();
       log.knownAs(session.id);
@@ -284,7 +333,33 @@ export class Run {
     };
   }
 
-  async #photograph(folder: string): ReturnType<typeof photograph> {
+  #shownEvent(event: AgentEvent): AgentEvent {
+    const clean = (text: string) => this.#secrets.clean(text);
+    switch (event.kind) {
+      case 'text':
+        return { ...event, text: clean(event.text) };
+      case 'tool':
+        return { ...event, name: clean(event.name), about: clean(event.about) };
+      case 'waiting':
+        return { ...event, reason: clean(event.reason) };
+      case 'working':
+        return event;
+    }
+  }
+
+  #shownResult(result: Result, schema: object | undefined): Result {
+    const text = this.#secrets.clean(result.text);
+    if (result.ok)
+      return { ...result, text, data: this.#secrets.cleanAll(result.data, wordsOf(schema)) };
+    const { reason, next } = result;
+    return {
+      ...{ ...result, text, reason: short(this.#secrets.clean(reason), 500) },
+      ...(next === undefined ? {} : { next: this.#secrets.clean(next) }),
+    };
+  }
+
+  /** Remembers the project before a session that may only read, also when this program ends. */
+  async #photograph({ folder, purpose }: Step): Promise<Photograph> {
     const before = await photograph(folder);
     const way = relative(before.project, resolve(this.#settings.folder));
     if (!isAbsolute(way) && !way.startsWith('..'))
@@ -292,21 +367,30 @@ export class Run {
         `The record of this run in ${this.#settings.folder} is inside of the project, where a session that may only read would seem to change it.`,
         'Choose a folder outside of the project for the run.',
       );
+    this.#interrupted.keepPicture(purpose, before);
     return before;
   }
 
-  async #putBack(
-    before: Awaited<ReturnType<typeof photograph>>,
+  /** Puts back what a session changed that may only read, and records it. */
+  async #compare(
+    before: Photograph,
     session: SessionRecord | undefined,
-  ): Promise<string[]> {
+  ): Promise<Pick<Came, 'setAside' | 'stays'>> {
+    const clean = (text: string) => this.#secrets.clean(text);
     const name = `${session?.log.replace(/\.log$/, '') ?? 'session'}-set-aside-${(session?.setAside?.length ?? 0) + 1}`;
-    const what = await putBack(before, join(this.#settings.folder, name), (text) =>
-      this.#secrets.clean(text),
-    );
-    if (what.length === 0) return what;
-    if (session) (session.setAside ??= []).push({ what, folder: name });
-    this.#records.save();
-    return what;
+    const difference = await putBack(before, join(this.#settings.folder, name), clean);
+    const setAside = difference.putBack.map(clean);
+    const stays = difference.stays.map(clean);
+    if (session) {
+      if (setAside.length) (session.setAside ??= []).push({ what: setAside, folder: name });
+      session.onlyRead = {
+        stays: [...new Set([...(session.onlyRead?.stays ?? []), ...stays])],
+        notLookedInto: before.notLookedInto.map(clean),
+      };
+      this.#records.save();
+    }
+    this.#interrupted.pictureIsCompared();
+    return { setAside, stays };
   }
 
   /** Adds the time since the last count to the total of the run. */
@@ -317,11 +401,16 @@ export class Run {
     this.#counted = now;
   }
 
+  #saveNowAndThen(pause: number): void {
+    this.#count();
+    if (this.#clock.now() - Date.parse(this.#records.record.saved) >= pause) this.#records.save();
+  }
+
   #show(state: State): void {
     this.#count();
     this.#records.record.state = state;
     this.#records.save();
-    this.#settings.onState?.(this.#secrets.cleanAll(state) as State);
+    this.#settings.onState?.(state);
   }
 
   /** The limit of the person that was reached. Nothing new may start then. */
@@ -345,13 +434,14 @@ export class Run {
       if (this.#limitReached()) return false;
       const left = time - this.#clock.now();
       if (left <= 0) return true;
+      this.#saveNowAndThen(SAVE_WHILE_WAITING);
       await this.#clock.sleep(Math.min(left, MINUTE));
     }
   }
 
   #pause(step: Step, needsYou: NeedsYou): Outcome {
     this.#show({ is: 'paused', since: iso(this.#clock.now()), purpose: step.purpose, needsYou });
-    return { outcome: 'paused', needsYou: this.#secrets.cleanAll(needsYou) as NeedsYou };
+    return { outcome: 'paused', needsYou };
   }
 
   #blocked({ failure, reason, next }: EndedEarly): NeedsYou {

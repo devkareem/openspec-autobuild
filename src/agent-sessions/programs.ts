@@ -5,7 +5,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { Family, type Program } from './family.js';
+import { SECOND } from './clock.js';
+import { Family, isSame, type First, type Member, type Program } from './family.js';
 
 const windows = process.platform === 'win32';
 const linux = process.platform === 'linux';
@@ -53,6 +54,7 @@ Get-CimInstance -ErrorAction Stop -Query 'SELECT ProcessId, ParentProcessId, Cre
  * PowerShell calls everything a failure when its last command failed, also when that was handled. So the
  * list always comes behind this.
  * While the handle is open, Windows cannot give the number to another program. So look first, then end.
+ * The time before the end is certain too, for a program that needs long to go away.
  */
 const end = (programs: readonly Program[]) => `
 foreach ($one in ${programs.map(({ pid, started }) => `'${pid} ${started}'`).join(', ')}) {
@@ -61,9 +63,10 @@ foreach ($one in ${programs.map(({ pid, started }) => `'${pid} ${started}'`).joi
     $program = [Diagnostics.Process]::GetProcessById([int]$id)
     $null = $program.Handle
     if (([DateTimeOffset]$program.StartTime).ToUnixTimeMilliseconds() -ne [long]$started) { continue }
+    $until = [DateTimeOffset]::UtcNow
     $program.Kill()
-    $null = $program.WaitForExit(5000)
-    "ended $id $(([DateTimeOffset]$program.ExitTime).ToUnixTimeMilliseconds())"
+    if ($program.WaitForExit(5000)) { $until = [DateTimeOffset]$program.ExitTime }
+    "ended $id $($until.ToUnixTimeMilliseconds())"
   } catch { }
 }`;
 
@@ -110,11 +113,15 @@ function hasMark(pid: number, mark?: string): boolean {
   }
 }
 
+const PS = ['-o', 'pid=,ppid=,state=,lstart=,comm='];
+const PS_OPTIONS = {
+  encoding: 'utf8' as const,
+  maxBuffer: 1 << 28,
+  env: { ...process.env, LC_ALL: 'C' },
+};
+
 async function fromPs(...which: string[]): Promise<Program[]> {
-  const { stdout } = await runFile('ps', [...which, '-o', 'pid=,ppid=,state=,lstart=,comm='], {
-    env: { ...process.env, LC_ALL: 'C' },
-    maxBuffer: 1 << 28,
-  });
+  const { stdout } = await runFile('/bin/ps', [...which, ...PS], PS_OPTIONS);
   return stdout.split('\n').flatMap((line) => {
     const [, pid, parent, state, started, name = ''] =
       /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\w+\s+\w+\s+\d+\s+[\d:]+\s+\d+)\s+(.*)$/.exec(line) ?? [];
@@ -145,7 +152,11 @@ export async function endPrograms(
     await signal(programs, 'SIGKILL');
     let now = await allPrograms(mark);
     // The system needs a moment for it.
-    for (let tries = 0; tries < 50 && programs.some((p) => isIn(now.list, p)); tries++) {
+    for (
+      let tries = 0;
+      tries < 50 && programs.some((p) => now.list.some((one) => isSame(one, p)));
+      tries++
+    ) {
       await sleep(20);
       now = await allPrograms(mark);
     }
@@ -160,9 +171,6 @@ export async function endPrograms(
   }
   return { ...readList(lines), ended };
 }
-
-const isIn = (list: readonly Program[], { pid, started }: Program) =>
-  list.some((program) => program.pid === pid && program.started === started);
 
 /** Sends a signal to each program that is still the same one. */
 async function signal(programs: readonly Program[], name: 'SIGSTOP' | 'SIGKILL'): Promise<void> {
@@ -179,17 +187,98 @@ async function signal(programs: readonly Program[], name: 'SIGSTOP' | 'SIGKILL')
   }
 }
 
+/** What has to be known to find the programs of a session again, also when this program has ended. */
+export interface Traces {
+  /** Changes when Linux starts anew. The start times of its programs begin at zero then. */
+  system: string;
+  mark: string;
+  programs: Member[];
+  /** Not on Linux, where the mark shows everything, and where start times have another unit. */
+  first?: First;
+}
+
+function thisSystem(): string {
+  if (!linux) return '';
+  try {
+    return readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
+  } catch {
+    return '';
+  }
+}
+
+/** If the numbers in the traces can still be those of the same programs. */
+export const isSameSystem = ({ system }: Traces) => system === thisSystem();
+
+/** A program, and a time at which it certainly had its number. */
+export interface Owner {
+  pid: number;
+  /** In milliseconds since 1970. */
+  at: number;
+  /** Its exact start time on Linux, which counts in another unit. */
+  started: number | undefined;
+}
+
+const LOADED = Date.now();
+export const thisProgram = (): Owner => ({
+  pid: process.pid,
+  at: LOADED,
+  started: linux ? fromProc(process.pid)?.started : undefined,
+});
+
+/**
+ * Whoever has the number and was started before that time is the same program, because nobody else could
+ * have the number then. How long a program needs to start does not matter for this, and on a busy computer
+ * that can be long.
+ */
+export const isStillRunning = ({ pid, at, started }: Owner, list: readonly Program[]) =>
+  list.some((one) => one.pid === pid && (linux ? one.started === started : one.started <= at));
+
 /** A program that we started, with everything that it started. */
 export class ProgramTree {
   readonly #family: Family;
   readonly #mark: string;
   readonly #isOurs: () => boolean;
+  #first: First | undefined;
 
-  /** `isOurs` says if we still hold on to the first program, so that its number cannot be given out. */
-  constructor(pid: number, mark: string, isOurs: () => boolean) {
-    this.#family = new Family(pid, { orphansKeepParent: windows });
+  /**
+   * Begins with the first program, which was started after this time, or with the programs that were known
+   * before. `isOurs` says if we still hold on to the first one, so that its number cannot be given out.
+   */
+  constructor(
+    from: { pid: number; startedAfter: number } | readonly Member[],
+    mark: string,
+    isOurs: () => boolean,
+  ) {
+    const system = { orphansKeepParent: windows };
+    if ('pid' in from) {
+      this.#family = new Family(from.pid, system);
+      const now = Date.now();
+      // Windows is exact, and has to be: there, a child of whoever had the number before still names it.
+      // Elsewhere a program loses a parent that has ended, and its start is only known to about a second.
+      const startedAfter = from.startedAfter - (windows ? 0 : 2 * SECOND);
+      if (!linux) this.#first = { ...from, startedAfter, startedBefore: now, heldUntil: now };
+    } else this.#family = new Family(from, system);
     this.#mark = mark;
     this.#isOurs = isOurs;
+  }
+
+  get traces(): Traces {
+    if (this.#first && this.#isOurs()) this.#first = { ...this.#first, heldUntil: Date.now() };
+    return {
+      ...{ system: thisSystem(), mark: this.#mark, programs: [...this.#family.members] },
+      ...(this.#first ? { first: this.#first } : {}),
+    };
+  }
+
+  /** Stops what is left of a session from before. Gives back what could not be stopped. */
+  static async stopLeft(traces: Traces): Promise<Program[]> {
+    if (!isSameSystem(traces)) return [];
+    const tree = new ProgramTree(traces.programs, traces.mark, () => false);
+    if (traces.first) {
+      const { asked, list } = await allPrograms();
+      tree.#family.learnFrom(traces.first, list, asked);
+    }
+    return tree.stop();
   }
 
   async look(): Promise<Program[]> {

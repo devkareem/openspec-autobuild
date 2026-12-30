@@ -1,5 +1,4 @@
 // Reads what Claude Code prints with "--output-format stream-json", and says why a session ended early.
-import { oneLine } from '../messages/index.js';
 import { whyItFailed } from '../programs/index.js';
 import type { Reader } from './adapter.js';
 import type { AgentEvent, EndedEarly, Failure, Payer, Result, Task } from './contract.js';
@@ -35,6 +34,8 @@ export class ClaudeOutput implements Reader {
   id: string | undefined;
   /** The first message of a session, with its settings. */
   settings: Part | undefined;
+  /** Only the login of a person has a date on which it ends. Other ways to sign in never have one. */
+  signedInWithLogin = false;
   readonly #task: Pick<Task, 'schema'>;
   readonly #pays: Payer;
   #result: Part | undefined;
@@ -75,6 +76,7 @@ export class ClaudeOutput implements Reader {
         // Work in the background can add short or empty results after the answer.
         this.#text = textIn(message, 'result') ?? this.#text;
         this.#data = message.structured_output ?? this.#data;
+        this.signedInWithLogin ||= textIn(message, 'credential_expires_at') !== undefined;
         return [];
       default:
         return [];
@@ -126,7 +128,7 @@ export class ClaudeOutput implements Reader {
       const next = this.#next(failure);
       const until = failure === 'limit' ? this.#limitEnds() : undefined;
       return {
-        ...{ ok: false, failure, reason: oneLine(reason.trim()), ...ended },
+        ...{ ok: false, failure, reason: reason.trim(), ...ended },
         ...(next === undefined ? {} : { next }),
         ...(until === undefined ? {} : { until }),
       };

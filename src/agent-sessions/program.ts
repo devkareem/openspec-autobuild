@@ -1,10 +1,12 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
+import { isAbsolute } from 'node:path';
 import type { Readable } from 'node:stream';
-import { MARK, ProgramTree } from './programs.js';
+import { MARK, ProgramTree, type Traces } from './programs.js';
 
 /** How an agent is started. */
 export interface Command {
+  /** A full path. With only a name, Windows would look into the folder of the project first. */
   file: string;
   args: string[];
   env: NodeJS.ProcessEnv;
@@ -17,13 +19,15 @@ export interface Command {
 export interface Ending {
   code: number | null;
   signal: NodeJS.Signals | null;
-  /** The last part of what it printed as errors, or why it could not be started. */
+  /** The last lines that it printed as errors, or why it could not be started. */
   errors: string;
   /** Why it was stopped by us. */
   stopped: string | undefined;
 }
 
 export interface RunningProgram {
+  /** How its programs can be found again when this program has ended. */
+  readonly traces: Traces;
   readonly ended: Promise<Ending>;
   look: () => Promise<void>;
   stop: (reason: string) => Promise<void>;
@@ -51,19 +55,24 @@ function byLine(stream: Readable, onLine: (line: string) => void): () => void {
 /** Something that the agent started can hold on to its output. This is how long we wait for the rest. */
 const REST = 5000;
 
+/** How many letters of the errors are kept. Only whole lines go, because nobody finds half of a secret. */
+const KEPT = 64_000;
+
 /** Starts a program and follows it to its end. It never throws: what went wrong is in the ending. */
 export function startProgram(
   { file, args, env, folder, input }: Command,
   mark: string,
   onLine: (line: string, from: 'output' | 'errors') => void,
 ): RunningProgram {
-  let errors = '';
+  const errors: string[] = [];
   let stopped: string | undefined;
   let tree: ProgramTree | undefined;
   let child: ChildProcess;
 
   const follow = async (): Promise<Ending> => {
     try {
+      if (!isAbsolute(file)) throw new Error(`"${file}" is not the full path of a program.`);
+      const startedAfter = Date.now();
       child = spawn(file, args, {
         cwd: folder,
         env: { ...env, [MARK]: mark },
@@ -74,7 +83,7 @@ export function startProgram(
       const closed = once(child, 'close').catch(() => undefined);
       if (pid !== undefined)
         tree = new ProgramTree(
-          pid,
+          { pid, startedAfter },
           mark,
           () => child.exitCode === null && child.signalCode === null,
         );
@@ -85,7 +94,9 @@ export function startProgram(
           }),
         stderr &&
           byLine(stderr, (line) => {
-            errors = `${errors}${line}\n`.slice(-4000);
+            errors.push(line);
+            let length = errors.reduce((sum, one) => sum + one.length, 0);
+            while (errors.length > 1 && length > KEPT) length -= errors.shift()?.length ?? 0;
             onLine(line, 'errors');
           }),
       ];
@@ -108,15 +119,21 @@ export function startProgram(
       stdout?.destroy();
       stderr?.destroy();
       for (const last of flush) last?.();
-      return { code: child.exitCode, signal: child.signalCode, errors, stopped };
+      return {
+        ...{ code: child.exitCode, signal: child.signalCode },
+        ...{ errors: errors.join('\n'), stopped },
+      };
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
-      return { code: null, signal: null, errors: `${errors}${why}`, stopped };
+      return { code: null, signal: null, errors: [...errors, why].join('\n'), stopped };
     }
   };
   const ended = follow();
 
   return {
+    get traces() {
+      return tree?.traces ?? { system: '', mark, programs: [] };
+    },
     ended,
     look: async () => {
       await tree?.look();

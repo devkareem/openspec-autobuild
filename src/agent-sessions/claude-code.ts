@@ -7,6 +7,7 @@ import { ClaudeOutput } from './claude-output.js';
 import { MINUTE, realClock, type Clock } from './clock.js';
 import type { Agent, EndedEarly, Payer, Ready, Task } from './contract.js';
 import { isPart, textIn } from './parts.js';
+import { Secrets } from './secrets.js';
 import { sentence } from './text.js';
 import { watched } from './watch.js';
 
@@ -29,7 +30,18 @@ const NEEDED = {
 /** Keys in the terminal, in the order in which Claude Code takes them. All come before the person's sign-in. */
 const KEYS = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY'];
 /** With one of these, a cloud account pays, whatever else is set. */
-const CLOUDS = ['CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'];
+const CLOUDS = [
+  'BEDROCK',
+  'VERTEX',
+  'FOUNDRY',
+  'MANTLE',
+  'ANTHROPIC_AWS',
+  'ANTHROPIC_GOOGLE_CLOUD',
+].map((cloud) => `CLAUDE_CODE_USE_${cloud}`);
+/** Other ways to sign in that come before the login of the person, and behind a key. */
+const OTHER_SIGN_INS = ['ANTHROPIC_PROFILE', 'ANTHROPIC_FEDERATION_RULE_ID'];
+/** Only the settings of Claude Code itself know this, and nobody else reads them. */
+const UNLESS = ` If the settings of ${NAME} name a token or a cloud account, that one pays instead.`;
 
 /** Claude Code gives these to the programs it starts. With them, a session would look like a nested one. */
 const OUTER_SESSION =
@@ -82,9 +94,11 @@ function whoPays(env: NodeJS.ProcessEnv, pays: Payer): string {
       );
     return `The API key in ${key} pays, and not your sign-in in ${NAME}.`;
   }
-  return key === undefined
-    ? `Your own sign-in in ${NAME} pays.`
-    : `Your own sign-in in ${NAME} pays. The API key in ${key} is not used.`;
+  const unused = key === undefined ? '' : ` The API key in ${key} is not used.`;
+  const [other] = env.CLAUDE_CODE_OAUTH_TOKEN ? [] : setIn(env, OTHER_SIGN_INS);
+  return other === undefined
+    ? `Your own sign-in in ${NAME} pays.${unused}`
+    : `The account pays that ${other} names in this terminal.${unused}`;
 }
 
 /** Claude Code as the builder, as the person installed it and with the sign-in that they made. */
@@ -114,13 +128,7 @@ export function claudeCode({
 
   function open(task: Task, sessionId: string | undefined, more: readonly string[] = options) {
     const id = sessionId ?? randomUUID();
-    let found: { file: string; args: string[] };
-    try {
-      found = program();
-    } catch {
-      // During its own update it can be gone for a moment. The start fails then, and that is a normal end.
-      found = { file: 'claude', args: [] };
-    }
+    const found = program();
     const args = [
       ...found.args,
       ...['--print', '--output-format', 'stream-json', '--verbose'],
@@ -180,7 +188,8 @@ export function claudeCode({
         `${NAME} ${version} cannot decide here without a person what is allowed. Its "auto mode" is not available.`,
         'See what it needs at https://code.claude.com/docs/en/permission-modes, and try again.',
       );
-    checkSource(textIn(outputs[0]?.settings, 'apiKeySource'));
+    const source = textIn(outputs[0]?.settings, 'apiKeySource');
+    checkSource(source);
     const second = await ask(
       {
         prompt: 'Which word did I ask you to remember?',
@@ -196,7 +205,9 @@ export function claudeCode({
     const missing = (ability: string, why: string) =>
       new Problem(
         `${NAME} ${version} could not ${ability} in a tiny session: ${why}`,
-        `Try again. If it stays, use version ${TESTED}, which this program was tested with.`,
+        isOlder(TESTED, version)
+          ? `Try again. If it stays, use version ${TESTED}, which this program was tested with.`
+          : 'Try again. If it stays, see if a newer version can do it: claude update',
       );
     if (!second.result.ok) {
       if (second.result.failure === 'lost session')
@@ -208,7 +219,14 @@ export function claudeCode({
     const answer = isPart(second.result.data) ? textIn(second.result.data, 'word') : undefined;
     if (answer?.includes(word) !== true)
       throw missing('continue a session', 'it did not remember what was said before.');
-    return { name: NAME, version, pays: sentence, cost: second.result.cost ?? first.result.cost };
+    const isCertain =
+      !sentence.startsWith('Your own') ||
+      source !== 'none' ||
+      outputs.some(({ signedInWithLogin }) => signedInWithLogin);
+    return {
+      ...{ name: NAME, version, pays: isCertain ? sentence : sentence + UNLESS },
+      cost: second.result.cost ?? first.result.cost,
+    };
   }
 
   /** The version, when it has all options that a run needs. This starts no session. */
@@ -245,6 +263,12 @@ export function claudeCode({
   /** A key can also come from the settings of Claude Code, where this program does not look. */
   function checkSource(source: string | undefined): void {
     const fromSettings = source === 'apiKeyHelper' || source === 'ANTHROPIC_API_KEY';
+    const [key] = setIn(env, KEYS);
+    if (pays === 'key' && key === 'ANTHROPIC_API_KEY' && source !== key)
+      throw new Problem(
+        `The API key in ${key} should pay, but ${NAME} does not use it. Its settings name something that comes first.`,
+        `Look for a token or a cloud account in the settings of ${NAME}, or let your own sign-in pay.`,
+      );
     if (pays === 'sign-in' && fromSettings)
       throw new Problem(
         `Your own sign-in should pay, but the settings of ${NAME} name an API key, and that one pays.`,
@@ -252,7 +276,8 @@ export function claudeCode({
       );
   }
 
-  const notReady = ({ failure, reason, next, until }: EndedEarly) => {
+  const notReady = ({ failure, reason: words, next, until }: EndedEarly) => {
+    const reason = new Secrets(adapter.secrets).clean(words);
     const again = `${sentence(next ?? 'Repair this')} Then try again.`;
     switch (failure) {
       case 'refused':

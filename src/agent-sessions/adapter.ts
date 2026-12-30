@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { Problem } from '../messages/index.js';
 import type {
   Agent,
   AgentEvent,
@@ -25,9 +26,20 @@ export interface Adapter {
   readonly name: string;
   readonly secrets: Readonly<Record<string, string>>;
   check: (folder: string) => Promise<Ready>;
-  /** How to start a session, or to continue the one with this id. */
+  /** How to start a session, or to continue the one with this id. A `Problem` says why it cannot be now. */
   open: (task: Task, sessionId: string | undefined) => { command: Command; reader: Reader };
 }
+
+/** The agent cannot be started now. For a run, this is an early end like any other. */
+const endedAtOnce = (id: string | undefined, { message, next }: Problem): Session => ({
+  id,
+  traces: { system: '', mark: '', programs: [] },
+  result: Promise.resolve({
+    ...{ ok: false, failure: 'other', reason: message, next, text: '', cost: undefined },
+  }),
+  look: () => Promise.resolve(),
+  stop: () => Promise.resolve(),
+});
 
 export function startSession(
   adapter: Pick<Adapter, 'open'>,
@@ -35,7 +47,14 @@ export function startSession(
   sessionId: string | undefined,
   { onEvent, onLine }: Listener = {},
 ): Session {
-  const { command, reader } = adapter.open(task, sessionId);
+  let opened: ReturnType<Adapter['open']>;
+  try {
+    opened = adapter.open(task, sessionId);
+  } catch (error) {
+    if (!(error instanceof Problem)) throw error;
+    return endedAtOnce(sessionId, error);
+  }
+  const { command, reader } = opened;
   const program = startProgram(command, randomUUID(), (line, from) => {
     // Read first, so that the name of the session is known to whoever gets the line.
     const events = from === 'output' ? reader.read(line) : [];
@@ -51,6 +70,9 @@ export function startSession(
   return {
     get id() {
       return reader.id;
+    },
+    get traces() {
+      return program.traces;
     },
     result,
     look: program.look,

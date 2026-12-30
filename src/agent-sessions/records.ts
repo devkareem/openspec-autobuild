@@ -1,11 +1,12 @@
-// What is kept of each session. Everything here goes through `Secrets` before it is written.
-import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+// What is kept of each session. Whoever writes something here has replaced the secrets in it before.
+// What is read back is never changed, so that a run finds everything again.
+import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Problem } from '../messages/index.js';
 import type { AgentEvent, Failure, Result } from './contract.js';
 import { isPart } from './parts.js';
-import type { Secrets } from './secrets.js';
 import { clockTime, firstLine, sessionsAsText } from './text.js';
+import { writeWhole } from './whole-file.js';
 
 /** What a person has to do before the run can go on. */
 export interface NeedsYou {
@@ -47,11 +48,20 @@ export interface SessionRecord {
   parts: PartOfSession[];
   /** What a session changed that may only read. The changes were put back. */
   setAside?: { what: string[]; folder: string }[];
+  /** For a session that may only read: what the comparison does not cover. */
+  onlyRead?: {
+    /** Files that Git ignores and that were changed. They stay as they are. */
+    stays: string[];
+    /** Folders in which nobody looked. */
+    notLookedInto: string[];
+  };
 }
 
 export interface RunRecord {
   version: 1;
   state: State;
+  /** When this was written. While a session runs, that is at least every 30 seconds. */
+  saved: string;
   /** How long the run worked or waited so far, in milliseconds. */
   worked: number;
   sessions: SessionRecord[];
@@ -60,27 +70,14 @@ export interface RunRecord {
 export const RECORD = 'sessions.json';
 export const READABLE = 'sessions.txt';
 
-/** Other programs may be reading the file, and Windows does not let us replace it in that moment. */
-function writeWhole(file: string, text: string): void {
-  writeFileSync(`${file}.new`, text);
-  for (let tries = 1; ; tries++)
-    try {
-      renameSync(`${file}.new`, file);
-      return;
-    } catch (error) {
-      if (tries === 40) throw error;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
-    }
-}
-
-function readRecord(folder: string): RunRecord {
+function readRecord(folder: string, saved: string): RunRecord {
   const file = join(folder, RECORD);
   let text: string;
   try {
     text = readFileSync(file, 'utf8');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT')
-      return { version: 1, state: { is: 'resting' }, worked: 0, sessions: [] };
+      return { version: 1, state: { is: 'resting' }, saved, worked: 0, sessions: [] };
     throw error;
   }
   try {
@@ -104,21 +101,23 @@ const fileName = (number: number, purpose: string) => {
 export class Records {
   readonly folder: string;
   readonly record: RunRecord;
-  readonly #secrets: Secrets;
+  readonly #now: () => number;
 
   /** Opens the record of a run, or begins one. */
-  constructor(folder: string, secrets: Secrets) {
+  constructor(folder: string, now: () => number) {
     mkdirSync(folder, { recursive: true });
     this.folder = folder;
-    this.#secrets = secrets;
-    this.record = readRecord(folder);
-    for (const { parts } of this.record.sessions)
-      for (const part of parts)
-        if (part.outcome === undefined)
-          Object.assign(part, {
-            outcome: 'other',
-            reason: 'The program itself ended while this session was running.',
-          });
+    this.#now = now;
+    this.record = readRecord(folder, new Date(now()).toISOString());
+    for (const session of this.record.sessions)
+      for (const part of session.parts) {
+        if (part.outcome !== undefined) continue;
+        part.outcome = 'other';
+        part.reason = 'The program itself ended while this session was running.';
+        // Nobody knows the exact time, and the agent never told what this part cost.
+        part.ended = this.record.saved;
+        session.costIsIncomplete = true;
+      }
   }
 
   /** What all sessions cost together. Each reports its cost with everything before, so it counts once. */
@@ -127,27 +126,33 @@ export class Records {
   }
 
   save(): void {
-    const cleaned = this.#secrets.cleanAll(this.record) as RunRecord;
-    writeWhole(join(this.folder, RECORD), `${JSON.stringify(cleaned, null, 2)}\n`);
-    writeWhole(join(this.folder, READABLE), `${sessionsAsText(cleaned)}\n`);
+    this.record.saved = new Date(this.#now()).toISOString();
+    writeWhole(join(this.folder, RECORD), `${JSON.stringify(this.record, null, 2)}\n`);
+    writeWhole(join(this.folder, READABLE), `${sessionsAsText(this.record)}\n`);
   }
 
-  /** The session that worked on this purpose last, when it did not get to an end. */
-  unfinished(purpose: string): SessionRecord | undefined {
-    const lastPart = ({ parts }: SessionRecord) =>
-      parts.findLast((part) => part.purpose === purpose);
-    const session = this.record.sessions.findLast((one) => lastPart(one) !== undefined);
-    return session && lastPart(session)?.outcome !== 'done' ? session : undefined;
+  /** The session that worked on such a purpose last. */
+  last(isPurpose: (purpose: string) => boolean): SessionRecord | undefined {
+    return this.record.sessions.findLast(({ parts }) =>
+      parts.some(({ purpose }) => isPurpose(purpose)),
+    );
+  }
+
+  /** The same, when it did not get to an end. */
+  unfinished(isPurpose: (purpose: string) => boolean): SessionRecord | undefined {
+    const session = this.last(isPurpose);
+    const part = session?.parts.findLast(({ purpose }) => isPurpose(purpose));
+    return part?.outcome === 'done' ? undefined : session;
   }
 
   /** Begins a session, or the next part of one. */
   begin(purpose: string, agent: string, now: number, session = this.#new(purpose, agent)): PartLog {
-    return new PartLog(this, this.#secrets, session, purpose, now);
+    return new PartLog(this, session, purpose, now);
   }
 
   #new(purpose: string, agent: string): SessionRecord {
     const number = (this.record.sessions.at(-1)?.number ?? 0) + 1;
-    const name = fileName(number, this.#secrets.clean(purpose));
+    const name = fileName(number, purpose);
     const session = { number, agent, log: `${name}.log`, steps: `${name}.txt`, parts: [] };
     this.record.sessions.push(session);
     return session;
@@ -159,17 +164,9 @@ export class PartLog {
   readonly session: SessionRecord;
   readonly #part: PartOfSession;
   readonly #records: Records;
-  readonly #secrets: Secrets;
 
-  constructor(
-    records: Records,
-    secrets: Secrets,
-    session: SessionRecord,
-    purpose: string,
-    now: number,
-  ) {
+  constructor(records: Records, session: SessionRecord, purpose: string, now: number) {
     this.#records = records;
-    this.#secrets = secrets;
     this.session = session;
     this.#part = { purpose, started: new Date(now).toISOString() };
     const word = session.parts.length ? 'continued' : 'started';
@@ -186,14 +183,13 @@ export class PartLog {
 
   /** One line of the complete output. */
   line(line: string, from: 'output' | 'errors'): void {
-    const text = `${from === 'errors' ? 'errors: ' : ''}${this.#secrets.cleanLine(line)}\n`;
+    const text = `${from === 'errors' ? 'errors: ' : ''}${line}\n`;
     appendFileSync(join(this.#records.folder, this.session.log), text);
   }
 
   /** One readable line, and the same line for whoever watches. */
   step(text: string, now: number): string {
-    // Cleaned before it is made shorter, because half of a secret would not be found.
-    const line = firstLine(this.#secrets.clean(text));
+    const line = firstLine(text);
     appendFileSync(
       join(this.#records.folder, this.session.steps),
       `${clockTime(new Date(now))}  ${line}\n`,
@@ -220,7 +216,7 @@ export class PartLog {
     else if (!result.ok && result.failure === 'other') this.session.costIsIncomplete = true;
     this.#part.ended = new Date(now).toISOString();
     this.#part.outcome = result.ok ? 'done' : result.failure;
-    if (!result.ok) this.#part.reason = this.#secrets.clean(result.reason);
+    if (!result.ok) this.#part.reason = result.reason;
     this.step(result.ok ? '--- It is done.' : `--- It ended early: ${result.reason}`, now);
     this.#records.save();
   }

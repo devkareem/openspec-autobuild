@@ -38,7 +38,8 @@ Checked on 2026-12-26, unless a line names another date. "Tested" means that we 
 | When `--resume` does not find the session, the result has `startup_failure_reason: resume_target_not_found` | Tested on 2026-12-30 |
 | A session whose first request failed can be continued, and still knows its task | Tested on 2026-12-30 with the same small server |
 | While a command runs, a `tool_progress` event comes every 30 seconds. So a command that hangs is not silence. Claude Code itself moves it to the background after its time limit | Tested on 2026-12-30 |
-| With `-p`, a key in `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_API_KEY` is used before the person's sign-in, in this order and without a question. `apiKeySource` in the first event names a key that is used | Read: https://code.claude.com/docs/en/authentication. The second part tested on 2026-12-30 |
+| With `-p`, a key in `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_API_KEY` is used before the person's sign-in, in this order and without a question. `apiKeySource` in the first event names a key that is used. It is `none` for a login, and also for a token and a cloud account | Read: https://code.claude.com/docs/en/authentication and https://code.claude.com/docs/en/agent-sdk/typescript. Tested on 2026-12-30 for a login and a key |
+| Six variables let a cloud account pay before everything else: `CLAUDE_CODE_USE_` with `BEDROCK`, `VERTEX`, `FOUNDRY`, `MANTLE`, `ANTHROPIC_AWS` or `ANTHROPIC_GOOGLE_CLOUD`. `ANTHROPIC_PROFILE` comes after a key and before a login. Only for a login, the last event has `credential_expires_at` | Read on 2026-12-30: https://code.claude.com/docs/en/env-vars, and the two pages above. The last sentence tested for a login |
 | `--permission-prompts` needs version 2.1.259. Auto mode needs Opus 4.6, Sonnet 4.6, Haiku 5.5 or a newer model. Without it, a session starts in another mode and says so in `permissionMode` of the first event | Read on 2026-12-30: https://code.claude.com/docs/en/permission-modes |
 | With `CLAUDE_CODE_RETRY_WATCHDOG=1` it waits for limits by itself. `api_retry` events show that | Read on 2026-12-30: https://code.claude.com/docs/en/errors. The events tested |
 | It gives variables such as `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID` and `AI_AGENT` to each program that it starts | Seen on 2026-12-30, and read: https://code.claude.com/docs/en/env-vars |
@@ -76,6 +77,7 @@ Tested on 2026-12-29 with Git 2.47.0 on Windows and in a Linux container.
 | `Set-Content` of Windows PowerShell 5.1 writes one byte for each letter unless `-Encoding utf8` is given. So a name with an accent is not UTF-8 | Tested |
 | `core.hooksPath` replaces the hooks in `.git/hooks`. Git runs those of one folder only, and says nothing about the others. With an empty value it looks at the top of the drive. `git rev-parse --git-path hooks` says where it really looks | Tested |
 | During a conflict of `git cherry-pick`, `git revert`, `git stash pop` or `git merge --squash` there is no `MERGE_HEAD`. `git ls-files --unmerged` knows all of them | Tested |
+| `refs/stash` is only the newest stash. The others, and all of their times, are only in its log. `git stash store` writes an entry again, with the time of `GIT_COMMITTER_DATE` | Tested on 2026-12-30 |
 | `git format-patch` writes a name with an accent as `=?UTF-8?q?M=C3=BCller?=`, as mails do, and breaks long ones in two | Tested |
 | The `git.exe` in the folder `mingw64\bin` of Git for Windows crashes with code 0xC0000005 at a hook when no `sh` is in PATH. The one in the folder `cmd` finds it by itself | Tested |
 | Node 22.20 starts a TypeScript file without a build when its imports end in `.ts` and it has only types that can be removed. This needs Node 22.18 or newer | Tested with 22.24.0, and read: https://nodejs.org/docs/latest-v22.x/api/typescript.html |
@@ -88,8 +90,10 @@ Tested on 2026-12-30 with Windows PowerShell 5.1 and Node 22.24.
 |---|---|
 | Node ends the programs that it started together with itself, unless they were started with `detached`. On Linux it does not | Tested |
 | `Win32_Process.CreationDate` and `Process.StartTime` name the same millisecond for a program | Tested |
+| A program cannot work out its own start time well. With 60 starts at once, Node began to count up to 1.4 seconds after the time that Windows names. So ask if a program with this number was there at a time when the number was certain, and do not compare two start times | Tested. It made a test fail by chance |
 | While a handle to a program is open, Windows gives its number to nobody else. So comparing the start time and ending through the same handle cannot hit a stranger | Read: https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/ns-processthreadsapi-process_information |
 | `powershell -Command` ends with code 1 when its last command failed, also when the script handled that | Tested. It made a real stop fail halfway |
+| When only Claude Code is ended, the command that it runs goes on, in Git Bash and in PowerShell. Between both there are up to three programs of the shell | Tested with version 2.1.358 |
 | Listing all programs of a busy computer takes one to two seconds, and about 0.4 seconds of work | Tested with 580 programs |
 
 ## GitHub

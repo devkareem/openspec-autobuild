@@ -10,6 +10,8 @@ export interface WatchSettings {
   longestWait?: number;
   /** How often it is looked at. */
   look?: number;
+  /** Called every five seconds. A reason that it gives back stops the session. */
+  onBeat?: () => string | undefined;
   /** The agent began to wait for its service, or goes on. */
   onWaiting?: (reason: string | undefined) => void;
 }
@@ -20,6 +22,8 @@ export interface WatchSettings {
  */
 export const SILENT = 50 * MINUTE;
 export const LONGEST_WAIT = 26 * HOUR;
+/** What is only in the memory of this program is lost when it ends, so not more than this. */
+const BEAT = 5 * SECOND;
 
 /** Starts a session and stops it when it shows no sign of life. */
 export function watched(
@@ -30,6 +34,7 @@ export function watched(
     silent = SILENT,
     longestWait = LONGEST_WAIT,
     look = 30 * SECOND,
+    onBeat,
     onWaiting,
   }: WatchSettings,
 ): { session: Session; waitedTooLong: () => boolean } {
@@ -63,11 +68,12 @@ export function watched(
   const isOver = () => over.signal.aborted;
   const follow = async () => {
     let last = clock.now();
+    let looked = last;
     while (!isOver()) {
-      await clock.sleep(look, over.signal);
+      await clock.sleep(BEAT, over.signal);
       const now = clock.now();
-      // Only whole looks without a word count. After the computer slept, hours have passed in which
-      // nobody could say anything, so one look never counts for more than two.
+      // After the computer slept, hours have passed in which nobody could say anything. So one step never
+      // counts for more than two looks.
       quiet = heard ? 0 : quiet + Math.min(now - last, 2 * look);
       heard = false;
       last = now;
@@ -79,8 +85,13 @@ export function watched(
         if (tooLong) await session.stop('Its service did not answer for too long.');
       } else if (quiet >= silent)
         await session.stop(`It showed no sign of life for ${minutes(quiet)}.`);
-      // It can fail when the computer is very busy. The next look makes up for it.
-      if (!isOver()) await session.look().catch(() => undefined);
+      if (!isOver() && now - looked >= look) {
+        looked = now;
+        // It can fail when the computer is very busy. The next look makes up for it.
+        await session.look().catch(() => undefined);
+      }
+      const reason = isOver() ? undefined : onBeat?.();
+      if (reason !== undefined) await session.stop(reason);
     }
   };
   void follow();

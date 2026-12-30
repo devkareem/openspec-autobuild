@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { random } from '../../test/random.js';
 import { Family, type Program } from './family.js';
 
 const program = (pid: number, parent: number, started: number): Program => ({
@@ -86,6 +87,26 @@ describe('A program belongs to a session only when that is certain', () => {
     expect(family.running(list)).toEqual([]);
   });
 
+  it('after we have ended, only what was started while we held on to the first program does', () => {
+    const list = [
+      ...[program(5, 1, 100), program(6, 5, 101), program(7, 6, 900)],
+      // Older than the session, and from a time in which somebody else can have had the number.
+      ...[program(8, 5, 99), program(9, 5, 500), program(10, 9, 501)],
+    ];
+    const first = { pid: 5, startedAfter: 100, startedBefore: 100, heldUntil: 500 };
+    const known = (all: Program[]) => {
+      const family = new Family([], { orphansKeepParent: true });
+      family.learnFrom(first, all, 1000);
+      family.learn(all, 1000, false);
+      return family.running(all).map(({ pid }) => pid);
+    };
+    // The first one is still there, so all of its children are certain.
+    expect(known(list)).toEqual([5, 6, 7, 9, 10]);
+    expect(known(list.slice(1))).toEqual([6, 7]);
+    // The number belongs to somebody else now.
+    expect(known([program(5, 1, 400), ...list.slice(1)])).toEqual([6, 7]);
+  });
+
   it('and this program itself never does', () => {
     const list = [program(1, 0, 10), program(process.pid, 1, 20)];
     expect(belong(1, [{ list, asked: 40 }])).toEqual([1]);
@@ -95,22 +116,12 @@ describe('A program belongs to a session only when that is certain', () => {
 // A small computer with only 12 numbers for programs, so that they are given out again all the time.
 // Programs start others and end at random. Who really started whom is known here, and nowhere else.
 describe('In random lives of a computer', () => {
-  function random(seed: number): () => number {
-    let state = seed;
-    return () => {
-      state = (state + 0x6d2b79f5) | 0;
-      let t = Math.imul(state ^ (state >>> 15), 1 | state);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-
   interface Real extends Program {
     ours: boolean;
   }
 
   function live(seed: number, windows: boolean) {
-    const next = random(seed);
+    const { next } = random(seed);
     const pick = <T>(all: T[]): T | undefined => all[Math.floor(next() * all.length)];
     let time = 100;
     const family = new Family(5, { orphansKeepParent: windows });

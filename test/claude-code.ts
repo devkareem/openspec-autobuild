@@ -59,13 +59,17 @@ export const claude = {
 } satisfies Record<string, (...args: never[]) => Play[]>;
 
 /** What the real one does in the two calls of the check before use. */
-export const readyCalls = (init: Part = {}, cost = [0.01, 0.015]): Play[][] => [
-  [...claude.init(init), ...claude.result({ result: 'ok', total_cost_usd: cost[0] })],
-  [
-    ...claude.init(init),
-    ...claude.result({ structured_output: { word: WORD }, total_cost_usd: cost[1] }),
-  ],
-];
+export const readyCalls = (init: Part = {}, result: Part = {}): Play[][] => {
+  // Only the login of a person has a date on which it ends.
+  const all = { credential_expires_at: 'some day', ...result };
+  return [
+    [...claude.init(init), ...claude.result({ result: 'ok', total_cost_usd: 0.01, ...all })],
+    [
+      ...claude.init(init),
+      ...claude.result({ structured_output: { word: WORD }, total_cost_usd: 0.015, ...all }),
+    ],
+  ];
+};
 
 /** The options that the real one lists, each on a line of its own. */
 export const HELP = [
