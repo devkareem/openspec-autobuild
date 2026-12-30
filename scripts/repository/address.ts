@@ -4,6 +4,18 @@ import { existsSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findOnPath, run } from '../../src/programs/index.ts';
+import { git } from './git.ts';
+
+/**
+ * The addresses of a remote, the way Git uses them. Its settings can give an address a short form, or send
+ * pushes somewhere else, so nobody reads them from the settings directly.
+ */
+export const addressesOf = (top: string, name: string, kind: 'reads' | 'pushes'): string[] =>
+  git(top, ['remote', 'get-url', ...(kind === 'pushes' ? ['--push'] : []), '--all', name], {
+    allow: [2],
+  })
+    .split('\n')
+    .filter(Boolean);
 
 export interface Where {
   /** The computer, or an empty text for a folder of this one. */

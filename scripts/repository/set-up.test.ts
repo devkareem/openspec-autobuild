@@ -6,11 +6,13 @@ import { describe, expect, it } from 'vitest';
 import { git, photograph } from '../../test/helpers.js';
 import {
   branchesOf,
+  emptyOnGitHub,
+  emptyRemote,
+  finished,
   PlayedGitHub,
   project,
   script,
   settingsOf,
-  finished,
 } from './testing/project.js';
 
 describe('Nothing happens on GitHub without a yes', () => {
@@ -129,6 +131,58 @@ describe('Nothing happens on GitHub without a yes', () => {
     const { out } = await gitHub.setUp(folder, 'file', 'yes', 'file', 'yes');
     expect(out).toContain('This script never makes it public.');
     expect(gitHub.state.repository?.private).toBe(true);
+    expect(gitHub.changes).toEqual([]);
+  });
+
+  it('works only on the repository that this copy belongs to, in every way to write its address', async () => {
+    const folder = project();
+    git(folder, 'config', 'url.https://github.com/.insteadOf', 'gh:');
+    for (const address of [
+      'gh:octocat/another-name.git',
+      'https://www.github.com/octocat/another-name',
+    ]) {
+      git(folder, 'config', 'remote.origin.url', address);
+      const gitHub = emptyOnGitHub();
+      const { code, out, err } = await gitHub.setUp(folder, 'file', 'yes');
+      expect(code).toBe(1);
+      expect(err).toContain('This copy belongs to octocat/another-name');
+      expect(out).not.toContain('different');
+      expect(gitHub.changes).toEqual([]);
+    }
+  });
+
+  it('asks nothing when "origin" is another place than the repository on GitHub', async () => {
+    for (const gitHub of [emptyOnGitHub(), new PlayedGitHub()]) {
+      const folder = project();
+      const elsewhere = emptyRemote();
+      git(folder, 'remote', 'add', 'origin', elsewhere);
+      const { code, out, err } = await gitHub.setUp(folder, 'yes', 'yes', 'yes');
+      expect(code).toBe(1);
+      expect(out).not.toContain('Type ');
+      expect(err).toContain(`The remote "origin" of this copy is ${elsewhere}`);
+      expect(err).toContain('git remote rename origin');
+      expect(gitHub.changes).toEqual([]);
+    }
+  });
+
+  it('stops when GitHub makes a public repository although a private one was asked for', async () => {
+    const gitHub = new PlayedGitHub({ makesPublic: true });
+    const folder = project();
+    const { code, err } = await gitHub.setUp(folder, 'yes', 'yes', 'yes');
+    expect(code).toBe(1);
+    expect(err).toContain('although this script asked for a private one');
+    expect(gitHub.changes).toHaveLength(1);
+    expect(branchesOf(gitHub.address)).toEqual([]);
+  });
+
+  it('stops when the account may not change the settings', async () => {
+    const gitHub = emptyOnGitHub({ admin: false });
+    const { code, out, err } = await gitHub.setUp(project(), 'yes', 'yes');
+    expect(code).toBe(1);
+    expect(err).toContain(
+      'The account octocat may not change the settings of octocat/openspec-autobuild.',
+    );
+    expect(out).not.toContain('Type ');
     expect(gitHub.changes).toEqual([]);
   });
 

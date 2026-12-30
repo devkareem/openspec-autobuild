@@ -1,14 +1,10 @@
-import { chmodSync, existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, programFolder, put, root } from '../../test/helpers.js';
+import { git, programFolder } from '../../test/helpers.js';
 import {
   branchesOf,
   commit,
-  emptyOnGitHub,
   emptyRemote,
   forHooks,
-  project,
   push,
   script,
   stopped,
@@ -107,76 +103,5 @@ describe('another remote than the project', () => {
     expect(err).toContain(
       'It works with the remote "origin", so this address has to be that remote.',
     );
-  });
-});
-
-describe('turning the search on', () => {
-  it('is never done by installing the packages', () => {
-    const { scripts } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
-      scripts: Record<string, string>;
-    };
-    expect(
-      Object.keys(scripts).filter((name) => /^(?:pre|post)?(?:install|prepare)/.test(name)),
-    ).toEqual([]);
-  });
-
-  it('leaves the hooks of somebody else alone', async () => {
-    const folder = project();
-    git(folder, 'config', 'core.hooksPath', '.other');
-    const { code, err } = await script(folder, 'hook.ts');
-    expect(code).toBe(1);
-    expect(err).toMatch(
-      /^This copy already has hooks in .+\.other\. Git runs the hooks of one folder only/,
-    );
-    expect(git(folder, 'config', 'core.hooksPath').trim()).toBe('.other');
-    expect(existsSync(join(folder, '.other'))).toBe(false);
-  });
-
-  describe('with hooks of the person', () => {
-    const own = (folder: string, name: string, text: string) => {
-      put(join(folder, '.git/hooks', name), `#!/bin/sh\n${text}\n`);
-      chmodSync(join(folder, '.git/hooks', name), 0o755);
-    };
-    const LINE = 'sh .githooks/pre-push "$@"';
-
-    it('changes nothing, and names them and the line that keeps both', async () => {
-      const folder = project();
-      put(join(folder, '.git/hooks/pre-rebase.sample'), 'a sample of Git');
-      own(folder, 'pre-commit', 'echo my own check >> checked.txt');
-      // A note about the search does not start it.
-      own(folder, 'pre-push', `# later: ${LINE}`);
-      const { code, err } = await script(folder, 'hook.ts');
-      expect(code).toBe(1);
-      expect(err).toMatch(
-        /^This copy already has hooks in .+hooks: pre-commit, pre-push\. .+ so the search was not turned on\.\n/,
-      );
-      expect(err).toContain(`let your own pre-push hook run this line: ${LINE}. If you`);
-      expect(() => git(folder, 'config', 'core.hooksPath')).toThrow();
-      commit(folder, 'x');
-      expect(existsSync(join(folder, 'checked.txt'))).toBe(true);
-    });
-
-    it('says the same in the script for GitHub, and goes on', async () => {
-      const folder = project();
-      own(folder, 'pre-commit', 'exit 0');
-      const { code, out } = await emptyOnGitHub().setUp(folder, 'no');
-      expect(code).toBe(0);
-      expect(out).toContain('hooks: pre-commit. Git runs the hooks of one folder only');
-      expect(out).toContain('This is the first push.');
-    });
-
-    it('is on when their own hook starts it, and nobody is sent in circles', async () => {
-      const { folder, remote } = await withSearch('Blue Heron\n');
-      git(folder, 'config', '--unset', 'core.hooksPath');
-      own(folder, 'pre-push', LINE);
-      commit(folder, 'x', { 'x.txt': 'Blue Heron' });
-      expect(await stopped(folder, remote)).toContain('x.txt, line 1: the name');
-      const again = await script(folder, 'hook.ts');
-      expect(again).toMatchObject({ code: 0, err: '' });
-      expect(again.out).toContain('Your own pre-push hook starts the search already.');
-      expect(() => git(folder, 'config', 'core.hooksPath')).toThrow();
-      const { out } = await emptyOnGitHub().setUp(folder, 'no');
-      expect(out).not.toMatch(/not turned on|Turn it on/);
-    });
   });
 });

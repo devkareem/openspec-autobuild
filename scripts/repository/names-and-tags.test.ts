@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, put } from '../../test/helpers.js';
-import { commit, followGuide, push, stopped, withSearch } from './testing/project.js';
+import { commit, push, script, stopped, withSearch } from './testing/project.js';
 
 const ready = () => withSearch('# made up\nBlue Heron\n');
 
@@ -90,7 +90,7 @@ describe('what goes along with the files', () => {
     expect((await push(folder, 'origin', 'HEAD:refs/heads/for-somebody')).code).toBe(0);
   });
 
-  it('names one step for each kind of finding, and the guide only once', async () => {
+  it('names one step for each kind of finding', async () => {
     const { folder, remote } = await ready();
     git(
       folder,
@@ -106,11 +106,10 @@ describe('what goes along with the files', () => {
     const [, next = ''] = err.split('\nNext:\n');
     const steps = next.split('\n').filter((line) => line.startsWith('  - '));
     expect(steps).toEqual([
-      expect.stringMatching(/^ {2}- Give the branch another name there/),
       expect.stringMatching(/^ {2}- Choose what your commits show/),
-      expect.stringMatching(/^ {2}- Take it out of the commits/),
+      expect.stringMatching(/^ {2}- Give the branch another name there/),
+      expect.stringMatching(/^ {2}- Remove it from your files/),
     ]);
-    expect(err.split('CONTRIBUTING.md')).toHaveLength(2);
   });
 
   it('stops at a new author who is on the list, and the steps help', async () => {
@@ -125,14 +124,14 @@ describe('what goes along with the files', () => {
       /who wrote the commit [0-9a-f]{10}: the name in line 2 of your list, and 1 more place\n/,
     );
     expect(err).toMatch(
-      /Next: Choose what your commits show, with: git config user\.name .+Then make the commits anew/,
+      /Next: Choose what your commits show, with: git config user\.name .+pnpm one-commit/,
     );
     expect(err).not.toMatch(/blue.heron/i);
     // Without the first half of the advice, the new commit has the same author.
-    await followGuide(folder, 'It is in the commits of your branch');
+    await script(folder, 'one-commit.ts', ['What you changed']);
     await stopped(folder, remote);
     git(folder, 'config', 'user.name', 'Red Kite');
-    await followGuide(folder, 'It is in the commits of your branch');
+    await script(folder, 'one-commit.ts', ['What you changed']);
     const { code, err: more } = await push(folder, 'origin', 'work');
     expect(code, more).toBe(0);
     expect(git(remote, 'log', '--format=%an', 'work')).toBe('Red Kite\nTest\n');

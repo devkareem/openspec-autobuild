@@ -16,3 +16,4 @@ jobs:
     uses: ./.github/workflows/checks.yml
     with:
       systems: ${{ github.event.repository.private && '["Linux"]' || '["Windows", "macOS", "Linux"]' }}
+      since: ${{ github.ref == 'refs/heads/main' && github.event.before || '' }}

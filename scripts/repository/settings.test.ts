@@ -3,14 +3,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import {
-  branchesOf,
-  connected,
-  finished,
-  PlayedGitHub,
-  project,
-  settingsOf,
-} from './testing/project.js';
+import { finished, settingsOf } from './testing/project.js';
 
 describe('Settings can be compared', () => {
   it('says that everything is the same, and asks nothing', async () => {
@@ -63,13 +56,14 @@ describe('Settings can be compared', () => {
     it('changes GitHub, the file, or nothing, as the owner says for each', async () => {
       const { folder, gitHub, before } = await changed();
       const file = settingsOf(folder);
-      const { code, out } = await gitHub.setUp(folder, 'github', 'file', '', 'file');
+      const { code, out } = await gitHub.setUp(folder, 'github', 'file', 'github', 'file');
       expect(code).toBe(0);
       expect(out).toContain('Changed in the file: repository.description');
       expect(out).toContain('Changed on GitHub: repository.has_wiki');
       expect(settingsOf(folder)).toEqual({
         ...file,
         repository: { ...file.repository, description: 'By hand' },
+        topics: ['by-hand'],
       });
       expect(gitHub.state.repository).toMatchObject({ has_wiki: false, description: 'By hand' });
       expect(gitHub.state.topics).toEqual(['by-hand']);
@@ -80,7 +74,7 @@ describe('Settings can be compared', () => {
         ['PUT', ['name', 'target', 'enforcement', 'bypass_actors', 'conditions', 'rules']],
       ]);
       const again = await gitHub.setUp(folder);
-      expect(again.out).toContain('One setting is different:\n  topics\n');
+      expect(again.out).toContain('are the same as in');
     });
   });
 
@@ -203,15 +197,5 @@ describe('Settings can be compared', () => {
       description: '',
       homepage: 'https://example.com',
     });
-  });
-
-  it('leaves another remote with the name origin alone', async () => {
-    const folder = project();
-    const elsewhere = connected(folder);
-    const gitHub = new PlayedGitHub();
-    const { code, err } = await gitHub.setUp(folder, 'yes', 'yes', 'yes');
-    expect(code).toBe(1);
-    expect(err).toContain(`"origin" of this copy is ${elsewhere}`);
-    expect(branchesOf(gitHub.address)).toEqual([]);
   });
 });

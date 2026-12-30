@@ -1,5 +1,5 @@
 // GitHub is played by testing/gh.ts, and the push goes to a folder. Nothing leaves this computer.
-import { chmodSync, renameSync, rmSync } from 'node:fs';
+import { chmodSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, put } from '../../test/helpers.js';
@@ -8,10 +8,9 @@ import {
   commit,
   emptyOnGitHub,
   emptyRemote,
-  followGuide,
   PlayedGitHub,
   project,
-  push,
+  script,
 } from './testing/project.js';
 
 /** A project with commits of two people, and a repository on GitHub that is still empty. */
@@ -86,21 +85,23 @@ describe('Private things are found before a push', () => {
     expect(err).toContain(
       `  notes.txt, line 1: the name in line 1 of your list, since the commit ${bad.slice(0, 10)}\n`,
     );
-    expect(err).toContain('CONTRIBUTING.md says how, under "When nothing was pushed yet".');
+    expect(err).toMatch(
+      /\nNext: Go to the branch main\. Remove it from your files, .+pnpm one-commit/,
+    );
     expect(branchesOf(gitHub.address)).toEqual([]);
 
-    // The commands of the guide lead out of it, and keep the old commits on this computer only.
+    // That leads out of it, as often as it is needed.
     git(folder, 'config', 'user.name', 'Red Kite');
-    renameSync(join(folder, 'notes.txt'), join(folder, 'renamed.txt'));
-    await followGuide(folder, 'When nothing was pushed yet');
-    expect(git(folder, 'ls-files', 'notes.txt', 'renamed.txt')).toBe('renamed.txt\n');
+    await script(folder, 'one-commit.ts', ['Start']);
+    commit(folder, 'x', { 'notes.txt': 'again Blue Heron' });
+    expect((await gitHub.setUp(folder, 'no', 'yes')).code).toBe(1);
+    put(join(folder, 'notes.txt'), 'for nobody');
+    expect((await script(folder, 'one-commit.ts', ['Start'])).code).toBe(0);
     const again = await gitHub.setUp(folder, 'yes', 'yes');
     expect(again).toMatchObject({ code: 0, err: '' });
     expect(again.out).toContain('  Red Kite <test@example.com>, 1 of them\n');
     expect(again.out).not.toContain('Heron');
     expect(git(gitHub.address, 'log', '--format=%s', 'main')).toBe('Start\n');
-    expect(git(folder, 'log', '--format=%s', '-1', 'old')).toBe('Remove\n');
-    expect((await push(folder, 'origin', 'old')).err).toContain('Nothing was pushed');
   });
 
   it('needs the list of private names, also when it is empty', async () => {

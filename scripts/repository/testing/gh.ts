@@ -24,6 +24,12 @@ export interface State {
   workflows: Values;
   reports: boolean;
   ruleSets: (Values & { id: number })[];
+  /** May the account change the settings? It may, unless this says no. */
+  admin?: boolean;
+  /** A GitHub that does not do what it was asked for. */
+  makesPublic?: boolean;
+  /** Other answers than usual, for one request each, such as "GET user". */
+  answers?: Record<string, { status: number; text: string }>;
   /** The request that is not answered, such as when the connection is lost. */
   lost?: string;
 }
@@ -78,7 +84,7 @@ function repository(): Values {
     full_name: `${login}/${String(state.repository?.name)}`,
     clone_url: state.address,
     default_branch: 'main',
-    permissions: { admin: true, push: true, pull: true },
+    permissions: { admin: state.admin ?? true, push: true, pull: true },
     topics: state.topics,
     ...state.repository,
     visibility: state.repository?.private ? 'private' : 'public',
@@ -93,6 +99,13 @@ if (args[0] !== 'api') throw new Error(`The stand-in does not know "gh ${args.jo
 if (state.lost === `${method} ${path}`) {
   process.stderr.write('error connecting to api.github.com\ncheck your internet connection\n');
   process.exit(1);
+}
+const special = state.answers?.[`${method} ${path}`];
+if (special) {
+  process.stdout.write(
+    `HTTP/2.0 ${special.status} ${TEXTS[special.status] ?? ''}\nX: y\r\n\r\n${special.text}`,
+  );
+  process.exit(special.status < 400 ? 0 : 1);
 }
 if (path === 'user') answer(200, { ...state.account, type: 'User', site_admin: false });
 if (path === 'user/repos' && method === 'POST') {
@@ -110,7 +123,7 @@ if (path === 'user/repos' && method === 'POST') {
     allow_auto_merge: false,
     delete_branch_on_merge: false,
     ...body,
-    private: body.private === true,
+    private: body.private === true && !state.makesPublic,
   };
   answer(201, repository());
 }

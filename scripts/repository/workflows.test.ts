@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { newFolder, put, root } from '../../test/helpers.js';
 import { SYSTEMS, table } from './systems.ts';
 import { project, script } from './testing/project.js';
-import { evaluate, mistakesOf, read, textOf, type Job, type Step } from './testing/workflow.js';
+import { evaluate, mistakesOf, read, textOf, type Step } from './testing/workflow.js';
 
 const all = readdirSync(join(root, '.github/workflows'));
 const checks = read('checks.yml');
@@ -75,6 +75,166 @@ describe('the form of the workflows', () => {
   });
 });
 
+const CHECKOUT = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1';
+const NODE = {
+  uses: 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce',
+  with: { 'node-version': '22.20.0', 'package-manager-cache': false },
+};
+const PNPM = { COREPACK_ENABLE_DOWNLOAD_PROMPT: '0' };
+
+// Word for word, and nothing less. Each word in these files can leave out a system, check another state
+// than the proposed one, or pass over a failure. A list of what matters forgot something each time.
+it('the workflows say exactly this', () => {
+  const start = (name: string, options: Record<string, string>) => ({
+    name,
+    uses: './.github/workflows/checks.yml',
+    with: options,
+  });
+  expect(read('all-systems.yml')).toEqual({
+    name: 'All systems',
+    on: { pull_request: null, schedule: [{ cron: '17 4 * * 1' }], workflow_dispatch: null },
+    permissions: { contents: 'read' },
+    concurrency: {
+      group: 'all-systems-${{ github.event_name }}-${{ github.ref }}',
+      'cancel-in-progress': "${{ github.event_name == 'pull_request' }}",
+    },
+    jobs: { checks: start('Checks', { systems: '["Windows", "macOS", "Linux"]' }) },
+  });
+  expect(read('push.yml')).toEqual({
+    name: 'Push',
+    on: { push: null },
+    permissions: { contents: 'read' },
+    jobs: {
+      push: start('Push', {
+        systems:
+          '${{ github.event.repository.private && \'["Linux"]\' || \'["Windows", "macOS", "Linux"]\' }}',
+        since: "${{ github.ref == 'refs/heads/main' && github.event.before || '' }}",
+      }),
+    },
+  });
+  expect(read('checks.yml')).toEqual({
+    name: 'Checks',
+    on: {
+      workflow_call: {
+        inputs: {
+          systems: {
+            description: 'The systems to check, as a JSON list',
+            required: true,
+            type: 'string',
+          },
+          since: {
+            description: 'The commit before a push to the main branch, to search only what is new',
+            default: '',
+            type: 'string',
+          },
+        },
+      },
+    },
+    permissions: { contents: 'read' },
+    defaults: { run: { shell: 'bash' } },
+    env: { OPENSPEC_TELEMETRY: '0' },
+    jobs: {
+      private: {
+        name: 'Private things',
+        'runs-on': 'ubuntu-latest',
+        'timeout-minutes': 10,
+        steps: [
+          {
+            name: 'Get the files and the whole history',
+            uses: CHECKOUT,
+            with: { 'fetch-depth': 0, 'persist-credentials': false },
+          },
+          { name: 'Get Node', ...NODE },
+          {
+            name: 'Search for keys, mail addresses and home folders',
+            run: 'node scripts/repository/search.ts --general --since "$SINCE"',
+            env: { SINCE: '${{ inputs.since }}' },
+          },
+        ],
+      },
+      check: {
+        name: '${{ matrix.system }}',
+        strategy: { 'fail-fast': false, matrix: { system: '${{ fromJSON(inputs.systems) }}' } },
+        'runs-on':
+          "${{ matrix.system == 'Windows' && 'windows-latest' || matrix.system == 'macOS' && 'macos-latest' || 'ubuntu-latest' }}",
+        'timeout-minutes': 45,
+        outputs: Object.fromEntries(
+          SYSTEMS.map((system) => [
+            system,
+            `\${{ steps.passed.outputs.${system} || steps.started.outputs.${system} }}`,
+          ]),
+        ),
+        env: { SYSTEM: '${{ matrix.system }}' },
+        steps: [
+          {
+            name: 'Say that this system started',
+            id: 'started',
+            run: 'echo "$SYSTEM=started" >> "$GITHUB_OUTPUT"',
+          },
+          { name: 'Get the files', uses: CHECKOUT, with: { 'persist-credentials': false } },
+          { name: 'Get the oldest Node that is supported', ...NODE },
+          {
+            name: 'Get pnpm in the version that package.json names',
+            run: 'corepack enable',
+            env: PNPM,
+          },
+          { name: 'Install the packages', run: 'pnpm install --frozen-lockfile', env: PNPM },
+          {
+            name: 'Run all checks',
+            id: 'checks',
+            run: [
+              'mkdir "$RUNNER_TEMP/output"',
+              '{ pnpm format:check && pnpm check && pnpm specs; } 2>&1 | tee "$RUNNER_TEMP/output/checks.txt"',
+              '',
+            ].join('\n'),
+          },
+          {
+            name: 'Say that this system passed',
+            id: 'passed',
+            run: 'echo "$SYSTEM=passed" >> "$GITHUB_OUTPUT"',
+          },
+          {
+            name: 'Search the output of a failure for private things',
+            id: 'search',
+            if: "${{ failure() && steps.checks.outcome == 'failure' }}",
+            run: 'node scripts/repository/search.ts --folder "$RUNNER_TEMP/output"',
+          },
+          {
+            name: 'Keep the output of a failure',
+            if: "${{ failure() && steps.search.outcome == 'success' }}",
+            uses: 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9',
+            with: {
+              name: 'Output of ${{ matrix.system }}',
+              path: '${{ runner.temp }}/output',
+              'if-no-files-found': 'error',
+              'retention-days': 14,
+            },
+          },
+        ],
+      },
+      result: {
+        name: 'What was checked',
+        needs: 'check',
+        if: '${{ !cancelled() }}',
+        'runs-on': 'ubuntu-latest',
+        'timeout-minutes': 5,
+        steps: [
+          { name: 'Get the files', uses: CHECKOUT, with: { 'persist-credentials': false } },
+          { name: 'Get Node', ...NODE },
+          {
+            name: 'Show each system',
+            run: 'node scripts/repository/systems.ts',
+            env: {
+              SAID: '${{ toJSON(needs.check.outputs) }}',
+              RESULT: '${{ needs.check.result }}',
+            },
+          },
+        ],
+      },
+    },
+  });
+});
+
 describe('Every change is checked on three systems', () => {
   it.each([
     ['push', 'private', ['Linux']],
@@ -87,65 +247,6 @@ describe('Every change is checked on three systems', () => {
     ['workflow_dispatch', 'public', SYSTEMS],
   ])('a %s in a %s repository runs on %j', (event, visible, systems) => {
     expect(systemsOf(event, visible === 'private')).toEqual(systems);
-  });
-
-  it('starts the checks without a condition, and compares every word that decides about them', () => {
-    // Whole, because each word that is added here could leave out a system or pass over a failure.
-    const start = (name: string, systems: string) => ({
-      name,
-      uses: './.github/workflows/checks.yml',
-      with: { systems },
-    });
-    expect(read('all-systems.yml').jobs).toEqual({
-      checks: start('Checks', '["Windows", "macOS", "Linux"]'),
-    });
-    expect(read('push.yml').jobs).toEqual({
-      push: start(
-        'Push',
-        '${{ github.event.repository.private && \'["Linux"]\' || \'["Windows", "macOS", "Linux"]\' }}',
-      ),
-    });
-    expect(Object.keys(checks).sort()).toEqual([
-      'defaults',
-      'env',
-      'jobs',
-      'name',
-      'on',
-      'permissions',
-    ]);
-    expect(checks.env).toEqual({ OPENSPEC_TELEMETRY: '0' });
-    const withoutSteps = (job: Job) =>
-      Object.fromEntries(Object.entries(job).filter(([key]) => key !== 'steps'));
-    expect(Object.keys(checks.jobs)).toEqual(['private', 'check', 'result']);
-    expect(search && withoutSteps(search)).toEqual({
-      name: 'Private things',
-      'runs-on': 'ubuntu-latest',
-      'timeout-minutes': 10,
-    });
-    expect(check && withoutSteps(check)).toEqual({
-      name: '${{ matrix.system }}',
-      strategy: { 'fail-fast': false, matrix: { system: '${{ fromJSON(inputs.systems) }}' } },
-      'runs-on': check?.['runs-on'],
-      'timeout-minutes': 45,
-      outputs: check?.outputs,
-      env: { SYSTEM: '${{ matrix.system }}' },
-    });
-    expect(result && withoutSteps(result)).toEqual({
-      name: 'What was checked',
-      needs: 'check',
-      if: '${{ !cancelled() }}',
-      'runs-on': 'ubuntu-latest',
-      'timeout-minutes': 5,
-    });
-    for (const { steps: list = [] } of [search, result] as Job[])
-      for (const one of list)
-        expect(Object.keys(one)).not.toEqual(
-          expect.arrayContaining([
-            expect.stringMatching(
-              /^(?:if|continue-on-error|shell|working-directory|timeout-minutes)$/,
-            ),
-          ]),
-        );
   });
 
   it('runs once a week, for every branch, and for every file', () => {
@@ -167,37 +268,6 @@ describe('Every change is checked on three systems', () => {
     expect(computers).toEqual(['windows-latest', 'macos-latest', 'ubuntu-latest']);
     // One that fails does not stop the others, and no failure is passed over.
     expect(check?.strategy?.['fail-fast']).toBe(false);
-    expect(checks.defaults).toEqual({ run: { shell: 'bash' } });
-    // Compared as a whole. A few forbidden words would miss the next way to pass over a failure.
-    expect(Object.keys(check ?? {}).sort()).toEqual([
-      'env',
-      'name',
-      'outputs',
-      'runs-on',
-      'steps',
-      'strategy',
-      'timeout-minutes',
-    ]);
-    expect(
-      Object.fromEntries(steps.flatMap(({ name, run }) => (run ? [[name, run.trim()]] : []))),
-    ).toEqual({
-      'Say that this system started': 'echo "$SYSTEM=started" >> "$GITHUB_OUTPUT"',
-      'Get pnpm in the version that package.json names': 'corepack enable',
-      'Install the packages': 'pnpm install --frozen-lockfile',
-      'Run all checks': [
-        'mkdir "$RUNNER_TEMP/output"',
-        '{ pnpm format:check && pnpm check && pnpm specs; } 2>&1 | tee "$RUNNER_TEMP/output/checks.txt"',
-      ].join('\n'),
-      'Say that this system passed': 'echo "$SYSTEM=passed" >> "$GITHUB_OUTPUT"',
-      'Search the output of a failure for private things':
-        'node scripts/repository/search.ts --folder "$RUNNER_TEMP/output"',
-    });
-    const usual = ['name', 'id', 'uses', 'run', 'with', 'env'];
-    for (const one of [...steps, ...(search?.steps ?? [])]) {
-      const special = Object.keys(one).filter((key) => !usual.includes(key));
-      const mayWait = one.name.includes(' of a failure');
-      expect([one.name, special]).toEqual([one.name, mayWait ? ['if'] : []]);
-    }
     // The rule for the main branch waits for each of them by name.
     const { main_branch: rule } = JSON.parse(
       readFileSync(join(root, '.github/repository.json'), 'utf8'),
@@ -317,13 +387,18 @@ describe('Every change is checked on three systems', () => {
     put(join(output, 'more/log.txt'), ['ghp', 'aB3dE5gH7jK9'.repeat(3)].join('_'));
     const { code, err } = await script(copy, name, [folder ?? '', output]);
     expect(code).toBe(1);
-    expect(err).toContain('more/log.txt, line 1: a key of GitHub (ghp_…)');
+    expect(err).toContain('more/log.txt, line 1: a key (ghp_…)');
     expect(err).toContain('not kept as a download');
   });
 
   it('starts every search with the whole history', () => {
     const [get, , run] = search?.steps ?? [];
     expect(get?.with).toMatchObject({ 'fetch-depth': 0 });
-    expect(run?.run).toBe('node scripts/repository/search.ts --general');
+    expect(run?.run).toBe('node scripts/repository/search.ts --general --since "$SINCE"');
+    // Only a push to the main branch says what was there before it.
+    const since = read('push.yml').jobs.push?.with?.since ?? '';
+    const after = (ref: string) => evaluate(since, { github: { ref, event: { before: 'abc' } } });
+    expect(after('refs/heads/main')).toBe('abc');
+    expect(after('refs/heads/work')).toBe('');
   });
 });

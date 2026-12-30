@@ -259,7 +259,6 @@ export async function writePart(
       );
       return;
     case 'security': {
-      if (isPrivate(place)) return { not: ONLY_PUBLIC };
       const { private_vulnerability_reporting: reports, ...scans } = only;
       if (Object.keys(scans).length)
         await gh.change('the search for secrets', at(place), 'PATCH', {

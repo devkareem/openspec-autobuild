@@ -45,7 +45,7 @@ const NAME = 'my copy (é) & more';
 
 const start = once(() => {
   const folder = newFolder(NAME);
-  for (const part of ['.githooks', '.github', 'scripts/repository', 'src/messages', 'src/programs'])
+  for (const part of ['.github', 'scripts/repository', 'src/messages', 'src/programs'])
     copy(join(root, part), join(folder, part));
   // The tests hold made-up private things, and the search would find them.
   rmSync(join(folder, 'scripts/repository/testing'), { recursive: true });
@@ -59,8 +59,6 @@ const start = once(() => {
   git(folder, 'config', 'user.email', 'test@example.com');
   git(folder, 'config', 'gc.auto', '0');
   git(folder, 'add', '-A');
-  // The repository has this mark too. Without it, Git on Linux and macOS passes over the hook.
-  git(folder, 'update-index', '--chmod=+x', '.githooks/pre-push');
   git(folder, 'commit', '--quiet', '-m', 'Start');
   // One file instead of one for each object, because every test copies this.
   git(folder, 'repack', '-a', '-d', '--quiet');
@@ -301,18 +299,4 @@ export async function stopped(folder: string, remote: string, ...args: string[])
   if (code === 0 || git(remote, 'for-each-ref') !== before)
     throw new Error(`The push was not stopped: ${err}`);
   return err;
-}
-
-/** Runs the commands that CONTRIBUTING.md has below a heading, in a shell and as they stand there. */
-export async function followGuide(folder: string, heading: string): Promise<void> {
-  const guide = readFileSync(join(root, 'CONTRIBUTING.md'), 'utf8');
-  const [, part = ''] = guide.split(`### ${heading}\n`);
-  const [, commands] = /```bash\n([\s\S]+?)```/.exec(part.split('\n##')[0] ?? '') ?? [];
-  if (!commands) throw new Error(`CONTRIBUTING.md has no commands below "${heading}".`);
-  const file = windows ? join(shell()[0] ?? '', 'sh.exe') : '/bin/sh';
-  const { code, err } = await run(file, ['-e', '-c', commands.replace(/^ +/gm, '')], {
-    cwd: folder,
-    env: environment(forHooks(), {}),
-  });
-  if (code !== 0) throw new Error(`The commands below "${heading}" do not work: ${err}`);
 }

@@ -87,9 +87,7 @@ describe('what the main branch there shows already', () => {
     git(folder, 'pull', '--quiet', remote, 'main');
     merged(folder, remote, 'One more');
     const err = await stopped(folder, remote);
-    expect(err).toMatch(
-      /Next:\n {2}- Run: git fetch origin\. .+\n {2}- Take it out of the commits/,
-    );
+    expect(err).toMatch(/Next:\n {2}- Run: git fetch origin\. .+\n {2}- Remove it from your files/);
     git(folder, 'fetch', '--quiet');
     expect((await push(folder, 'origin', 'work')).code).toBe(0);
   });

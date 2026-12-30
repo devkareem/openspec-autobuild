@@ -5,21 +5,14 @@
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { oneLine, Problem } from '../../src/messages/index.ts';
-import { isGitHub, isSame, whereIs } from './address.ts';
+import { addressesOf, isGitHub, isSame, whereIs } from './address.ts';
+import { lookForNames } from './forms.ts';
 import { GitHub, isTree, reasonOf, textOf, treeOf, type Json, type Tree } from './gh.ts';
 import { commitOf, git, GitProblem, MAIN, topOf, withoutSignIn } from './git.ts';
 import { asLine, commitsOf, peopleOf } from './history.ts';
-import { FIRST_PUSH, HOOKS, isOn, obstacle, turnOn } from './hook.ts';
+import { FIRST_PUSH, hookState, turnOn } from './hook.ts';
 import { readNames } from './private-things.ts';
-import {
-  explain,
-  listOf,
-  peopleOnList,
-  plural,
-  privateThings,
-  searchHistory,
-  summary,
-} from './search.ts';
+import { explain, judge, nextFor, plural, summary, wereFound } from './judge.ts';
 import {
   compare,
   FILE,
@@ -85,12 +78,10 @@ const nameOf = ({ part, path }: Pick<Difference, 'part' | 'path'>) =>
 const wantedOf = (settings: Tree, part: Part): Tree =>
   part === 'topics' ? { topics: settings.topics ?? [] } : treeOf(settings[part]);
 
-const originOf = (top: string) =>
-  git(top, ['config', '--get', 'remote.origin.url'], { allow: [1] });
+const originOf = (top: string) => addressesOf(top, 'origin', 'reads')[0] ?? '';
 
 /** Where a push to "origin" really goes. The settings of Git can send it to another address. */
-const targetOf = (top: string) =>
-  git(top, ['remote', 'get-url', '--push', '--all', 'origin']).split('\n').join(' and ');
+const targetOf = (top: string) => addressesOf(top, 'origin', 'pushes').join(' and ');
 
 /** The same repository can have several addresses, such as one for the web and one for SSH. */
 const areSame = async (top: string, one: string, other: string) =>
@@ -166,6 +157,15 @@ class SetUp {
         `GitHub did not show the repository ${owner}/${name}: ${reasonOf(reply)}`,
         'Start this script again later.',
       );
+    // Everything below is about this one repository. So another "origin" stops here, before any question.
+    if (origin && !belongs) {
+      const address = textOf(treeOf(reply.body).clone_url);
+      if (reply.status === 404 || !(await areSame(this.#top, origin, address)))
+        throw new Problem(
+          `The remote "origin" of this copy is ${oneLine(withoutSignIn(origin))}, and not ${owner}/${name} on GitHub.`,
+          'Give it another name, with: git remote rename origin old. Then start this script again.',
+        );
+    }
     let place: Place | undefined;
     if (reply.status === 404) {
       if (belongs)
@@ -381,15 +381,15 @@ class SetUp {
   }
 
   async #hook(): Promise<void> {
-    if (isOn(this.#top)) return;
-    const problem = obstacle(this.#top);
-    if (problem) {
-      say(`\n${oneLine(problem.message)}\n${oneLine(problem.next)}`);
+    const state = hookState(this.#top);
+    if (state === 'on') return;
+    if (state !== 'off') {
+      say(`\n${oneLine(state.message)}\n${oneLine(state.next)}`);
       return;
     }
     say('\nThe search for private things before each push is not turned on in this copy.');
     say(
-      `Turning it on sets core.hooksPath to ${HOOKS} in the Git settings of this repository, also for its other working folders.`,
+      'Turning it on makes the file pre-push in the hooks of this repository, for all its working folders.',
     );
     if (!(await this.#person.yes('Turn it on?'))) return;
     turnOn(this.#top);
@@ -408,42 +408,36 @@ class SetUp {
     }
     const address = textOf(place.about.clone_url);
     const origin = originOf(top);
-    if (origin && !(await areSame(top, origin, address)))
-      throw new Problem(
-        `The remote "origin" of this copy is ${oneLine(withoutSignIn(origin))}, and not ${address}.`,
-        'Give it another name, with: git remote rename origin old. Then start this script again.',
-      );
     if (origin) await checkTarget(top, address);
     const target = origin ? targetOf(top) : address;
     const names = readNames(top);
-    const result = searchHistory(top, [commit], names);
-    if (result.findings.length)
+    const verdict = judge(top, [{ name: `refs/heads/${MAIN}`, id: commit }], names);
+    if (verdict.findings.length)
       throw new LongProblem(
-        `Nothing was pushed, because ${privateThings(result.findings)}:\n${listOf(result.findings)}`,
-        'Nothing is on GitHub yet, so the main branch can still get a new history without it. CONTRIBUTING.md says how, under "When nothing was pushed yet".',
+        `Nothing was pushed, because ${wereFound(verdict.findings)}`,
+        `Go to the branch ${MAIN}. ${nextFor(verdict.findings).join(' ')}`,
       );
-    say(summary(result));
+    say(summary(verdict));
 
     const people = peopleOf(commitsOf(top, [commit]));
-    const listed = new Set(peopleOnList(people, names));
     say(
-      `\n${plural(result.commits, 'commit')} will show these names and mail addresses to everybody who can see the repository:`,
+      `\n${plural(verdict.commits, 'commit')} will show these names and mail addresses to everybody who can see the repository:`,
     );
     for (const person of people)
       say(
-        `  ${oneLine(asLine(person))}, ${person.commits} of them${listed.has(person) ? '. THIS IS ON YOUR LIST OF PRIVATE NAMES' : ''}`,
+        `  ${oneLine(asLine(person))}, ${person.commits} of them${lookForNames(asLine(person), names).length ? '. THIS IS ON YOUR LIST OF PRIVATE NAMES' : ''}`,
       );
     say('To show the address that GitHub gives out for this in your next commits, run:');
     say(
       `  git config user.email "${textOf(account.id)}+${textOf(account.login)}@users.noreply.github.com"`,
     );
     say(
-      'Commits that exist keep their address. If that matters, say no here, and start with a new history. CONTRIBUTING.md says how, under "When nothing was pushed yet".',
+      'Commits that exist keep their address. If that matters, say no here, set another one, and make one new commit out of all, with: pnpm one-commit "Start"',
     );
     say(isPrivate(place) ? FREE : '');
     if (
       !(await this.#person.yes(
-        `Send ${plural(result.commits, 'commit')} of ${MAIN} to ${oneLine(withoutSignIn(target))}${origin ? '' : ', and add it as the remote "origin"'}? It is a ${isPrivate(place) ? 'private repository.' : 'PUBLIC repository. Everybody can see it, and this cannot be undone.'}`,
+        `Send ${plural(verdict.commits, 'commit')} of ${MAIN} to ${oneLine(withoutSignIn(target))}${origin ? '' : ', and add it as the remote "origin"'}? It is a ${isPrivate(place) ? 'private repository.' : 'PUBLIC repository. Everybody can see it, and this cannot be undone.'}`,
       ))
     ) {
       say('Nothing was pushed.');
@@ -553,7 +547,7 @@ class SetUp {
   }
 
   #hookIsOff(): void {
-    if (!isOn(this.#top))
+    if (hookState(this.#top) !== 'on')
       say('  - In this copy it is not turned on. Turn it on with: pnpm hook:on');
   }
 }

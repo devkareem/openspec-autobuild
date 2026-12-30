@@ -2,24 +2,11 @@
 // <local name> <local id> <remote name> <remote id>. An exit code other than 0 stops the push.
 import { readFileSync } from 'node:fs';
 import { oneLine, Problem } from '../../src/messages/index.ts';
-import { isGitHub, isSame, whereIs } from './address.ts';
+import { addressesOf, isGitHub, isSame, whereIs } from './address.ts';
 import { commitOf, git, MAIN, topOf, withoutSignIn } from './git.ts';
-import { asLine, tagOf, type Commit } from './history.ts';
 import { FIRST_PUSH } from './hook.ts';
-import { hide, look, lookForNames, readNames, type Name } from './private-things.ts';
-import {
-  asNext,
-  explain,
-  listOf,
-  nextFor,
-  privateThings,
-  searchHistory,
-  short,
-  summary,
-  type Finding,
-  type HistoryResult,
-  type Kind,
-} from './search.ts';
+import { asNext, explain, judge, nextFor, summary, wereFound } from './judge.ts';
+import { readNames } from './private-things.ts';
 
 const NONE = /^0+$/;
 const branch = `refs/heads/${MAIN}`;
@@ -63,10 +50,10 @@ async function isProject(top: string, name: string, address: string): Promise<bo
   if (name === 'origin') return true;
   const there = await whereIs(top, address);
   if (isGitHub(there)) return true;
-  const known = [[], ['--push']].flatMap((kind) =>
-    git(top, ['remote', 'get-url', ...kind, '--all', 'origin'], { allow: [2] }).split('\n'),
-  );
-  for (const one of new Set(known.filter(Boolean)))
+  for (const one of [
+    ...addressesOf(top, 'origin', 'reads'),
+    ...addressesOf(top, 'origin', 'pushes'),
+  ])
     if (isSame(there, await whereIs(top, one))) return true;
   return false;
 }
@@ -97,59 +84,6 @@ function protectFirstPush(sent: readonly Sent[], remote: Remote): void {
 const isAgreed = ({ remoteName, localId }: Sent) =>
   remoteName === branch && process.env[FIRST_PUSH] === localId;
 
-/** Names of branches, and everything that a tag says. */
-function aroundTheCommits(top: string, sent: readonly Sent[], names: readonly Name[]): Finding[] {
-  const findings: Finding[] = [];
-  const add = (kind: Kind, where: string, whats: readonly string[]) => {
-    for (const what of whats) findings.push({ kind, what, where, more: 0 });
-  };
-  const all = (text: string) => look(text, names).map(({ what }) => what);
-  for (const { localId, remoteName } of sent) {
-    const isTag = remoteName.startsWith('refs/tags/');
-    const name = remoteName.replace(/^refs\/(?:heads|tags)\//, '');
-    const shown = hide(name, names);
-    add(
-      isTag ? 'tag' : 'branch',
-      `the name of the ${isTag ? 'tag' : 'branch'} ${shown}`,
-      all(name),
-    );
-    // Git takes only commits as a branch.
-    let tag = remoteName.startsWith('refs/heads/') ? undefined : tagOf(top, localId);
-    for (; tag; tag = tagOf(top, tag.object)) {
-      if (tag.name !== name) add('tag', `the name inside of the tag ${shown}`, all(tag.name));
-      add('tag', `the message of the tag ${shown}`, all(tag.message));
-      if (tag.tagger)
-        add('tagger', `who made the tag ${shown}`, lookForNames(asLine(tag.tagger), names));
-    }
-  }
-  return findings;
-}
-
-/** Those who wrote a new commit and are on the list, unless the main branch there shows them already. */
-function writers({ fresh, there }: HistoryResult, names: readonly Name[]): Finding[] {
-  const peopleIn = (commits: readonly Commit[]) =>
-    commits.flatMap(({ id, author, committer }) =>
-      [...new Set([asLine(author), asLine(committer)])].map((person) => ({ id, person })),
-    );
-  const visible = new Set(peopleIn(there).map(({ person }) => person));
-  const findings = new Map<string, Finding>();
-  for (const { id, person } of peopleIn(fresh)) {
-    if (visible.has(person)) continue;
-    for (const what of lookForNames(person, names)) {
-      const one = findings.get(what);
-      if (one) one.more++;
-      else
-        findings.set(what, {
-          kind: 'author',
-          what,
-          where: `who wrote the commit ${short(id)}`,
-          more: 0,
-        });
-    }
-  }
-  return [...findings.values()];
-}
-
 async function beforePush(name: string, address: string, lines: string): Promise<void> {
   const top = topOf(process.cwd());
   const all = lines
@@ -159,7 +93,10 @@ async function beforePush(name: string, address: string, lines: string): Promise
       const [, localId = '', remoteName = '', remoteId = ''] = line.split(' ');
       return { localId, remoteName, remoteId };
     });
-  if (!all.length) return;
+  if (!all.length) {
+    console.error('Nothing new is sent, so nothing was searched.');
+    return;
+  }
   const project = await isProject(top, name, address);
   if (project) protectMain(all, name);
   const remote = ask(top, name, address);
@@ -172,17 +109,16 @@ async function beforePush(name: string, address: string, lines: string): Promise
       `Nothing was pushed, because ${oneLine(strange.remoteName)} is not a commit, and only commits can be searched.`,
       'Leave it out of the push.',
     );
-  const names = readNames(top);
-  const ids = sent.map(({ localId }) => localId);
   const known = remote.main && commitOf(top, remote.main);
-  const result = searchHistory(top, ids, names, known);
-  const findings = [
-    ...aroundTheCommits(top, sent, names),
-    ...(sent.some(isAgreed) ? [] : writers(result, names)),
-    ...result.findings,
-  ];
+  const verdict = judge(
+    top,
+    sent.map(({ remoteName, localId }) => ({ name: remoteName, id: localId })),
+    readNames(top),
+    known,
+  );
+  const findings = [...(sent.some(isAgreed) ? [] : verdict.writers), ...verdict.findings];
   if (!findings.length) {
-    console.error(summary(result));
+    console.error(summary(verdict));
     return;
   }
   const next = nextFor(findings);
@@ -194,9 +130,7 @@ async function beforePush(name: string, address: string, lines: string): Promise
     next.push(
       'This remote is not the project on GitHub. If only you can see it, you can decide to pass by the search, with: git push --no-verify.',
     );
-  console.error(
-    `Nothing was pushed, because ${privateThings(findings)}:\n${listOf(findings)}\n${asNext(next)}`,
-  );
+  console.error(`Nothing was pushed, because ${wereFound(findings)}\n${asNext(next)}`);
   process.exitCode = 1;
 }
 

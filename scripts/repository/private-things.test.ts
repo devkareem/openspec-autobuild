@@ -4,59 +4,106 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, newFolder, put } from '../../test/helpers.js';
-import { hide, look, lookInFile, readNames } from './private-things.ts';
+import { hide, look } from './forms.ts';
+import { lookInFile, readNames } from './private-things.ts';
 
 const dashes = '-'.repeat(5);
-const letters = (length: number) => 'aB3dE5gH7jK9'.repeat(10).slice(0, length);
 const whats = (text: string) => look(text, []).map(({ what }) => what);
 
+/** The same signs in every run, so that a failure can be repeated. They look like those of a key. */
+function made(
+  seed: number,
+  length: number,
+  signs = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+): string {
+  let state = seed * 7919 + 1;
+  return Array.from({ length }, () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return signs[Math.floor((state / 2 ** 32) * signs.length)];
+  }).join('');
+}
+const HEX = '0123456789abcdef';
+
 describe('keys are found', () => {
-  it.each([
-    ['an AI service', ['sk', 'ant', 'api03', letters(30)].join('-')],
-    ['an AI service', ['sk', 'proj', letters(40)].join('-')],
-    ['GitHub', ['ghp', letters(36)].join('_')],
-    ['GitHub', ['github', 'pat', letters(40)].join('_')],
-    ['GitLab', ['glpat', letters(20)].join('-')],
-    ['npm', ['npm', letters(36)].join('_')],
-    ['Amazon', `AKIA${letters(16).toUpperCase()}`],
-    ['Google', `AIza${letters(35)}`],
-    ['Slack', ['xoxb', '1234567890', letters(12)].join('-')],
-    ['Stripe', ['sk', 'live', letters(24)].join('_')],
-    ['Hugging Face', ['hf', letters(34)].join('_')],
-    ['an AI service', ['xai', letters(80)].join('-')],
-    ['an AI service', ['gsk', letters(52)].join('_')],
-    ['SendGrid', ['SG', letters(22), letters(43)].join('.')],
-    ['DigitalOcean', ['dop', 'v1', 'a1b2'.repeat(16)].join('_')],
-    ['Google', ['GOCSPX', letters(28)].join('-')],
-    ['Slack', ['xapp', '1', 'A0123456789', '1234567890', letters(24)].join('-')],
+  // The forms that their makers use. Twenty made-up keys for each.
+  it.each<[string, (seed: number) => string]>([
+    ['Anthropic', (n) => ['sk', 'ant', 'api03', made(n, 93)].join('-')],
+    ['OpenAI', (n) => ['sk', 'proj', made(n, 48)].join('-')],
+    ['OpenAI, older', (n) => ['sk', made(n, 48)].join('-')],
+    ['xAI', (n) => ['xai', made(n, 80)].join('-')],
+    ['Groq', (n) => ['gsk', made(n, 52)].join('_')],
+    ['Hugging Face', (n) => ['hf', made(n, 34)].join('_')],
+    ['GitHub', (n) => ['ghp', made(n, 36)].join('_')],
+    ['GitHub, fine', (n) => ['github', 'pat', made(n, 22), made(n + 99, 59)].join('_')],
+    ['GitLab', (n) => ['glpat', made(n, 20)].join('-')],
+    ['npm', (n) => ['npm', made(n, 36)].join('_')],
+    ['PyPI', (n) => ['pypi', `AgE${made(n, 100)}`].join('-')],
+    ['Docker Hub', (n) => ['dckr', 'pat', made(n, 27)].join('_')],
+    ['Amazon', (n) => `AKIA${made(n, 16, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567')}`],
+    ['Amazon, the secret', (n) => `aws_secret_access_key = ${made(n, 20)}/${made(n + 99, 19)}`],
+    ['Azure storage', (n) => `AccountKey=${made(n, 43)}+${made(n + 99, 42)}==`],
+    ['Google', (n) => `AIza${made(n, 35)}`],
+    ['Google sign-in', (n) => ['GOCSPX', made(n, 28)].join('-')],
+    ['Slack', (n) => ['xoxb', '1234567890', made(n, 24)].join('-')],
     [
-      'Slack',
-      ['https://hooks.slack.com', 'services', 'T0123456789', 'B0123456789', letters(24)].join('/'),
+      'Slack, an app',
+      (n) => ['xapp', '1', 'A0123456789', '1234567890', made(n, 64, HEX)].join('-'),
     ],
-    ['PyPI', ['pypi', `AgE${letters(60)}`].join('-')],
-    ['Shopify', ['shpat', 'a1b2'.repeat(8)].join('_')],
-  ])('of %s', (maker, key) => {
-    for (const text of [key, `KEY="${key}"`, `{"key":"${key}"}`, `x\n  ${key}\n`]) {
-      expect(whats(text)).toEqual([expect.stringContaining(`a key of ${maker}`)]);
-      // Others can read the log on GitHub, so it holds only the start.
-      expect(whats(text).join()).not.toContain(key.slice(0, 8));
+    [
+      'Slack, an address',
+      (n) =>
+        ['https://hooks.slack.com', 'services', 'T0123456789', 'B0123456789', made(n, 24)].join(
+          '/',
+        ),
+    ],
+    ['Stripe', (n) => ['sk', 'live', made(n, 24)].join('_')],
+    ['SendGrid', (n) => ['SG', made(n, 22), made(n + 99, 43)].join('.')],
+    ['DigitalOcean', (n) => ['dop', 'v1', made(n, 64, HEX)].join('_')],
+    ['Shopify', (n) => ['shpat', made(n, 32, HEX)].join('_')],
+    ['Linear', (n) => ['lin', 'api', made(n, 40)].join('_')],
+    ['Notion', (n) => ['ntn', made(n, 46)].join('_')],
+    ['Telegram', (n) => `123456789:AA${made(n, 33)}`],
+    ['a maker that nobody has heard of', (n) => ['qqz', made(n, 40)].join('_')],
+    ['a sign-in token', (n) => ['eyJhbGciOiJIUzI1', 'eyJzdWIiOiIxMjM0', made(n, 43)].join('.')],
+    ['a password with a name', (n) => `"password": "${made(n, 24)}"`],
+    [
+      'a password in an address',
+      (n) => ['postgres://admin', `${made(n, 9)}@db:5432/shop`].join(':'),
+    ],
+    ['a private key', () => `${dashes}BEGIN OPENSSH PRIVATE KEY${dashes}`],
+  ])('of %s', (_, key) => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const text = key(seed);
+      for (const around of [text, `x\n  ${text}\n`, `<${text}>`]) {
+        expect(whats(around), around).toEqual([
+          expect.stringMatching(/^a (?:key|password|private key)/),
+        ]);
+        // Others can read the log on GitHub, so it holds only the start.
+        expect(whats(around).join()).not.toContain(text.slice(0, 10));
+      }
     }
   });
 
-  it.each([
-    ['a private key', `${dashes}BEGIN OPENSSH PRIVATE KEY${dashes}`],
-    ['a private key', `${dashes}BEGIN PRIVATE KEY${dashes}`],
-    ['a sign-in token', ['eyJhbGciOiJIUzI1', 'eyJzdWIiOiIxMjM0', letters(20)].join('.')],
-    ['a key of Amazon', `aws_secret_access_key = ${letters(20)}/${letters(19)}`],
-    ['a key of Amazon', `"AWS_SECRET_ACCESS_KEY": "${letters(40)}"`],
-    ['a password in an address', ['postgres://admin', 'hunter2@db:5432/shop'].join(':')],
-  ])('as %s', (what, text) => {
-    expect(whats(text)).toEqual([expect.stringContaining(what)]);
+  it('and nothing that only looks a little like one', () => {
+    for (const text of [
+      made(1, 40, HEX),
+      `actions/checkout@${made(2, 40, HEX)}`,
+      `sha512-${made(3, 43)}+${made(4, 42)}==`,
+      `sha256:${made(5, 64, HEX)}`,
+      '123e4567-e89b-12d3-a456-426614174000',
+      `node_modules/.pnpm/vitest@5.1.2_@types+node@22_${made(6, 32, HEX)}/node_modules`,
+      'convertWorkflowTemplateToExpressionsAndBackAgain2',
+      'required_approving_review_count_for_all_2026_branches',
+      'openspec/changes/archive/2026-01-05-add-start/specs/start/spec.md',
+      'Windows2025-VS2026-Readme and macos-26-arm64-Readme.md',
+      'class="sk-fading-circle-container sk-circle-12"',
+      'password: process.env.DATABASE_PASSWORD_2 ?? readPasswordFromFile',
+      'https://docs.github.com/en/rest/actions/permissions#get-default-workflow-permissions-for-a-repository-2',
+    ])
+      expect(whats(text), text).toEqual([]);
   });
 });
 
-// The titles below have only a number. A title with a made-up address would keep the output of a failed
-// test from being kept, because the search would find it there.
 describe('mail addresses are found', () => {
   const at = (name: string, place: string) => [name, place].join('@');
 
@@ -65,6 +112,7 @@ describe('mail addresses are found', () => {
     at('maria.lopez+news', 'mail.blue-heron.co.uk'),
     at('MARIA', 'BLUE-HERON.COM'),
     at('jörg', 'müller.de'),
+    ['maria', 'blue-heron.com'].join('%40'),
     // Looks like an address for examples, and is not.
     at('maria', 'myexample.com'),
     at('maria', 'example.com.blue-heron.com'),
@@ -106,6 +154,9 @@ describe('home folders are found', () => {
     of('-', 'C-', 'Users', 'maria', 'shop'),
     of('/', '.claude', 'projects', of('-', '', 'home', 'maria', 'shop')),
     of('/', 'PATH=/bin:', 'home', 'maria', 'bin'),
+    of('/', '', 'data', 'disk2', 'home', 'maria', 'x'),
+    of('/', 'file=@', 'home', 'maria', 'x'),
+    of('/', '--config=', 'home', 'maria', 'x'),
     of('/', '', '', 'wsl.localhost', 'Ubuntu', 'home', 'maria', 'x'),
     of('/', '', '', 'wsl$', 'Ubuntu-24.04', 'home', 'maria'),
     of('/', '', 'run', 'desktop', 'mnt', 'host', 'c', 'Users', 'maria', 'x'),
@@ -137,6 +188,9 @@ describe('home folders are found', () => {
     of('/', 'GET ', 'users', 'octocat'),
     of('/', 'src', 'home', 'page.ts'),
     of('/', 'http:', '', 'users', 'octocat'),
+    of('/', 'https:', '', 'example.com', 'a', 'Users', 'maria'),
+    of('/', '', 'app', 'home', 'page.tsx'),
+    of('\\', 'src', 'Users', 'list'),
     of('/', 'my-app', 'home', 'start'),
     '--home-color: blue',
   ])('and number %# is nobody’s', (text) => {
@@ -152,22 +206,40 @@ describe('names from the list are found', () => {
     writeFileSync(join(folder, '.autobuild/private-names.txt'), text);
     return readNames(folder);
   };
-  const names = list('# customers\n\n  Blue Heron  \r\nCafé Größe\nc++ (old)\n---\n');
+  const names = list(
+    '# customers\n\n  Blue Heron  \r\nCafé Größe\nRedKite2000\nTim\nC++\n田中太郎\n山田\n김민수\n王小明\nสมชาย\nМаша\n',
+  );
 
+  // One rule: the letters and numbers of the name, in any case and with any other signs between its
+  // words. It counts everywhere, also inside of longer words. No script and no length is special.
   it.each([
     [3, 'for blue heron'],
     [3, 'src/BlueHeron/x.ts'],
     [3, 'blue-heron.example.com'],
     [3, 'BLUE_HERON_KEY'],
     [3, 'Blue\n   Heron'],
+    [3, '// Blue\n// Heron'],
     [3, 'Blue%20Heron'],
-    [4, 'CAFÉ GRÖSSE'.replace('SS', 'ß')],
+    [3, 'Blue.Heron.Shop'],
+    [3, 'com/blue/heron/shop'],
+    [3, 'com.blue.heron'],
+    [3, 'myblueheronapp'],
+    [3, 'Ｂｌｕｅ　Ｈｅｒｏｎ'],
+    [4, 'CAFÉ GRÖßE'],
     [4, 'cafe\u0301 gro\u0308ße'],
-    [5, 'the C++ (OLD) part'],
+    [5, 'Red Kite 2000'],
+    [5, 'red-kite-2000'],
+    [6, 'It is time'],
+    [7, 'written in c++'],
+    [8, '田中太郎様のために作りました'],
+    [9, '山田さんへ'],
+    [10, '김민수에게'],
+    [11, '给王小明的报告'],
+    [12, 'ถึงสมชายครับ'],
+    [13, 'для Маши и машары'.replace('Маши', 'Маша')],
   ])('line %i in %j', (line, text) => {
-    expect(look(text, names).map(({ what }) => what)).toEqual([
-      `the name in line ${line} of your list`,
-    ]);
+    const found = new Set(look(text, names).map(({ what }) => what));
+    expect([...found]).toEqual([`the name in line ${line} of your list`]);
   });
 
   it('and hidden in what a message repeats', () => {
@@ -188,30 +260,9 @@ describe('names from the list are found', () => {
       expect(() => list(unsure)).toThrow(/is not saved as UTF-8/);
   });
 
-  it('and a short one only as a word of its own', () => {
-    const short = list('Tim\nAnna\nBlue Heron\nМаша\n');
-    const count = (text: string) => look(text, short).length;
-    for (const word of ['It is time to optimize', 'timing', 'Savannah', 'a hosanna', 'машар'])
-      expect(count(word), word).toBe(0);
-    for (const word of [
-      'Tim',
-      'for tim.',
-      'TIM_KEY',
-      'tim-2',
-      'TimProject',
-      'forTim',
-      'tim2',
-      'mail/anna/x',
-      'AnnaShop',
-      'для Маша',
-    ])
-      expect(count(word), word).toBe(1);
-    expect(count('blueheronapp.example.com')).toBe(1);
-  });
-
   it('and nothing else', () => {
-    expect(names).toHaveLength(3);
-    expect(look('blue sky, a heron, --- and c (old)', names)).toEqual([]);
+    expect(names).toHaveLength(11);
+    expect(look('blue sky, a heron, red kites of 1999, C and a C#', names)).toEqual([]);
   });
 });
 
@@ -284,6 +335,10 @@ describe('files of every kind are read', () => {
     'a@',
     'a@b.',
     'eyJ-',
+    'token=',
+    'aB3_',
+    '/home',
+    '[0;',
     'eyJa.',
     'sk-',
     'a://b:',

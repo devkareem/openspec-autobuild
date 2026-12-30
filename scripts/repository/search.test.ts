@@ -2,7 +2,7 @@ import { symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, put } from '../../test/helpers.js';
-import { commit, connected, project, script } from './testing/project.js';
+import { commit, connected, project, script, stopped, withSearch } from './testing/project.js';
 
 const NAMES = '# made up\nBlue Heron\n';
 const home = ['', 'home', 'maria', 'shop'].join('/');
@@ -18,7 +18,31 @@ describe('the search at any time', () => {
     expect(err).toContain('  new.txt, line 1: the name in line 2 of your list\n');
     expect(err).toContain('Next: Remove it from the files before you commit them.');
     commit(folder, 'Too late');
-    expect((await script(folder, 'search.ts')).err).toContain('Next: Take it out of the commits');
+    expect((await script(folder, 'search.ts')).err).toMatch(
+      /Next: Remove it from your files, and make one new commit .+pnpm one-commit/,
+    );
+  });
+
+  it('says before the push what the push would say, also about who wrote it', async () => {
+    const { folder, remote } = await withSearch(NAMES);
+    git(folder, '-c', 'user.name=Blue Heron', 'commit', '--quiet', '--allow-empty', '-m', 'Fine');
+    const { code, err } = await script(folder, 'search.ts');
+    expect(code).toBe(1);
+    const list = err.slice(err.indexOf(':\n') + 2);
+    expect(list).toMatch(/^ {2}who wrote the commit [0-9a-f]{10}: the name in line 2/);
+    // Word for word the same, without the line of Git.
+    expect((await stopped(folder, remote)).replace(/error: failed to push.*\n/, '')).toContain(
+      list,
+    );
+  });
+
+  it('says before the first push that somebody on the list wrote commits, and that it asks then', async () => {
+    const folder = project({ names: NAMES });
+    git(folder, '-c', 'user.name=Blue Heron', 'commit', '--quiet', '--allow-empty', '-m', 'Fine');
+    const { code, out } = await script(folder, 'search.ts');
+    expect(code).toBe(0);
+    expect(out).toMatch(/who wrote the commit [0-9a-f]{10}: the name in line 2/);
+    expect(out).toContain('pnpm github');
   });
 
   it('never repeats what it found, also not from the title of a commit', async () => {
@@ -36,26 +60,40 @@ describe('the search at any time', () => {
     }
   });
 
-  it('knows on a branch what is in the main branch already, also in the check on GitHub', async () => {
+  it('knows what is in the main branch already, also in the check on GitHub', async () => {
     const folder = project({ names: NAMES });
     const mail = ['maria', 'heron.com'].join('@');
+    const first = git(folder, 'rev-parse', 'HEAD').trim();
     commit(folder, `Merge pull request #1\n\nAsk ${mail}`);
     connected(folder);
-    // On the main branch, everything counts, and the advice does not send anybody in circles.
-    const main = await script(folder, 'search.ts', ['--general']);
-    expect(main.code).toBe(1);
-    expect(main.err).toMatch(/Next: Nobody can take back what is in the main branch there\./);
-    expect(main.err).not.toContain('Take it out of the commits');
-    // GitHub checks a proposed change merged with the main branch, and has all branches at hand.
-    git(folder, 'switch', '--quiet', '-c', 'work');
-    commit(folder, 'Fine', { 'a.txt': 'a' });
-    const branch = await script(folder, 'search.ts', ['--general']);
-    expect(branch).toMatchObject({ code: 0, err: '' });
-    expect(branch.out).toContain('1 private thing is in the main branch there already.');
+    const search = (...args: string[]) => script(folder, 'search.ts', ['--general', ...args]);
+    // Nobody can take it back, so it stops nothing: on the main branch, on a new one, and with a commit.
+    for (const step of [
+      () => undefined,
+      () => git(folder, 'switch', '--quiet', '-c', 'work'),
+      () => commit(folder, 'Fine', { 'a.txt': 'a' }),
+    ]) {
+      step();
+      const { code, out, err } = await search();
+      expect({ code, err }).toEqual({ code: 0, err: '' });
+      expect(out).toContain('1 private thing is in the main branch there already.');
+    }
     commit(folder, 'Not fine', { 'b.txt': mail });
-    const bad = await script(folder, 'search.ts', ['--general']);
+    const bad = await search();
     expect(bad.code).toBe(1);
     expect(bad.err).toContain('1 private thing was found:\n  b.txt, line 1: a mail address (m…)');
+
+    // After a push to the main branch itself, GitHub says what was there before.
+    git(folder, 'switch', '--quiet', 'main');
+    for (const before of [first, '0'.repeat(40)]) {
+      const { code, err } = await search('--since', before);
+      expect(code).toBe(1);
+      expect(err).toContain('the message of the commit');
+      expect(err).toMatch(/Next: Nobody can take back what is in the main branch there\./);
+      expect(err).not.toContain('one-commit');
+    }
+    expect((await search('--since', 'main')).code).toBe(0);
+    expect((await search('--since', '')).code).toBe(0);
   });
 
   it.skipIf(process.platform === 'win32')('reads where a link goes', async () => {

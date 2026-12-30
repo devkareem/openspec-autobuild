@@ -15,22 +15,26 @@ pnpm check
 
 ## Search for private things before each push
 
-This repository is public or will be. What was pushed once can be read by others, also after it was deleted. So this is searched before each push: all files, all commit messages and the whole history.
+This repository is public or will be. What was pushed once can be read by others, also after it was deleted. So this is searched before each push: all files, all commit messages, who wrote them, and the whole history.
 
-1. Make the file `.autobuild/private-names.txt` with one name on each line: customers, projects, people. Git ignores it, and it must never get into the repository. If you have no private names, leave it empty. A line that begins with `#` is a note. Save it as UTF-8. A name with up to four letters is found only as a word of its own, and a longer one also inside of other words. So write full names.
+1. Make the file `.autobuild/private-names.txt` with one name on each line: customers, projects, people. Git ignores it, and it must never get into the repository. If you have no private names, leave it empty. A line that begins with `#` is a note. Save it as UTF-8.
 2. Turn the search on for your copy:
 
    ```bash
    pnpm hook:on
    ```
 
-   If you have hooks of your own, this command changes nothing, and says how to keep both. The search belongs to the files of the project. So it does not run while you are on an older branch without the folder `.githooks`.
-
-The forms of common keys, mail addresses and home folders are found without a list. A password or a key without a form of its own is not. To search at any time, also what is not committed yet:
+To search at any time, also what is not committed yet:
 
 ```bash
 pnpm search:private
 ```
+
+It says what the push would say. This is how it looks for something:
+
+- **A name from your list** is found everywhere, also inside of other words, in capital or small letters, and with any signs between its words. `Blue Heron` finds `blue-heron`, `com.blue.heron` and `myBlueHeronApp`. Write the spaces, because `blueheron` finds only that. Write each other way to spell it on a line of its own, such as one without accents.
+- **Keys** are found by the way that common ones begin, by random signs, or by a word such as `password` in front of them. A short password in the middle of a text is not found.
+- **Mail addresses** and **home folders** are found in all common forms.
 
 No search can read a picture. Look at each one yourself.
 
@@ -38,49 +42,19 @@ Your commits show your name and your mail address. GitHub gives out an address f
 
 ## When the search finds something
 
-The message says what to change for what it found: a file, a commit, the name of a branch, a tag, or who wrote a commit. The rest of this part is about commits.
-
-### It is in the commits of your branch
-
-A new commit that removes it does not help, because the old commits are sent along. So make one new commit out of all commits of your branch:
-
-1. Remove the private thing from your files. Then look at `git status`: everything that it lists goes into the new commit, also new files. If the message is about who wrote the commits, set another name or address first, with `git config user.name` or `git config user.email`.
-2. Put your commits together. This goes back to where your branch began, so the work of others stays:
-
-   ```bash
-   git reset --soft $(git merge-base origin/main HEAD)
-   git add -A
-   git commit -m "What you changed"
-   ```
-
-   It works in PowerShell and in the shells of macOS, Linux and Git, but not in the old command prompt of Windows.
-
-3. Search again with `pnpm search:private`, and push. If the branch was pushed before, push it with `--force-with-lease`.
-
-If a key was ever pushed, turn it off and make a new one, before anything else.
-
-### When nothing was pushed yet
-
-Before the first push of all, the main branch can still get a new history. Go to the branch `main`, remove the private thing from your files, and look at `git status`: everything that it lists goes into the new commit. Then run:
+The message says what to do for each thing that it found. If it is in your commits, a new commit that removes it does not help, because the old ones are sent along. Remove it from your files, and run:
 
 ```bash
-git branch -m main old
-git checkout --orphan main
-git add -A
-git commit -m "Start"
+pnpm one-commit "What you changed"
 ```
 
-The main branch then has one commit with your files as they are. It shows the name and the address that are set now. The old commits stay on this computer, in the branch `old`. Never push that one.
+This makes one new commit out of all commits of your branch that the main branch does not have. It has your files as they are then, also new ones, and shows the name and address that are set then. The work of others stays. The old commits stay on your computer, and the command says how to get them back. Before the first push of all, it does the same with the whole main branch. You can run it as often as you like.
 
-### It is in the main branch already
-
-Then everybody who can see the repository can read it, and no push takes it back. The search lists it and lets your push through. If it is a key, turn it off and make a new one. Before a private repository becomes public, this is the time for a new one with a new history.
-
-### The search is wrong
-
-- A mail address or a home folder that belongs to nobody: add it to the lists at the top of `scripts/repository/private-things.ts`, in the same change. Then everybody can see the decision.
-- A name from your list that is a part of an ordinary word, or a word itself: write more of it on the list, such as the first and the last name.
-- Something that only looks like a key: write it in another way, such as in two pieces.
+- **A key was pushed before?** Turn it off and make a new one, before anything else.
+- **It is in the main branch on GitHub already?** Then everybody who can see the repository can read it, and no push takes it back. The search lists it and lets your push through. Before a private repository becomes public, this is the time for a new one with a new history.
+- **A name is only a part of an ordinary word?** Write more of it on your list, such as the first and the last name.
+- **A mail address or a home folder belongs to nobody?** Add it to the lists at the top of `scripts/repository/forms.ts`, in the same change. Then everybody can see the decision.
+- **Something only looks like a key?** Write it in another way, such as in two pieces.
 
 ## Propose a change
 

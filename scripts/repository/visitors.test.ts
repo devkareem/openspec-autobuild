@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
@@ -125,11 +125,23 @@ describe('A visitor finds the way', () => {
   it('names only commands, files and steps that exist', () => {
     for (const page of ['README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'CLAUDE.md']) {
       const text = read(page);
-      for (const [, name = ''] of text.matchAll(/\bpnpm (?!install\b)([a-z][\w:]*)/g))
+      for (const [, name = ''] of text.matchAll(/\bpnpm (?!install\b)([a-z][\w:-]*)/g))
         expect(scripts, `${page}: pnpm ${name}`).toHaveProperty(name);
       for (const [, path = ''] of text.matchAll(/\]\((?!https?:)([^)#]+)\)/g))
         expect(existsSync(join(root, path)), `${page}: ${path}`).toBe(true);
     }
+    // The same for the messages of the scripts and for the workflows.
+    const folders = ['scripts/repository', '.github/workflows', '.github/ISSUE_TEMPLATE'];
+    const texts = folders.flatMap((folder) =>
+      readdirSync(join(root, folder))
+        .filter((name) => /\.(?:ts|yml)$/.test(name) && !name.endsWith('.test.ts'))
+        .map((name) => read(`${folder}/${name}`)),
+    );
+    const named = texts.flatMap((text) => [
+      ...text.matchAll(/\bpnpm (github|check|[a-z]+[:-][\w:-]+)/g),
+    ]);
+    expect(named.length).toBeGreaterThan(10);
+    for (const [, name = ''] of named) expect(scripts, `pnpm ${name}`).toHaveProperty(name);
     // What a person runs before a proposed change is what GitHub runs.
     const checks =
       readWorkflow('checks.yml')

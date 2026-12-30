@@ -11,6 +11,10 @@ on:
         description: The systems to check, as a JSON list
         required: true
         type: string
+      since:
+        description: The commit before a push to the main branch, to search only what is new
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -41,7 +45,9 @@ jobs:
           node-version: 22.20.0
           package-manager-cache: false
       - name: Search for keys, mail addresses and home folders
-        run: node scripts/repository/search.ts --general
+        run: node scripts/repository/search.ts --general --since "$SINCE"
+        env:
+          SINCE: ${{ inputs.since }}
 
   check:
     name: ${{ matrix.system }}

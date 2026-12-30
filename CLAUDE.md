@@ -7,7 +7,7 @@ A program that builds, tests and reviews all planned OpenSpec changes of a proje
 - `docs/FACTS.md`: what we know about OpenSpec and the agents. Check a fact again before you build on it.
 - `openspec/changes`: the planned work. `openspec/config.yaml`: constraints for every change.
 
-`scripts/repository` is for the repository and not part of the program: the search for private things before a push (`pnpm search:private`, `pnpm hook:on`), and the settings on GitHub (`pnpm github`). Node starts these files without a build, so their imports end in `.ts`.
+`scripts/repository` is for the repository and not part of the program: the search for private things before a push (`pnpm search:private`, `pnpm hook:on`, `pnpm one-commit`), and the settings on GitHub (`pnpm github`). Only `judge.ts` decides what is private in commits. Node starts these files without a build, so their imports end in `.ts`.
 
 `pnpm check` runs lint, types and tests. `pnpm format` formats, and `pnpm specs` validates OpenSpec. The tests compile the program and start it with real OpenSpec and Git in temporary folders.
 
