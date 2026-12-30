@@ -20,7 +20,7 @@ const { createAgent } = (await import(
 const { ProgramTree } = (await import(
   compiled('programs.js')
 )) as typeof import('../src/agent-sessions/programs.ts');
-if (without) ProgramTree.prototype.follow = () => Promise.resolve();
+if (without) ProgramTree.prototype.follow = () => Promise.resolve(true);
 
 const run = new Run({
   agent: createAgent(scriptedAdapter(script)),

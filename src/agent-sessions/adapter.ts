@@ -63,10 +63,15 @@ export function startSession(
   });
   const result = program.ended.then((ending): Result => {
     const own = reader.result(ending);
-    const { stopped, left } = ending;
-    if (stopped === undefined) return left.length ? { ...own, left } : own;
+    const { stopped, left, unsure } = ending;
+    const more = {
+      ...(left.length ? { left } : {}),
+      ...(unsure === undefined ? {} : { unsure }),
+    };
+    if (stopped === undefined) return { ...own, ...more };
     const { text, cost } = own;
-    return { ok: false, failure: 'other', reason: stopped, text, cost } satisfies EndedEarly;
+    const early = { ok: false, failure: 'other', reason: stopped, text, cost } satisfies EndedEarly;
+    return { ...early, ...more };
   });
   return {
     get id() {

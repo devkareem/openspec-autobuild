@@ -1,12 +1,12 @@
 // What is kept of each session. Whoever writes something here has replaced the secrets in it before.
 // What is read back is never changed, so that a run finds everything again.
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Problem } from '../messages/index.js';
 import type { AgentEvent, Failure, Result } from './contract.js';
 import { isPart } from './parts.js';
 import { clockTime, firstLine, sessionsAsText } from './text.js';
-import { writeWhole } from './whole-file.js';
+import { textOf, writeWhole } from './whole-file.js';
 
 /** What a person has to do before the run can go on. */
 export interface NeedsYou {
@@ -54,7 +54,7 @@ export interface SessionRecord {
   onlyRead?: {
     /** Files that Git ignores and that were changed. They stay as they are. */
     stays: string[];
-    /** Folders in which nobody looked. */
+    /** Folders in which nobody looked, because Git ignores them or a link leads there. */
     notLookedInto: string[];
   };
 }
@@ -74,14 +74,9 @@ export const READABLE = 'sessions.txt';
 
 function readRecord(folder: string, saved: string): RunRecord {
   const file = join(folder, RECORD);
-  let text: string;
-  try {
-    text = readFileSync(file, 'utf8');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT')
-      return { version: 1, state: { is: 'resting' }, saved, worked: 0, sessions: [] };
-    throw error;
-  }
+  const text = textOf(file);
+  if (text === undefined)
+    return { version: 1, state: { is: 'resting' }, saved, worked: 0, sessions: [] };
   try {
     const record: unknown = JSON.parse(text);
     if (isPart(record) && record.version === 1 && Array.isArray(record.sessions))
@@ -107,7 +102,14 @@ export class Records {
 
   /** Opens the record of a run, or begins one. This changes nothing, so others can read it at any time. */
   constructor(folder: string, now: () => number) {
-    mkdirSync(folder, { recursive: true });
+    try {
+      mkdirSync(folder, { recursive: true });
+    } catch (error) {
+      throw new Problem(
+        `The folder of the run cannot be made: ${error instanceof Error ? error.message : folder}`,
+        'Choose another folder for the run.',
+      );
+    }
     this.folder = folder;
     this.#now = now;
     this.record = this.#read();

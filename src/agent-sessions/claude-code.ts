@@ -9,6 +9,7 @@ import type { Agent, EndedEarly, Payer, Ready, Task } from './contract.js';
 import { isPart, textIn } from './parts.js';
 import { Secrets } from './secrets.js';
 import { sentence } from './text.js';
+import { notEnded } from './programs.js';
 import { watched } from './watch.js';
 
 const NAME = 'Claude Code';
@@ -186,7 +187,9 @@ export function claudeCode({
         // Nobody wants to look at a check for an hour. It normally takes some seconds.
         { clock, silent: 5 * MINUTE, longestWait: 5 * MINUTE },
       );
-      return { id: session.id, result: await session.result };
+      const result = await session.result;
+      if (result.unsure !== undefined) throw notEnded(result.unsure);
+      return { id: session.id, result };
     };
 
     const first = await ask({

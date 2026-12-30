@@ -1,9 +1,11 @@
 // Lists the programs of this computer, and ends single ones by their own number.
 // Each is compared once more with its start time right before it ends, because numbers are given out again.
 import { execFile } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { accessSync, constants, readdirSync, readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { Problem } from '../messages/index.js';
 import { SECOND } from './clock.js';
 import { Family, isSame, type First, type Member, type Program } from './family.js';
 import { askWindows, followInWindows, forgetInWindows } from './windows.js';
@@ -13,10 +15,36 @@ const linux = process.platform === 'linux';
 const runFile = promisify(execFile);
 
 /**
- * The variable that marks everything a session starts. Linux and macOS can show it, also after a parent has
- * ended. On Windows, a group of the system does the same.
+ * The variable that marks everything a session starts. macOS can show it, also after a parent has ended. On
+ * Windows, a group of the system does the same, and on Linux a limit that nobody uses.
  */
 export const MARK = 'OPENSPEC_AUTOBUILD_SESSION';
+
+/**
+ * Linux passes the limits of a program on to everything that it starts, and nobody can take them off. The
+ * one for locks has had no effect since Linux 2.4.25, so an odd number there is a mark that does nothing
+ * else. A variable is lost when a program starts another one without it, or writes over it.
+ */
+const limitOf = (mark: string) =>
+  Number.parseInt(createHash('sha256').update(mark).digest('hex').slice(0, 12), 16) + 1;
+/** Shells do not agree on the letter for this limit. */
+const SET_LIMIT =
+  'for o in w x; do if (ulimit -$o "$0") 2>/dev/null; then ulimit -$o "$0"; break; fi; done; exec "$@"';
+
+/** How to start a program so that everything that it starts can be found. It keeps its number. */
+export function withMark(
+  file: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  mark: string,
+): { file: string; args: string[]; env: NodeJS.ProcessEnv } {
+  const own = { ...env, [MARK]: mark };
+  if (!linux) return { file, args, env: own };
+  // Otherwise only the shell would say that it is not there.
+  accessSync(file, constants.X_OK);
+  const all = ['-c', SET_LIMIT, String(limitOf(mark)), file, ...args];
+  return { file: '/bin/sh', args: all, env: own };
+}
 
 /** A list of all programs, and the time just before it was made. */
 interface Look {
@@ -47,12 +75,17 @@ function fromProc(pid: number, mark?: string): Program | undefined {
 
 function hasMark(pid: number, mark?: string): boolean {
   if (mark === undefined) return false;
-  try {
-    return readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(`${MARK}=${mark}`);
-  } catch {
-    // It belongs to somebody else.
-    return false;
-  }
+  const read = (name: string) => {
+    try {
+      return readFileSync(`/proc/${pid}/${name}`, 'utf8');
+    } catch {
+      // It belongs to somebody else.
+      return '';
+    }
+  };
+  // The variable is only for a shell that cannot set the limit.
+  const isMarked = new RegExp(`^Max file locks +${limitOf(mark)} `, 'm').test(read('limits'));
+  return isMarked || read('environ').split('\0').includes(`${MARK}=${mark}`);
 }
 
 const PS = ['-o', 'pid=,ppid=,state=,lstart=,comm='];
@@ -80,12 +113,41 @@ async function markedOnMac(mark?: string): Promise<Set<number>> {
     ({ stdout }) => stdout,
     () => '',
   );
-  const lines = text.split('\n').filter((line) => line.includes(`${MARK}=${mark}`));
+  const lines = text.split('\n').filter((line) => line.split(' ').includes(`${MARK}=${mark}`));
   return new Set(lines.map((line) => Number.parseInt(line, 10)));
 }
 
+/**
+ * Without a list of all programs, nobody can stop a session, or know that it has ended. So nothing goes on
+ * then, and there is only this one answer to it.
+ */
+async function certain<Value>(answer: Promise<Value>): Promise<Value> {
+  try {
+    return await answer;
+  } catch (error) {
+    const why = error instanceof Error ? error.message.split('\n')[0] : String(error);
+    throw new Problem(
+      `The programs of this computer cannot be listed, so nobody can tell if everything of a session has ended: ${why ?? ''}`,
+      windows
+        ? 'Make sure that Windows PowerShell can start, and that "Add-Type" is allowed in it. Rules of a company can forbid that. Without it, no session can run here. Then start the run again.'
+        : 'Make sure that "ps" works in the terminal, and start the run again.',
+    );
+  }
+}
+
+/** For whoever has to go on after a session, and cannot. */
+export const notEnded = (why: string) =>
+  new Problem(
+    `A session is over, but programs that it had started can still be running. ${why}`,
+    'End them yourself, or restart the computer. Then start the run again. It goes on where it stopped.',
+  );
+
 /** Every running program. With a mark, those that carry it are marked where the system can tell. */
-export async function allPrograms(mark?: string): Promise<Look> {
+export const allPrograms = (mark?: string): Promise<Look> =>
+  // An agent that could not be opened has an empty one, and nothing belongs to it.
+  certain(listed(mark === '' ? undefined : mark));
+
+async function listed(mark?: string): Promise<Look> {
   if (windows) return askWindows(mark);
   const asked = Date.now();
   if (!linux) {
@@ -104,7 +166,7 @@ export async function endPrograms(
   programs: readonly Program[],
   mark?: string,
 ): Promise<Look & { ended: Map<Program, number> }> {
-  if (windows) return askWindows(mark, programs);
+  if (windows) return certain(askWindows(mark, programs));
   await signal(programs, 'SIGKILL');
   let now = await allPrograms(mark);
   // The system needs a moment for it.
@@ -129,12 +191,6 @@ async function signal(programs: readonly Program[], name: 'SIGSTOP' | 'SIGKILL')
       // It has just ended, or belongs to somebody else. The next list shows which.
     }
   }
-}
-
-/** Everything that has to be ready before a program is started, so that nothing that it starts is missed. */
-export async function prepareToFollow(): Promise<void> {
-  // The first question takes a second or two.
-  if (windows) await askWindows();
 }
 
 /** What has to be known to find the programs of a session again, also when this program has ended. */
@@ -217,11 +273,14 @@ export class ProgramTree {
     this.#isOurs = isOurs;
   }
 
-  /** Lets the system remember what the first program starts. Call this right after its start. */
-  async follow(): Promise<void> {
-    if (!windows || !this.#first) return;
+  /**
+   * Lets the system remember what the first program starts. It may not start anything before that, because
+   * something that has lost its parent could not be found. False when the system cannot do it.
+   */
+  async follow(): Promise<boolean> {
+    if (!windows || !this.#first) return true;
     const { pid, startedAfter, startedBefore } = this.#first;
-    await followInWindows(this.#mark, pid, startedAfter, startedBefore);
+    return followInWindows(this.#mark, pid, startedAfter, startedBefore);
   }
 
   async forget(): Promise<void> {

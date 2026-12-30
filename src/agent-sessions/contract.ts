@@ -51,6 +51,11 @@ interface Ended {
   cost: number | undefined;
   /** Programs that the agent had started and that went on after its end. They were stopped then. */
   left?: string[];
+  /**
+   * Why programs of the session can still be running. Then nothing may go on that could meet them.
+   * Without this, everything has ended that the session had started.
+   */
+  unsure?: string;
 }
 
 export interface Done extends Ended {

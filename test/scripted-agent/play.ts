@@ -14,9 +14,10 @@ export type Play =
   | { write: Record<string, string | null> }
   /**
    * Starts a program that goes on by itself. As an orphan, it is started by another one in between,
-   * which ends when the test lets it. It can write a file of the session when the test lets it.
+   * which ends when the test lets it. It can write a file of the session when the test lets it. A clean one
+   * gets no variables, as with "env -i".
    */
-  | { start: string; orphan?: true; holdsOutput?: true; writes?: string }
+  | { start: string; orphan?: true; holdsOutput?: true; writes?: string; clean?: true }
   /** So that two pieces of output arrive one after the other. */
   | { pause: number }
   /** Goes on when the test lets it. */
@@ -67,6 +68,7 @@ export async function play(steps: readonly Play[], folder: string): Promise<void
       spawn(process.execPath, [ASSISTANT, folder, step.start, how, step.writes ?? ''], {
         stdio: ['ignore', step.holdsOutput ? 'inherit' : 'ignore', 'ignore'],
         windowsHide: true,
+        ...(step.clean ? { env: {} } : {}),
         // Otherwise Node on Windows ends it together with its parent, and nobody would have to stop it.
         detached: true,
       }).unref();

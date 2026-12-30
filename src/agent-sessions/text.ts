@@ -91,13 +91,11 @@ function describe(session: SessionRecord): string[] {
         `   It may only read, and changed: ${some(what)}. This was put back. Its versions are in ${folder}`,
     ),
     ...(onlyRead?.stays.length
-      ? [
-          `   This changed too and stays as it is, because Git ignores it or others work on it: ${some(onlyRead.stays)}`,
-        ]
+      ? [`   This changed too and stays as it is, because Git ignores it: ${some(onlyRead.stays)}`]
       : []),
     ...(onlyRead?.notLookedInto.length
       ? [
-          `   Nobody looked for changes in these folders, because Git ignores them or they are repositories of their own: ${some(onlyRead.notLookedInto)}`,
+          `   Nobody looked for changes in these folders, because Git ignores them or a link leads there: ${some(onlyRead.notLookedInto)}`,
         ]
       : []),
     `   Full log: ${log}`,

@@ -1,9 +1,12 @@
+import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { claude, claudeStandIn, recording } from '../../test/claude-code.js';
 import { TestClock } from '../../test/clock.js';
-import { newFolder } from '../../test/helpers.js';
+import { commitAll, newFolder, put, root } from '../../test/helpers.js';
+import { acting } from '../../test/reviewer.js';
 import {
   receivedIn,
   scriptedAdapter,
@@ -182,6 +185,80 @@ describe('A broken session is continued', () => {
     expect(file('001-build-add-greeting.txt')).toMatch(
       new RegExp(`--- It left these programs running, and they were stopped: .*\\(${pid}\\)`),
     );
+  });
+
+  it('Nobody can tell if everything of the session has ended', async () => {
+    const { settings, step, received } = setUp([[done()]]);
+    const project = newFolder();
+    put(join(project, 'a.txt'), 'as it was\n');
+    commitAll(project);
+    // Its programs can still write, so nobody may say yet that nothing has changed.
+    const agent = acting((folder) => {
+      put(join(folder, 'a.txt'), 'changed\n');
+    });
+    const uncertain: Agent = {
+      ...agent,
+      start: (task) => {
+        const session = agent.start(task);
+        const unsure = 'These programs could not be stopped: x (7)';
+        return { ...session, result: session.result.then((result) => ({ ...result, unsure })) };
+      },
+    };
+    const review = { ...step, purpose: 'review', folder: project, readOnly: true };
+    const run = new Run({ ...settings, agent: uncertain });
+    await expect(run.step(review)).rejects.toMatchObject({
+      name: 'Problem',
+      message: expect.stringContaining('could not be stopped: x (7)') as string,
+    });
+    expect(run.record.state).toMatchObject({ is: 'paused', needsYou: { next: /again/ } });
+    const running = JSON.parse(
+      readFileSync(join(settings.folder, 'running.json'), 'utf8'),
+    ) as object;
+    expect(running).toEqual({ traces: { system: '', mark: '', programs: [] } });
+    expect(readFileSync(join(project, 'a.txt'), 'utf8')).toBe('changed\n');
+
+    // The next start makes sure that nothing is left, and compares then.
+    expect(await new Run(settings).step(step)).toMatchObject({ outcome: 'done', setAside: [] });
+    expect(readFileSync(join(project, 'a.txt'), 'utf8')).toBe('as it was\n');
+    const [first] = new Run(settings).record.sessions;
+    expect(first?.setAside).toMatchObject([{ what: ['a.txt'] }]);
+    expect(received()).toHaveLength(1);
+  });
+
+  it.skipIf(process.platform !== 'win32')(
+    'No session starts where the programs of the computer cannot be listed',
+    () => {
+      const [folder, project] = [newFolder('run'), newFolder()];
+      const module = pathToFileURL(join(root, 'dist/agent-sessions/index.js')).href;
+      // As when the rules of a company do not allow PowerShell.
+      const code = `
+        const real = process.env.SystemRoot;
+        process.env.SystemRoot = ${JSON.stringify(newFolder('no Windows'))};
+        const { Run } = await import(${JSON.stringify(module)});
+        process.env.SystemRoot = real;
+        const agent = { name: 'x', secrets: {}, start: () => { console.log('started'); } };
+        const run = new Run({ agent, folder: ${JSON.stringify(folder)} });
+        const step = { purpose: 'x', prompt: 'x', folder: ${JSON.stringify(project)} };
+        await run.step(step).catch((e) => console.log(e.name + ': ' + e.message + ' | ' + e.next));`;
+      const args = ['--input-type=module', '-e', code];
+      const out = execFileSync(process.execPath, args, { encoding: 'utf8' });
+      expect(out).toMatch(/^Problem: The programs of this computer cannot be listed.*PowerShell/);
+      expect(out).not.toContain('started');
+      expect(existsSync(join(folder, 'running.json'))).toBe(false);
+    },
+  );
+
+  it('The folder of the run cannot be used, or the session does not exist', async () => {
+    const { settings, step, received, run } = setUp([[done()]]);
+    const file = join(newFolder(), 'file');
+    writeFileSync(file, '');
+    expect(() => new Run({ ...settings, folder: file })).toThrow(
+      expect.objectContaining({ name: 'Problem', next: 'Choose another folder for the run.' }),
+    );
+    await expect(run.step({ ...step, session: 99 })).rejects.toMatchObject({
+      message: 'This run has no session with the number 99, so it cannot go on with this step.',
+    });
+    expect(received()).toEqual([]);
   });
 
   it('The folder of the project is gone', async () => {

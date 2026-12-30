@@ -1,0 +1,311 @@
+// The files inside of one folder, as the system has them, and a way to make one as it was.
+//
+// Nothing here knows what a file is for. A link is only a link: nobody looks, writes or deletes behind
+// it, so nothing outside of the folder can be reached.
+import { createHash } from 'node:crypto';
+import {
+  chmodSync,
+  closeSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readlinkSync,
+  readSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+  utimesSync,
+  writeSync,
+  type Stats,
+} from 'node:fs';
+import { isAbsolute, sep, toNamespacedPath } from 'node:path';
+
+const windows = process.platform === 'win32';
+
+/**
+ * A path inside of the folder, with "/" between its parts. Each letter is one byte of the name, because
+ * outside of Windows a name can hold any bytes, and nothing may get lost.
+ */
+export type Path = string;
+
+/** As a person reads it. */
+export const shown = (path: Path): string => Buffer.from(path, 'latin1').toString();
+/** The folder that it is in. Empty for the folder itself. */
+export const parentOf = (path: Path): Path => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+
+export interface Entry {
+  kind: 'file' | 'folder' | 'link' | 'other';
+  /** The rights. Zero where they mean nothing. */
+  mode: number;
+  /** The fingerprint of a file, or the place that a link names. */
+  is: string;
+  /** Git ignores it. It is never changed here, and its content is kept nowhere. */
+  ignored?: true;
+  /** A link to a folder. */
+  toFolder?: true;
+  /** Where its content is kept. */
+  at?: number;
+  size?: number;
+  /** When it was changed, in milliseconds since 1970. */
+  time?: number;
+}
+
+const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code ?? '';
+
+/** One for all files, because most are small, and a new one for each takes longer than reading. */
+const space = Buffer.allocUnsafe(1 << 20);
+
+/**
+ * Passes on the content of a file piece by piece, because it can be larger than the memory. A piece is only
+ * valid until the next one.
+ */
+function pieces(
+  file: Buffer | string,
+  onPiece: (piece: Buffer) => void,
+  from = 0,
+  size = Infinity,
+) {
+  const fd = openSync(file, 'r');
+  try {
+    for (let at = 0; at < size;) {
+      const count = readSync(fd, space, 0, Math.min(space.length, size - at), from + at);
+      if (count === 0) break;
+      onPiece(space.subarray(0, count));
+      at += count;
+    }
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Keeps the content of many files in one. */
+export class Contents {
+  readonly #file: string;
+  #fd: number | undefined;
+  #end = 0;
+
+  constructor(file: string) {
+    this.#file = file;
+  }
+
+  /** Begins anew. */
+  open(): void {
+    this.#fd = openSync(this.#file, 'w', 0o600);
+    this.#end = 0;
+  }
+
+  close(): void {
+    if (this.#fd !== undefined) closeSync(this.#fd);
+    this.#fd = undefined;
+  }
+
+  get end(): number {
+    return this.#end;
+  }
+
+  add(piece: Buffer): void {
+    if (this.#fd === undefined) throw new Error('Nothing can be kept now.');
+    for (let done = 0; done < piece.length;)
+      done += writeSync(this.#fd, piece, done, piece.length - done);
+    this.#end += piece.length;
+  }
+
+  read({ at = 0, size = 0 }: Entry, onPiece: (piece: Buffer) => void): void {
+    pieces(this.#file, onPiece, at, size);
+  }
+
+  /** Nothing goes away before it is certain that its content of before is here. */
+  check(entry: Entry): void {
+    const hash = createHash('sha256');
+    this.read(entry, (piece) => hash.update(piece));
+    if (hash.digest('hex') !== entry.is) throw new Error('What was kept of it is not complete.');
+  }
+
+  remove(): void {
+    rmSync(this.#file, { force: true });
+  }
+}
+
+export class Folder {
+  readonly #root: Buffer;
+  /**
+   * The fingerprints of this program's earlier looks, by everything that changes when a file is written. A
+   * session could give a file its old time again, so begin with a new object after it.
+   */
+  readonly #seen = new Map<Path, { stamp: string; is: string }>();
+
+  /** A full path without a link in it. */
+  constructor(path: string) {
+    // With this form, Windows takes names of every length. At the top of a drive, the path ends with a sign.
+    this.#root = Buffer.from(toNamespacedPath(path).replace(/[\\/]$/, '') + sep);
+  }
+
+  /** The full path for the system. */
+  at(path: Path): Buffer {
+    if (path === '') return this.#root;
+    const inside = windows ? path.replaceAll('/', '\\') : path;
+    return Buffer.concat([this.#root, Buffer.from(inside, 'latin1')]);
+  }
+
+  #about(path: Path): Stats | undefined {
+    try {
+      return lstatSync(this.at(path));
+    } catch (error) {
+      if (/^(ENOENT|ENOTDIR)$/.test(codeOf(error))) return undefined;
+      throw error;
+    }
+  }
+
+  /** If every folder above it is a real one. Whatever is behind a link is not in this folder. */
+  isInside(path: Path): boolean {
+    for (let parent = parentOf(path); parent; parent = parentOf(parent))
+      if (!this.#about(parent)?.isDirectory()) return false;
+    return true;
+  }
+
+  names(folder: Path): Path[] {
+    return readdirSync(this.at(folder), { encoding: 'buffer' })
+      .map((name) => name.toString('latin1'))
+      .sort();
+  }
+
+  /** All files in this folder and in those inside of it. */
+  filesIn(folder: Path): Path[] {
+    return this.names(folder).flatMap((name) => {
+      const path = `${folder}/${name}`;
+      return this.#about(path)?.isDirectory() ? this.filesIn(path) : [path];
+    });
+  }
+
+  /** What is there, with the fingerprint of its content. With `contents`, that is also kept. */
+  describe(path: Path, contents?: Contents): Entry | undefined {
+    const about = this.#about(path);
+    if (!about) return undefined;
+    const mode = about.mode & 0o7777;
+    if (about.isSymbolicLink()) {
+      const is = readlinkSync(this.at(path), { encoding: 'buffer' }).toString('latin1');
+      return {
+        kind: 'link',
+        mode: 0,
+        is,
+        ...(this.#leadsToFolder(path) ? { toFolder: true } : {}),
+      };
+    }
+    if (about.isDirectory()) return { kind: 'folder', mode, is: '' };
+    if (!about.isFile()) return { kind: 'other', mode: 0, is: '' };
+    const { dev, ino, size, mtimeMs, ctimeMs } = about;
+    const stamp = [dev, ino, size, mtimeMs, ctimeMs].join(' ');
+    const seen = this.#seen.get(path);
+    if (!contents && seen?.stamp === stamp) return { kind: 'file', mode, is: seen.is, size };
+    const hash = createHash('sha256');
+    const at = contents?.end;
+    pieces(this.at(path), (piece) => {
+      hash.update(piece);
+      contents?.add(piece);
+    });
+    const is = hash.digest('hex');
+    this.#seen.set(path, { stamp, is });
+    if (at === undefined || !contents) return { kind: 'file', mode, is, size };
+    return { kind: 'file', mode, is, at, size: contents.end - at, time: mtimeMs };
+  }
+
+  #leadsToFolder(path: Path): boolean {
+    try {
+      return statSync(this.at(path)).isDirectory();
+    } catch {
+      return false;
+    }
+  }
+
+  /** Lets us look into something that a session has closed. Its rights are put back later. */
+  open(path: Path): void {
+    const about = this.#about(path);
+    if (about && !about.isSymbolicLink())
+      chmodSync(this.at(path), (about.mode & 0o7777) | (about.isDirectory() ? 0o700 : 0o600));
+  }
+
+  read(path: Path, onPiece: (piece: Buffer) => void): void {
+    pieces(this.at(path), onPiece);
+  }
+
+  /** Before each change. The folder above can have been closed, and is put back like everything else. */
+  #prepare(path: Path): void {
+    if (!this.isInside(path)) throw new Error(`${shown(path)} is behind a link or not there.`);
+    const parent = parentOf(path);
+    const mode = this.#about(parent)?.mode ?? 0;
+    if (!windows && (mode & 0o300) !== 0o300) chmodSync(this.at(parent), (mode & 0o7777) | 0o300);
+  }
+
+  /** Removes one entry. A folder only goes when nothing is in it any more. */
+  remove(path: Path, { kind }: Entry): void {
+    this.#prepare(path);
+    if (kind !== 'folder') {
+      unlinkSync(this.at(path));
+      return;
+    }
+    try {
+      rmdirSync(this.at(path));
+    } catch (error) {
+      if (!/^(ENOTEMPTY|EEXIST)$/.test(codeOf(error))) throw error;
+    }
+  }
+
+  /** Makes an entry as it was, where nothing is now. */
+  make(path: Path, entry: Entry, contents: Contents): void {
+    this.#prepare(path);
+    if (entry.kind === 'folder') this.#makeFolder(path);
+    else if (entry.kind === 'link') this.#makeLink(path, entry);
+    else if (entry.kind === 'file') {
+      const fd = openSync(this.at(path), 'wx', 0o600);
+      try {
+        contents.read(entry, (piece) => {
+          for (let done = 0; done < piece.length;)
+            done += writeSync(fd, piece, done, piece.length - done);
+        });
+      } finally {
+        closeSync(fd);
+      }
+    }
+  }
+
+  #makeFolder(path: Path): void {
+    try {
+      mkdirSync(this.at(path));
+    } catch (error) {
+      if (codeOf(error) !== 'EEXIST') throw error;
+      // Windows and macOS take "Src" and "src" for the same. Then only the name has to change.
+      const parent = parentOf(path);
+      const same = (name: Path) => shown(name).toLowerCase() === shown(path).toLowerCase();
+      const now = this.names(parent)
+        .map((name) => (parent ? `${parent}/${name}` : name))
+        .find((name) => name !== path && same(name));
+      if (now !== undefined) renameSync(this.at(now), this.at(path));
+    }
+  }
+
+  #makeLink(path: Path, { is, toFolder }: Entry): void {
+    if (!windows) {
+      symlinkSync(Buffer.from(is, 'latin1'), this.at(path));
+      return;
+    }
+    // On Windows, everybody may make a junction, and other links only with special rights.
+    const target = shown(is);
+    const type = toFolder ? (isAbsolute(target) ? 'junction' : 'dir') : 'file';
+    symlinkSync(target, this.at(path).toString(), type);
+  }
+
+  setMode(path: Path, mode: number): void {
+    if (!this.isInside(path)) throw new Error(`${shown(path)} is behind a link or not there.`);
+    chmodSync(this.at(path), mode);
+  }
+
+  /** Never later than it was. */
+  setTime(path: Path, time: number): void {
+    const seconds = Math.floor(time) / 1000;
+    utimesSync(this.at(path), seconds, seconds);
+  }
+}

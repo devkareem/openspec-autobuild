@@ -4,7 +4,7 @@ import { statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import type { Readable } from 'node:stream';
 import type { Program } from './family.js';
-import { MARK, prepareToFollow, ProgramTree, type Traces } from './programs.js';
+import { allPrograms, ProgramTree, withMark, type Traces } from './programs.js';
 
 /** How an agent is started. */
 export interface Command {
@@ -27,6 +27,8 @@ export interface Ending {
   stopped: string | undefined;
   /** Programs that went on after it had ended by itself. They were stopped then. */
   left: string[];
+  /** Why programs that it started can still be running. Without this, all of them have ended. */
+  unsure: string | undefined;
 }
 
 export interface RunningProgram {
@@ -71,6 +73,7 @@ export function startProgram(
   const errors: string[] = [];
   let stopped: string | undefined;
   const isStopped = () => stopped !== undefined;
+  let unsure: string | undefined;
   let tree: ProgramTree | undefined;
   let child: ChildProcess;
 
@@ -78,19 +81,15 @@ export function startProgram(
   const stopAll = async (): Promise<string[]> => {
     if (!tree) return [];
     const nameOf = ({ pid, name }: Program) => `${name} (${pid})`;
+    unsure = undefined;
     try {
       const { found, left } = await tree.stop();
       if (left.length)
-        onLine(`These programs could not be stopped: ${left.map(nameOf).join(', ')}`, 'errors');
+        unsure = `These programs could not be stopped: ${left.map(nameOf).join(', ')}`;
       // Windows itself starts this one beside each program without a window, and ends it.
       return found.filter(({ name }) => name !== 'conhost.exe').map(nameOf);
     } catch (error) {
-      // Without a list, nobody can say what belongs to the session. Only the agent itself is certain.
-      const why = error instanceof Error ? error.message.split('\n')[0] : String(error);
-      onLine(
-        `What the agent started could not be stopped, because the programs of this computer could not be listed (${why ?? ''}).`,
-        'errors',
-      );
+      unsure = error instanceof Error ? error.message : String(error);
       return [];
     }
   };
@@ -101,13 +100,14 @@ export function startProgram(
       // Otherwise the system says that the program is not there, although only its folder is missing.
       if (!statSync(folder, { throwIfNoEntry: false })?.isDirectory())
         throw new Error(`The folder ${folder} is not there.`);
-      // When it fails, looks can still find what belongs to the session.
-      await prepareToFollow().catch(() => undefined);
+      // Nothing starts that nobody could stop. On Windows, the first list also takes a second or two, and
+      // later ones are quick.
+      await allPrograms();
       if (isStopped()) throw new Error('It was stopped before its start.');
       const startedAfter = Date.now();
-      child = spawn(file, args, {
-        cwd: folder,
-        env: { ...env, [MARK]: mark },
+      const marked = withMark(file, args, env, mark);
+      child = spawn(marked.file, marked.args, {
+        ...{ cwd: folder, env: marked.env },
         windowsHide: true,
         stdio: ['pipe', 'pipe', 'pipe'],
       });
@@ -119,7 +119,6 @@ export function startProgram(
           mark,
           () => child.exitCode === null && child.signalCode === null,
         );
-      void tree?.follow().catch(() => undefined);
       const flush = [
         stdout &&
           byLine(stdout, (line) => {
@@ -133,10 +132,7 @@ export function startProgram(
             onLine(line, 'errors');
           }),
       ];
-      // It may end before it has read everything. How it ended says if that was a failure.
-      stdin?.on('error', () => undefined);
-      stdin?.end(input);
-      await new Promise<void>((resolve, reject) => {
+      const exited = new Promise<void>((resolve, reject) => {
         child.once('exit', () => {
           tree?.noteThatWeHoldIt();
           resolve();
@@ -146,6 +142,21 @@ export function startProgram(
           if (pid === undefined) reject(error);
         });
       });
+      // It may end before it has read everything. How it ended says if that was a failure.
+      stdin?.on('error', () => undefined);
+      // Without its task it does nothing yet, so everything that it starts later is found. The first byte
+      // comes at once, because Claude Code does not wait longer than three seconds for that.
+      const task = Buffer.from(input);
+      stdin?.write(task.subarray(0, 1));
+      const isFollowed = await Promise.race([
+        exited.then(() => true),
+        tree?.follow().catch(() => false),
+      ]);
+      if (isFollowed === false) {
+        stopped ??= 'Nobody could follow what it starts, so it did not get its task.';
+        child.kill('SIGKILL');
+      } else stdin?.end(task.subarray(1));
+      await exited;
       // It has ended only when everything has ended that it started. Otherwise that would go on beside
       // whatever comes next.
       const found = await stopAll();
@@ -160,11 +171,12 @@ export function startProgram(
       for (const last of flush) last?.();
       return {
         ...{ code: child.exitCode, signal: child.signalCode },
-        ...{ errors: errors.join('\n'), stopped, left },
+        ...{ errors: errors.join('\n'), stopped, left, unsure },
       };
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
-      return { code: null, signal: null, errors: [...errors, why].join('\n'), stopped, left: [] };
+      const all = [...errors, why].join('\n');
+      return { code: null, signal: null, errors: all, stopped, left: [], unsure };
     }
   };
   const ended = follow();

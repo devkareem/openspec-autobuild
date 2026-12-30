@@ -198,17 +198,22 @@ export function itKeepsTheContract(name: string, stage: MakeStage): void {
       expect(await stillRunning(folder, 'server')).toBe(false);
     });
 
-    it('also with a program whose parent has ended at once', async () => {
-      const { agent, folder } = stage([
-        { says: 'I start a server.', then: [{ start: 'lost', orphan: true }], end: good },
-      ]);
-      // So the program between the agent and the server is gone before anybody can look.
-      give(folder, 'the parent of lost may end');
-      const { result } = await follow((l) => agent.start(task(), l));
-      const { pid } = await spokeAs(folder, 'lost');
-      expect(result.left?.join()).toMatch(new RegExp(`node.*\\(${pid}\\)`));
-      expect(await stillRunning(folder, 'lost')).toBe(false);
-    });
+    // macOS only shows the variables, so there is no way to find the second one there.
+    it.each([{}, ...(process.platform === 'darwin' ? [] : [{ clean: true as const }])])(
+      'also with a program whose parent has ended at once: %j',
+      async (how) => {
+        const { agent, folder } = stage([
+          { says: 'I start a server.', then: [{ start: 'lost', orphan: true, ...how }], end: good },
+        ]);
+        // So the program between the agent and the server is gone before anybody can look.
+        give(folder, 'the parent of lost may end');
+        const { result } = await follow((l) => agent.start(task(), l));
+        const { pid } = await spokeAs(folder, 'lost');
+        expect(result.left?.join()).toMatch(new RegExp(`node.*\\(${pid}\\)`));
+        expect(result.unsure).toBeUndefined();
+        expect(await stillRunning(folder, 'lost')).toBe(false);
+      },
+    );
 
     it('stops with everything that it started', async () => {
       const { agent, folder } = stage([

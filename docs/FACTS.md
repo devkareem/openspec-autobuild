@@ -37,6 +37,7 @@ Checked on 2026-12-26, unless a line names another date. "Tested" means that we 
 | When nobody is signed in, the answer is an ordinary result with "Not logged in", and the exit code is 1. The command for signing in is `claude auth login` | Tested on 2026-12-30 with an empty `CLAUDE_CONFIG_DIR` |
 | When `--resume` does not find the session, the result has `startup_failure_reason: resume_target_not_found` | Tested on 2026-12-30 |
 | A session whose first request failed can be continued, and still knows its task | Tested on 2026-12-30 with the same small server |
+| With `-p`, it waits three seconds for the first byte of the task on its standard input, and then goes on without a task. When the first byte is there, it waits for the rest, also 20 seconds | Tested on 2026-12-30 with version 2.1.358, a small server on the same computer and a made-up key |
 | While a command runs, a `tool_progress` event comes every 30 seconds. So a command that hangs is not silence. Claude Code itself moves it to the background after its time limit | Tested on 2026-12-30 |
 | With `-p`, a key in `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_API_KEY` is used before the person's sign-in, in this order and without a question. `apiKeySource` in the first event names a key that is used. It is `none` for a login, and also for a token and a cloud account | Read: https://code.claude.com/docs/en/authentication and https://code.claude.com/docs/en/agent-sdk/typescript. Tested on 2026-12-30 for a login and a key |
 | Six variables let a cloud account pay before everything else: `CLAUDE_CODE_USE_` with `BEDROCK`, `VERTEX`, `FOUNDRY`, `MANTLE`, `ANTHROPIC_AWS` or `ANTHROPIC_GOOGLE_CLOUD`. `ANTHROPIC_PROFILE` comes after a key and before a login. Only for a login, the last event has `credential_expires_at` | Read on 2026-12-30: https://code.claude.com/docs/en/env-vars, and the two pages above. The last sentence tested for a login. The recordings in test/recordings have a made-up day there |
@@ -77,6 +78,10 @@ Tested on 2026-12-29 with Git 2.47.0 on Windows and in a Linux container.
 | `Set-Content` of Windows PowerShell 5.1 writes one byte for each letter unless `-Encoding utf8` is given. So a name with an accent is not UTF-8 | Tested |
 | `core.hooksPath` replaces the hooks in `.git/hooks`. Git runs those of one folder only, and says nothing about the others. With an empty value it looks at the top of the drive. `git rev-parse --git-path hooks` says where it really looks | Tested |
 | During a conflict of `git cherry-pick`, `git revert`, `git stash pop` or `git merge --squash` there is no `MERGE_HEAD`. `git ls-files --unmerged` knows all of them | Tested |
+| On Windows, Git looks through a junction and lists the files behind it as files of the project | Tested on 2026-12-30 |
+| `git update-ref -d refs/remotes/origin/HEAD` deletes the branch that this name leads to | Tested on 2026-12-30 |
+| `git status --porcelain -z --ignored=matching --untracked-files=all` names exactly what a rule ignores, a whole folder as one, and also empty ones. It says nothing about repositories inside of the project, and on Windows nothing about paths that are too long | Tested on 2026-12-30 with Git 2.39 and 2.47 |
+| `git status` writes `.git/index` anew when only the times of files are different. With `GIT_OPTIONAL_LOCKS=0` it does not. Git trusts the time of this file: when it is newer than a change that Git had not seen, the change can stay hidden | Tested on 2026-12-30 |
 | `refs/stash` is only the newest stash. The others, and all of their times, are only in its log. `git stash store` writes an entry again, with the time of `GIT_COMMITTER_DATE` | Tested on 2026-12-30 |
 | `git format-patch` writes a name with an accent as `=?UTF-8?q?M=C3=BCller?=`, as mails do, and breaks long ones in two | Tested |
 | The `git.exe` in the folder `mingw64\bin` of Git for Windows crashes with code 0xC0000005 at a hook when no `sh` is in PATH. The one in the folder `cmd` finds it by itself | Tested |
@@ -99,6 +104,16 @@ Tested on 2026-12-30 with Windows PowerShell 5.1 and Node 22.24.
 | A job object without any limits ends nobody and only knows its programs. A program that a member starts is in it too, also when the member ends at once | Tested, also with version 2.1.358 of Claude Code. Read: https://learn.microsoft.com/en-us/windows/win32/procthread/nested-jobs |
 | Node puts what it starts into a job object that ends together with Node, but lets the children of these programs leave it. When a program from there is also put into a job object without limits, its children stay in both. So all of them end together with Node, also those that were started with `detached` | Tested. The reason read on the same page |
 | A program that is started through `Win32_Process.Create` is in no job object of its caller. One that asks to leave a job object without limits is not started | Read, not tried: https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects |
+
+## Finding programs on Linux and macOS
+
+Tested on 2026-12-30 in a Linux container with Node 22.24. Nothing of this was tried on a Mac.
+
+| Fact | How we know |
+|---|---|
+| A variable does not mark everything that a session starts. `env -i` starts a program without any, and a program can write over its own | Tested |
+| The limits of a program are passed on to everything that it starts, also after `env -i`, `setsid` and the end of the parent. `/proc/<number>/limits` shows them. The manual names the one for locks only for Linux 2.4.0 to 2.4.24, so an odd number there works as a mark today. Without special rights, nobody can raise it again | Tested with Debian. Read: https://man7.org/linux/man-pages/man2/getrlimit.2.html |
+| The shells do not agree on the letter for this limit: `ulimit -w` in dash, and `ulimit -x` in Bash | Tested |
 
 ## GitHub
 

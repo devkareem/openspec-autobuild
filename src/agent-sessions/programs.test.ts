@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { newFolder, root } from '../../test/helpers.js';
@@ -8,9 +8,9 @@ import {
   allPrograms,
   endPrograms,
   isStillRunning,
-  prepareToFollow,
   ProgramTree,
   thisProgram,
+  withMark,
 } from './programs.js';
 
 /** Programs that this test starts. They end when it lets them, or by themselves after some minutes. */
@@ -76,10 +76,11 @@ describe('Programs are ended by their own number', () => {
 
   it('and nobody gets into the group of a session who only has the number of its agent', async () => {
     const { folder, children, found } = await helpers('stranger');
-    await prepareToFollow();
+    await allPrograms();
     // As if the agent had this number, and had ended before Windows was asked to remember what it starts.
     const tree = new ProgramTree(
-      { pid: children[0]?.pid ?? 0, startedAfter: Date.now() },
+      // Much later, because macOS knows start times only to about a second.
+      { pid: children[0]?.pid ?? 0, startedAfter: Date.now() + 60_000 },
       'made-up-mark',
       () => false,
     );
@@ -92,13 +93,46 @@ describe('Programs are ended by their own number', () => {
     give(folder, 'stranger may end');
   });
 
+  it('and a mark is only its own, and no mark is nobody', async () => {
+    const folder = newFolder('signs');
+    const helper = join(root, 'test/scripted-agent/helper.ts');
+    const child = spawn(process.execPath, [helper, folder, 'other', 'child'], {
+      ...{ stdio: 'ignore', windowsHide: true },
+      env: { ...process.env, OPENSPEC_AUTOBUILD_SESSION: 'the-mark-of-another-run' },
+    });
+    await waitFor(folder, 'other runs');
+    // An agent that could not be opened has no mark. Once that was taken for the mark of everybody.
+    for (const mark of ['', 'the-mark', 'mark-of-another-run']) {
+      const { list } = await allPrograms(mark);
+      expect(list.filter(({ marked }) => marked)).toEqual([]);
+      const traces = { system: thisProgram().system, mark, programs: [] };
+      expect(await ProgramTree.stopLeft(traces)).toEqual([]);
+    }
+    expect(await stillRunning(folder, 'other')).toBe(true);
+    give(folder, 'other may end');
+    await new Promise((resolve) => child.once('exit', resolve));
+  });
+
+  it.skipIf(process.platform !== 'linux')('and the mark is on what a shell starts', () => {
+    // Shells of other systems have another letter for this limit, or none at all.
+    const { file, args, env } = withMark('/bin/cat', ['/proc/self/limits'], {}, 'a mark');
+    expect(env).toEqual({ OPENSPEC_AUTOBUILD_SESSION: 'a mark' });
+    for (const shell of ['/bin/sh', '/bin/bash']) {
+      const text = execFileSync(shell, args, { encoding: 'utf8' });
+      expect(text).toMatch(/^Max file locks +\d{10,15} +\d{10,15} /m);
+    }
+    expect(execFileSync(file, args, { encoding: 'utf8' })).toContain('Max file locks');
+    expect(() => withMark('/not/there', [], {}, 'x')).toThrow('ENOENT');
+  });
+
   it('and the list knows this program and who started it', async () => {
     const { folder, found } = await helpers('one');
     const { list } = await allPrograms();
     const self = list.find(({ pid }) => pid === process.pid);
     expect(found[0]?.parent).toBe(process.pid);
     expect(self?.parent).toBe(process.ppid);
-    expect(self?.started ?? Infinity).toBeLessThan(found[0]?.started ?? 0);
+    // Both can be from the same second, and macOS does not know it better.
+    expect(self?.started ?? Infinity).toBeLessThanOrEqual(found[0]?.started ?? 0);
     give(folder, 'one may end');
   });
 });

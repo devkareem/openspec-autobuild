@@ -59,16 +59,18 @@ public static class Programs {
   // A group in which Windows itself puts everything that this program starts. It has no limits and ends
   // nobody. It only tells later who belongs to it.
   static readonly Dictionary<string, IntPtr> groups = new Dictionary<string, IntPtr>();
-  public static void Follow(string mark, uint id, long after, long before) {
+  public static bool Follow(string mark, uint id, long after, long before) {
     IntPtr handle = OpenProcess(0x1101, false, id);
-    if (handle == IntPtr.Zero) return;
+    if (handle == IntPtr.Zero) return false;
     try {
       long time = TimeOf(handle);
-      if (time < after || time > before) return;
+      if (time < after || time > before) return false;
       IntPtr job = CreateJobObjectW(IntPtr.Zero, null);
-      if (job == IntPtr.Zero) return;
-      if (AssignProcessToJobObject(job, handle)) groups[mark] = job;
+      if (job == IntPtr.Zero) return false;
+      bool isIn = AssignProcessToJobObject(job, handle);
+      if (isIn) groups[mark] = job;
       else CloseHandle(job);
+      return isIn;
     } finally { CloseHandle(handle); }
   }
 
@@ -145,7 +147,9 @@ function Stop-One([int]$id, [long]$started) {
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   try {
     $words = @($line -split ' ' | Where-Object { $_ })
-    if ($words[0] -eq 'follow') { [Programs]::Follow($words[1], $words[2], $words[3], $words[4]) }
+    if ($words[0] -eq 'follow') {
+      if ([Programs]::Follow($words[1], $words[2], $words[3], $words[4])) { Write-Line 'followed' }
+    }
     if ($words[0] -eq 'forget') { [Programs]::Forget($words[1]) }
     if ($words[0] -eq 'look') {
       for ($i = 2; $i + 1 -lt $words.Count; $i += 2) { Stop-One $words[$i] $words[$i + 1] }
@@ -259,11 +263,11 @@ function inTurn(question: string): Promise<string[]> {
 const nameOf = (mark?: string) => (mark && /^[\w-]+$/.test(mark) ? mark : '-');
 
 /**
- * Lets Windows remember everything that this program starts, which was started between these times. When
- * that is not possible, a program is found only by its parent.
+ * Lets Windows remember everything that this program starts, which was started between these times. False
+ * when that is not possible, such as when it has ended already.
  */
-export const followInWindows = (mark: string, pid: number, after: number, before: number) =>
-  inTurn(`follow ${nameOf(mark)} ${pid} ${after} ${before}`);
+export const followInWindows = async (mark: string, pid: number, after: number, before: number) =>
+  (await inTurn(`follow ${nameOf(mark)} ${pid} ${after} ${before}`)).includes('followed');
 
 export const forgetInWindows = (mark: string) => inTurn(`forget ${nameOf(mark)}`);
 

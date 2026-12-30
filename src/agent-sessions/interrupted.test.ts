@@ -262,9 +262,9 @@ describe('Read-only sessions cannot edit', () => {
     await interrupt(setup, isKnown(setup, 'server'));
     // Somebody moved the project away, and works somewhere else now.
     const file = join(folder, 'before.json');
-    const text = readFileSync(file, 'utf8');
-    const gone = `${project.replaceAll('\\', '/')}-gone`;
-    writeFileSync(file, text.replaceAll(project.replaceAll('\\', '/'), gone));
+    const before = JSON.parse(readFileSync(file, 'utf8')) as object;
+    const gone = `${project}-gone`;
+    writeFileSync(file, JSON.stringify({ ...before, project: gone }));
     const problem: unknown = await open()
       .step(step)
       .catch((error: unknown) => error);
