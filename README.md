@@ -31,3 +31,7 @@ It lists every unfinished change with its state, its tasks, and what stops it. I
 - **Somebody can do harm with it?** Report it privately, and not in a public form. [SECURITY.md](SECURITY.md) says how.
 - **Something does not work, or you have an idea?** Open the tab "Issues" and choose a form.
 - **You want to change something?** [CONTRIBUTING.md](CONTRIBUTING.md) says how.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

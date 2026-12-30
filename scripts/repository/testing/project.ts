@@ -49,6 +49,12 @@ const start = once(() => {
   const folder = newFolder(NAME);
   for (const part of ['.github', 'scripts/repository', 'src/messages', 'src/programs'])
     copy(join(root, part), join(folder, part));
+  // The sample is not public yet, whatever the file of this repository says today.
+  const settings = join(folder, '.github/repository.json');
+  writeFileSync(
+    settings,
+    readFileSync(settings, 'utf8').replace('"visibility": "public"', '"visibility": "private"'),
+  );
   // The tests hold made-up private things, and the search would find them.
   rmSync(join(folder, 'scripts/repository/testing'), { recursive: true });
   for (const part of ['scripts/repository', 'src/programs'])

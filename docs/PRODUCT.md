@@ -101,11 +101,11 @@ Only a small part is needed early: an account for the private repository of `set
 
 | # | Question | Recommendation |
 |---|---|---|
-| 1 | Which license? | MIT, like OpenSpec. The community list of OpenSpec needs an open-source license |
+| 1 | Which license? | Decided on 2026-12-30: MIT, like OpenSpec |
 | 2 | Which name? | Keep `openspec-autobuild` for now. We found no rule about using the name OpenSpec, so ask its makers before publishing |
 | 3 | Go on alone, or help Conflux? | Decide after trying it, see above |
 | 4 | May a tool like this start a person's own Claude Code with their subscription? | The terms do not answer it clearly, see docs/FACTS.md. Ask Anthropic before publishing. For own use nothing changes |
-| 5 | Where is it published, and by which account? | Start with a private repository in your own account. GitHub can rename and move it later. Decide about the public one with `prepare-first-release` |
+| 5 | Where is it published, and by which account? | Decided on 2026-12-30: in a public repository of the owner's own account, so that tests on three systems are free and the main branch can be protected. The package is decided with `prepare-first-release` |
 | 6 | Which address does the website get? | The free one of GitHub Pages at first. A domain of its own can follow, and only one setting changes |
 
 ## Later

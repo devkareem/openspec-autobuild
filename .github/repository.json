@@ -1,7 +1,7 @@
 {
   "name": "openspec-autobuild",
   "repository": {
-    "visibility": "private",
+    "visibility": "public",
     "description": "Builds, tests and reviews all planned OpenSpec changes, one after another, while you are away.",
     "homepage": "",
     "has_issues": true,
