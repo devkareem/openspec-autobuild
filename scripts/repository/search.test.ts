@@ -1,7 +1,7 @@
-import { symlinkSync } from 'node:fs';
+import { readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, put } from '../../test/helpers.js';
+import { git, put, root } from '../../test/helpers.js';
 import { commit, connected, project, script, stopped, withSearch } from './testing/project.js';
 
 const NAMES = '# made up\nBlue Heron\n';
@@ -23,6 +23,31 @@ describe('the search at any time', () => {
     );
   });
 
+  it('goes on when a file was deleted and that is not committed yet', async () => {
+    const folder = project({ names: NAMES });
+    commit(folder, 'x', { 'old.txt': 'fine' });
+    rmSync(join(folder, 'old.txt'));
+    const { code, err } = await script(folder, 'search.ts');
+    expect(code, err).toBe(0);
+    put(join(folder, 'new.txt'), 'Blue Heron');
+    expect((await script(folder, 'search.ts')).err).toContain('  new.txt, line 1: ');
+  });
+
+  it('searches any folder as the check on GitHub does, and says how much it read', async () => {
+    const folder = project({ names: null });
+    put(join(folder, 'report/a.txt'), 'fine');
+    put(join(folder, 'report/deep/b.txt'), 'fine');
+    const search = () => script(folder, 'search.ts', ['--folder', 'report']);
+    const fine = await search();
+    expect(fine.code, fine.err).toBe(0);
+    expect(fine.out).toContain('Nothing private was found in 0 commits and 2 files.');
+    put(join(folder, 'report/deep/b.txt'), home);
+    const { code, out, err } = await search();
+    expect({ code, out }).toEqual({ code: 1, out: '' });
+    expect(err).toContain('  deep/b.txt, line 1: the home folder');
+    expect(err).toContain('Next: Do not pass these files on.');
+  });
+
   it('says before the push what the push would say, also about who wrote it', async () => {
     const { folder, remote } = await withSearch(NAMES);
     git(folder, '-c', 'user.name=Blue Heron', 'commit', '--quiet', '--allow-empty', '-m', 'Fine');
@@ -33,6 +58,19 @@ describe('the search at any time', () => {
     // Word for word the same, without the line of Git.
     expect((await stopped(folder, remote)).replace(/error: failed to push.*\n/, '')).toContain(
       list,
+    );
+  });
+
+  it('is about the branch, and leaves tags to the push of them, as the guide says', async () => {
+    const { folder, remote } = await withSearch(NAMES);
+    commit(folder, 'Fine');
+    git(folder, 'tag', '-a', 'v1', '-m', 'for Blue Heron');
+    expect((await script(folder, 'search.ts')).code).toBe(0);
+    expect(await stopped(folder, remote, '--follow-tags', 'origin', 'work')).toContain(
+      'the message of the tag v1',
+    );
+    expect(readFileSync(join(root, 'CONTRIBUTING.md'), 'utf8')).toContain(
+      'It says what a push of your branch would say. Tags are searched when you push them.',
     );
   });
 

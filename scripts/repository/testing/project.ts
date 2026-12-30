@@ -13,6 +13,8 @@ import {
   root,
 } from '../../../test/helpers.js';
 import { findOnPath, run, type Answer } from '../../../src/programs/index.js';
+import type { Name } from '../forms.ts';
+import { readNames } from '../private-things.ts';
 import type { State } from './gh.js';
 
 const windows = process.platform === 'win32';
@@ -299,4 +301,13 @@ export async function stopped(folder: string, remote: string, ...args: string[])
   if (code === 0 || git(remote, 'for-each-ref') !== before)
     throw new Error(`The push was not stopped: ${err}`);
   return err;
+}
+
+/** The names of a list, read the way the scripts do it. */
+export function listed(text: string | Buffer): Name[] {
+  const folder = newFolder();
+  git(folder, 'init', '--quiet');
+  mkdirSync(join(folder, '.autobuild'));
+  writeFileSync(join(folder, '.autobuild/private-names.txt'), text);
+  return readNames(folder);
 }

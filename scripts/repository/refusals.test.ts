@@ -28,6 +28,18 @@ describe('an answer of GitHub that does not help', () => {
       'GitHub gave an answer that this script cannot read.',
     ],
     [
+      'a sign-in that is not accepted anymore',
+      'GET user',
+      { status: 401, text: said('Bad credentials') },
+      'Nobody is signed in to GitHub on this computer.',
+    ],
+    [
+      'a sign-in that ends in the middle',
+      `GET ${REPOSITORY}`,
+      { status: 401, text: said('Bad credentials') },
+      'Nobody is signed in to GitHub on this computer.',
+    ],
+    [
       'an account that is blocked',
       'GET user',
       { status: 403, text: said('Suspended') },

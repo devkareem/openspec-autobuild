@@ -56,6 +56,8 @@ describe('Private things are found before a push', () => {
     expect(shown).toContain('Commits that exist keep their address.');
     expect(shown).toContain('set a budget of 0 dollars');
     expect(out).toContain('Nothing was pushed.');
+    // The first push connects it, so nobody has to do that by hand.
+    expect(out).not.toContain('not connected');
     expect(branchesOf(gitHub.address)).toEqual([]);
     expect(git(folder, 'remote')).toBe('');
   });
@@ -230,7 +232,7 @@ describe('Private things are found before a push', () => {
     chmodSync(hook, 0o755);
     const { code, err } = await gitHub.setUp(folder, 'no', 'yes');
     expect(code).toBe(1);
-    expect(err).toMatch(/^Git could not send main\. It says:\n/);
+    expect(err).toMatch(/^Git could not do "git push" in .+ It says:\n/);
     expect(err).toContain('GH007: Your push would publish a private email address.');
     expect(err).toMatch(/\nNext: What was made before stays\. .+goes on with the first push\.\n$/);
     // It does go on.

@@ -86,11 +86,15 @@ describe('A visitor finds the way', () => {
     expect(first?.attributes.value).toMatch(
       /^\*\*Can somebody do harm with it\?\*\* Then do not write it here/,
     );
+    // The words of GitHub, from its page about private reports, read on 2026-12-29.
+    expect(first?.attributes.value).toContain('open the tab "Security and quality"');
     expect(first?.attributes.value).toContain('choose "Report a vulnerability"');
     const front = read('README.md');
     expect(front.indexOf('SECURITY.md')).toBeGreaterThan(0);
     expect(front.indexOf('SECURITY.md')).toBeLessThan(front.indexOf('choose a form'));
-    expect(read('SECURITY.md')).toContain('Choose "Report a vulnerability"');
+    expect(read('SECURITY.md')).toMatch(
+      /1\. Open the tab "Security and quality" .+\n2\. Choose "Report a vulnerability"/,
+    );
     // The button is only there when this setting is on.
     const { security } = JSON.parse(read('.github/repository.json')) as {
       security: Record<string, string>;

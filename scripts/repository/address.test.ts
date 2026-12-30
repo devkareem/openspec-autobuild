@@ -56,6 +56,11 @@ describe('the same repository on GitHub', () => {
     expect(isSame(one, await where('https://github.com/octocat/x.git')), address).toBe(false);
   });
 
+  it('is not found behind a name of SSH when there is no SSH that could say so', async () => {
+    const one = await whereIs(top, 'git@github-work:octocat/x.git', '');
+    expect(one).toEqual({ host: 'github-work', path: 'octocat/x' });
+  });
+
   it('never gives a name to SSH that SSH would take for an option', async () => {
     const one = await where('ssh://-oProxyCommand=calc/octocat/x.git');
     // The stand-in would say github.com to that.
@@ -70,8 +75,13 @@ it('the same folder is found in each way to write it', async () => {
     `${folder}/`,
     join(folder, '..', 'a remote (é)'),
     new URL(`file:///${folder.replaceAll('\\', '/').replace(/^\//, '')}`).href,
+    `file://localhost/${folder.replaceAll('\\', '/').replace(/^\//, '')}`,
   ];
   if (process.platform === 'win32') all.push(folder.toUpperCase(), folder.replaceAll('\\', '/'));
   for (const one of all) expect(isSame(await where(one), await where(folder)), one).toBe(true);
   expect(isSame(await where(newFolder('a remote (é)')), await where(folder))).toBe(false);
+});
+
+it('a folder on another computer is not looked for on this one', async () => {
+  expect(await where('file://server/share/x.git')).toEqual({ host: 'server', path: 'share/x' });
 });

@@ -1,4 +1,4 @@
-import { renameSync, rmSync } from 'node:fs';
+import { readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, put } from '../../test/helpers.js';
@@ -69,6 +69,164 @@ describe('one new commit instead of those with a private thing', () => {
     expect((await push(folder, '--force-with-lease', 'origin', 'work')).code).toBe(0);
   });
 
+  it('does not say to push the main branch with force', async () => {
+    const { folder } = await withSearch('');
+    git(folder, 'switch', '--quiet', 'main');
+    commit(folder, 'One', { 'a.txt': 'a' });
+    const { code, out } = await together(folder);
+    expect(code).toBe(0);
+    expect(out).not.toContain('--force');
+  });
+
+  // Every way in which Git waits for somebody. It is Git that knows, and not one file that we look for.
+  const both = (folder: string) => {
+    commit(folder, 'Mine', { 'a.txt': 'mine\n' });
+    git(folder, 'switch', '--quiet', '-c', 'side', 'main');
+    const theirs = commit(folder, 'Theirs', { 'a.txt': 'theirs\n' });
+    git(folder, 'switch', '--quiet', 'work');
+    return theirs;
+  };
+  const tried = (folder: string, ...args: string[]) => {
+    try {
+      git(folder, ...args);
+    } catch {
+      // Git ends with an error when it finds a conflict.
+    }
+  };
+  it.each<[string, (folder: string) => void]>([
+    [
+      'a merge with a conflict',
+      (folder) => {
+        both(folder);
+        tried(folder, 'merge', 'side');
+      },
+    ],
+    [
+      'a merge that waits for its commit',
+      (folder) => {
+        commit(folder, 'Mine', { 'b.txt': 'b' });
+        git(folder, 'switch', '--quiet', '-c', 'side', 'main');
+        commit(folder, 'Theirs', { 'c.txt': 'c' });
+        git(folder, 'switch', '--quiet', 'work');
+        tried(folder, 'merge', '--no-commit', '--no-ff', 'side');
+      },
+    ],
+    [
+      'a squash with a conflict',
+      (folder) => {
+        both(folder);
+        tried(folder, 'merge', '--squash', 'side');
+      },
+    ],
+    [
+      'a cherry-pick with a conflict',
+      (folder) => {
+        tried(folder, 'cherry-pick', both(folder));
+      },
+    ],
+    [
+      'a revert with a conflict',
+      (folder) => {
+        const old = commit(folder, 'One', { 'a.txt': 'one\n' });
+        commit(folder, 'Two', { 'a.txt': 'two\n' });
+        tried(folder, 'revert', '--no-edit', old);
+      },
+    ],
+    [
+      'a rebase with a conflict',
+      (folder) => {
+        both(folder);
+        tried(folder, 'rebase', 'side');
+      },
+    ],
+    [
+      'a stash with a conflict',
+      (folder) => {
+        commit(folder, 'One', { 'a.txt': 'one\n' });
+        put(join(folder, 'a.txt'), 'two\n');
+        git(folder, 'stash', '--quiet');
+        commit(folder, 'Three', { 'a.txt': 'three\n' });
+        tried(folder, 'stash', 'pop');
+      },
+    ],
+    [
+      'a conflict without marks, because one side deleted the file',
+      (folder) => {
+        git(folder, 'switch', '--quiet', '-c', 'side', 'main');
+        git(folder, 'rm', '--quiet', 'package.json');
+        commit(folder, 'Without it');
+        git(folder, 'switch', '--quiet', 'work');
+        commit(folder, 'Mine', { 'package.json': '{ "type": "module" }\n' });
+        tried(folder, 'merge', '--squash', 'side');
+      },
+    ],
+    [
+      'a conflict that somebody forgot in a file',
+      (folder) => {
+        both(folder);
+        tried(folder, 'merge', '--squash', 'side');
+        git(folder, 'add', 'a.txt');
+      },
+    ],
+  ])('waits as well for %s', async (_, begin) => {
+    const { folder } = await withSearch('');
+    begin(folder);
+    // A new file shows if anything was touched before the refusal.
+    put(join(folder, 'new.txt'), 'new');
+    const state = () =>
+      ['rev-parse HEAD', 'status --porcelain=v2', 'ls-files --stage']
+        .map((one) => git(folder, ...one.split(' ')))
+        .join('\n');
+    const before = state();
+    const { code, out, err } = await together(folder);
+    expect({ code, out }).toEqual({ code: 1, out: '' });
+    expect(err).toMatch(/\nNext: /);
+    expect(state()).toBe(before);
+  });
+
+  it('takes in what somebody solved, and nothing waits then', async () => {
+    const { folder } = await withSearch('');
+    tried(folder, 'cherry-pick', both(folder));
+    put(join(folder, 'a.txt'), 'both\n');
+    git(folder, 'add', 'a.txt');
+    const { code, out } = await together(folder);
+    expect(code).toBe(0);
+    // It was never pushed, so nobody has to push with force.
+    expect(out).not.toContain('--force-with-lease');
+    expect(git(folder, 'show', 'HEAD:a.txt')).toBe('both\n');
+    expect(git(folder, 'status')).not.toContain('cherry-pick');
+  });
+
+  it('leaves the list of private names out, and on this computer', async () => {
+    const { folder, remote } = await withSearch(NAMES);
+    git(folder, 'add', '--force', '.autobuild/private-names.txt');
+    commit(folder, 'x', { 'a.txt': 'a' });
+    const err = await stopped(folder, remote);
+    expect(err).toContain(
+      '1 private thing was found:\n  .autobuild/private-names.txt: the list of private names itself',
+    );
+    expect(err).toContain('git rm --cached .autobuild/private-names.txt');
+    expect(err).not.toContain('Remove it from your files');
+    // With the first half of the advice or without it.
+    expect((await together(folder)).code).toBe(0);
+    expect(git(folder, 'ls-files', '.autobuild')).toBe('');
+    expect(readFileSync(join(folder, '.autobuild/private-names.txt'), 'utf8')).toBe(NAMES);
+    const { code, err: why } = await push(folder, 'origin', 'work');
+    expect(code, why).toBe(0);
+  });
+
+  it('shows the words of Git when it does not know who somebody is', async () => {
+    const { folder } = await withSearch('');
+    commit(folder, 'One', { 'a.txt': 'a' });
+    for (const name of ['user.name', 'user.email']) git(folder, 'config', '--unset', name);
+    git(folder, 'config', 'user.useConfigOnly', 'true');
+    const { code, err } = await together(folder);
+    expect(code).toBe(1);
+    expect(err).toMatch(/^Git could not do "git commit-tree" in .+ It says:\n/);
+    expect(err).toContain('git config --global user.email');
+    expect(err).toMatch(/\nNext: Repair what Git says there/);
+  });
+
   it('changes nothing when it cannot be right', async () => {
     const { folder } = await withSearch('');
     commit(folder, 'One', { 'a.txt': 'a' });
@@ -83,13 +241,6 @@ describe('one new commit instead of those with a private thing', () => {
     };
     await refused([], /^The new commit needs a text\./);
     await refused(['one', 'two'], /^The new commit needs a text\./);
-    // In the middle of a merge.
-    git(folder, 'switch', '--quiet', '-c', 'side', 'HEAD~1');
-    commit(folder, 'Other', { 'a.txt': 'b' });
-    git(folder, 'switch', '--quiet', 'work');
-    expect(() => git(folder, 'merge', '--quiet', 'side')).toThrow();
-    await refused(['x'], /^A merge is not finished here/);
-    git(folder, 'merge', '--abort');
     git(folder, 'switch', '--quiet', '--detach');
     await refused(['x'], /^You are not on a branch/);
     // The main branch got a new history, and this branch comes from the old one.

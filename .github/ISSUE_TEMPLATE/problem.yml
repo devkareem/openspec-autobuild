@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Can somebody do harm with it?** Then do not write it here, because everybody can read this. Close this form, open the tab "Security" of this repository, and choose "Report a vulnerability". Only the owner sees that. `SECURITY.md` says more.
+        **Can somebody do harm with it?** Then do not write it here, because everybody can read this. Close this form, open the tab "Security and quality" of this repository, and choose "Report a vulnerability". Only the owner sees that. `SECURITY.md` says more.
 
         **Before you paste anything:** logs and pictures often show names of projects and people, folders of your computer, mail addresses and keys. Remove them first. GitHub keeps older versions of what you write.
   - type: textarea

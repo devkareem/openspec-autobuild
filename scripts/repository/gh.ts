@@ -73,7 +73,7 @@ export class GitHub {
     );
     const [, code, text = ''] =
       /^HTTP\/\S+ (\d{3})[\s\S]*?\r?\n\r?\n([\s\S]*)$/.exec(answer.out) ?? [];
-    if (code === '401' || (code === undefined && answer.code === 4))
+    if (code === '401' || answer.code === 4)
       throw new Problem('Nobody is signed in to GitHub on this computer.', SIGN_IN);
     if (code === undefined)
       throw new Problem(

@@ -8,11 +8,11 @@ import { oneLine, Problem } from '../../src/messages/index.ts';
 import { addressesOf, isGitHub, isSame, whereIs } from './address.ts';
 import { lookForNames } from './forms.ts';
 import { GitHub, isTree, reasonOf, textOf, treeOf, type Json, type Tree } from './gh.ts';
-import { commitOf, git, GitProblem, MAIN, topOf, withoutSignIn } from './git.ts';
+import { commitOf, git, LongProblem, MAIN, topOf, withoutSignIn } from './git.ts';
 import { asLine, commitsOf, peopleOf } from './history.ts';
 import { FIRST_PUSH, hookState, turnOn } from './hook.ts';
 import { readNames } from './private-things.ts';
-import { explain, judge, nextFor, plural, summary, wereFound } from './judge.ts';
+import { explain, judge, listOf, nextFor, plural, summary } from './judge.ts';
 import {
   compare,
   FILE,
@@ -195,6 +195,11 @@ class SetUp {
     const late = !isThere;
     if (late) isThere = await this.#firstPush(place, account);
     if (late || reply.status === 404) await this.#rule(place, isThere);
+    // Without a remote, nothing here says why no push is offered.
+    if (isThere && !originOf(this.#top))
+      say(
+        `\nThis copy is not connected with it. To connect it, run: git remote add origin ${textOf(place.about.clone_url)}`,
+      );
     say(this.#changes ? '\nDone.' : '\nNothing was changed.');
   }
 
@@ -414,7 +419,8 @@ class SetUp {
     const verdict = judge(top, [{ name: `refs/heads/${MAIN}`, id: commit }], names);
     if (verdict.findings.length)
       throw new LongProblem(
-        `Nothing was pushed, because ${wereFound(verdict.findings)}`,
+        `Nothing was pushed, because ${plural(verdict.findings.length, 'private thing')} ${verdict.findings.length === 1 ? 'was' : 'were'} found:`,
+        [listOf(verdict.findings)],
         `Go to the branch ${MAIN}. ${nextFor(verdict.findings).join(' ')}`,
       );
     say(summary(verdict));
@@ -491,13 +497,10 @@ class SetUp {
         { env: { [FIRST_PUSH]: commit } },
       );
     } catch (error) {
-      if (!(error instanceof GitProblem)) throw error;
-      const said = error.said
-        .split('\n')
-        .filter((line) => line.trim())
-        .map((line) => `  ${oneLine(withoutSignIn(line.trimEnd()))}`);
+      if (!(error instanceof LongProblem)) throw error;
       throw new LongProblem(
-        `Git could not send ${MAIN}. It says:\n${said.join('\n')}`,
+        error.message,
+        error.lines,
         'What was made before stays. Repair the reason, and start this script again. It goes on with the first push.',
       );
     }
@@ -552,9 +555,6 @@ class SetUp {
   }
 }
 
-/** A problem with a list or with the words of Git. Each of its lines is safe to show already. */
-class LongProblem extends Problem {}
-
 function placeOf(body: Json, owner: string, name: string): Place {
   if (!isTree(body) || typeof body.full_name !== 'string')
     throw new Problem(
@@ -570,10 +570,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     await new SetUp(topOf(process.cwd()), person).start();
   } catch (error) {
-    if (error instanceof LongProblem) {
-      console.error(`${error.message}\nNext: ${error.next}`);
-      process.exitCode = 1;
-    } else explain(error);
+    explain(error);
   } finally {
     person.close();
   }

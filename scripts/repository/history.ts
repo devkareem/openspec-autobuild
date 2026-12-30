@@ -109,7 +109,8 @@ export function* headsOf(
 
 export interface Tag {
   name: string;
-  tagger: Person | undefined;
+  /** Old tags have none. Then both texts are empty. */
+  tagger: Person;
   message: string;
   /** A tag can point at another tag. */
   object: string;
@@ -124,7 +125,7 @@ export function tagOf(folder: string, id: string): Tag | undefined {
   const [, name = '', mail = ''] = /^(.*?) ?<([^>]*)>/.exec(line('tagger')) ?? [];
   return {
     name: line('tag'),
-    tagger: name || mail ? { name, mail } : undefined,
+    tagger: { name, mail },
     message: text.slice(head.length),
     object: line('object'),
   };

@@ -77,7 +77,10 @@ describe('what the main branch there shows already', () => {
       input: `refs/heads/work ${id} refs/heads/work ${'0'.repeat(40)}\n`,
     });
     expect(code).toBe(1);
-    expect(err).toContain(`Nothing was pushed, because ${remote} did not say what it has.`);
+    expect(err).toContain(
+      `Nothing was pushed, because ${remote} did not say what it has.\n  fatal: `,
+    );
+    expect(err).toContain('does not appear to be a git repository');
     expect(err).toContain('Next: See if this works, and then push again: git ls-remote origin\n');
   });
 

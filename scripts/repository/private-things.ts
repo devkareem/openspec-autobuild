@@ -3,15 +3,14 @@ import { isUtf8 } from 'node:buffer';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { Problem } from '../../src/messages/index.ts';
-import { formOf, general, look, lookForNames, named, plain, type Name } from './forms.ts';
+import { formOf, look, lookForNames, type Hit, type Name } from './forms.ts';
 import { git } from './git.ts';
 
 /** Where the list of private names is expected. Git ignores this folder. */
 export const LIST = '.autobuild/private-names.txt';
 
 /** The two bytes at the start of UTF-16 say which half of each letter comes first. */
-const hasMark = (content: Buffer) =>
-  (content[0] === 0xff && content[1] === 0xfe) || (content[0] === 0xfe && content[1] === 0xff);
+const hasMark = (content: Buffer) => ['fffe', 'feff'].includes(content.toString('hex', 0, 2));
 
 const swapped = (content: Buffer) =>
   Buffer.from(content.subarray(0, content.length - (content.length % 2))).swap16();
@@ -22,27 +21,18 @@ function decode(content: Buffer): string {
   return (content[0] === 0xff ? content : swapped(content)).toString('utf16le', 2);
 }
 
-function withLines(text: string, names: readonly Name[]): { what: string; line: number }[] {
-  const all = plain(text);
-  let [line, next] = [1, all.indexOf('\n')];
-  return look(all, names).map(({ what, index }) => {
-    for (; next !== -1 && next < index; next = all.indexOf('\n', next + 1)) line++;
-    return { what, line };
-  });
-}
-
 /** Everything private in a file. Not `readable` means that a person has to look at it too. */
 export function lookInFile(
   content: Buffer,
   names: readonly Name[],
-): { hits: { what: string; line?: number }[]; readable: boolean } {
+): { hits: (Omit<Hit, 'line'> & { line?: number })[]; readable: boolean } {
   const text = decode(content);
   if (!text.includes('\0')) {
-    const hits = withLines(text, names);
+    const hits = look(text, names);
     const isSure = hasMark(content) || isUtf8(content);
     // Older programs on Windows write a letter with an accent as one byte, most often in this way.
     if (!isSure)
-      for (const hit of withLines(new TextDecoder('windows-1252').decode(content), names))
+      for (const hit of look(new TextDecoder('windows-1252').decode(content), names))
         if (!hits.some(({ what, line }) => what === hit.what && line === hit.line)) hits.push(hit);
     return { readable: isSure, hits };
   }
@@ -50,7 +40,7 @@ export function lookInFile(
   // Inside of it, each letter can have an empty byte next to it. Other empty bytes end a text.
   const dense = text.replace(/([\x20-\x7e])\0(?=[\x20-\x7e](?:[^\x20-\x7e]|$))/g, '$1');
   const words = (dense.match(/[\x20-\x7e]{8,}/g) ?? []).join('\n');
-  const found = [...named(plain(dense), names), ...general(plain(words))].map(({ what }) => what);
+  const found = [...lookForNames(dense, names), ...look(words, []).map(({ what }) => what)];
   // It can also be a text in UTF-16 without a mark at its start, in a script without these letters.
   for (const wide of [content, swapped(content)])
     for (const what of lookForNames(wide.toString('utf16le'), names))
@@ -75,7 +65,7 @@ export function readNames(top: string): Name[] {
   const list = decode(content).replace(/^\ufeff/, '');
   // Older programs on Windows write one byte for each letter, and which letter it is depends on the
   // computer. A wrong guess would look for another name, and then say that nothing was found.
-  if ((!hasMark(content) && !isUtf8(content)) || /[\0\ufffd]/.test(list))
+  if (/[\0\ufffd]/.test(list))
     throw new Problem(
       `The list of private names in ${file} is not saved as UTF-8, so its letters cannot be read for sure.`,
       'Save it again as UTF-8, and look at each name with an accent. In an editor, choose "UTF-8" when you save it. In PowerShell, add: -Encoding utf8',

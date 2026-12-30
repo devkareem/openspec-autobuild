@@ -29,9 +29,9 @@ const URL_FORM = /^([a-z][a-z0-9+.-]*):\/\/(?:[^/]*@)?(\[[^\]]*\]|[^/:]*)(?::\d*
 const SHORT_FORM = /^(?:[^/@:]*@)?(\[[^\]]*\]|[^/\\:@]{2,}):(?!:)(.*)$/;
 
 /** What SSH takes a name for, from the settings of the person. It connects to nobody for that. */
-async function realHost(top: string, host: string, ssh: string | undefined): Promise<string> {
+async function realHost(top: string, host: string, ssh: string): Promise<string> {
   // A name that begins with "-" would be an option.
-  if (ssh === undefined || !/^\w[\w.-]*$/.test(host)) return host;
+  if (!ssh || !/^\w[\w.-]*$/.test(host)) return host;
   const { out } = await run(ssh, ['-G', host], { cwd: top });
   return /^hostname (\S+)/m.exec(out)?.[1] ?? host;
 }
@@ -45,11 +45,12 @@ const folder = (path: string): Where => {
 export async function whereIs(
   top: string,
   address: string,
-  ssh = findOnPath('ssh'),
+  ssh = findOnPath('ssh') ?? '',
 ): Promise<Where> {
   const [, scheme = '', urlHost = '', urlPath = ''] = URL_FORM.exec(address) ?? [];
-  if (scheme.toLowerCase() === 'file' && !urlHost) return folder(fileURLToPath(address));
-  const [, shortHost = '', shortPath = ''] = scheme ? [] : (SHORT_FORM.exec(address) ?? []);
+  if (/^file$/i.test(scheme) && /^(?:localhost)?$/i.test(urlHost))
+    return folder(fileURLToPath(address));
+  const [, shortHost = '', shortPath = ''] = SHORT_FORM.exec(address) ?? [];
   const written = (urlHost || shortHost).toLowerCase().replace(/\.$/, '');
   if (!written) return folder(resolve(top, address));
   const bySsh = !scheme || /ssh/i.test(scheme);
@@ -66,12 +67,8 @@ export async function whereIs(
 /** Also www.github.com, and ssh.github.com for networks that block the usual way. */
 export const isGitHub = ({ host }: Where) => /^(?:.+\.)?github\.com$/.test(host);
 
-/** GitHub and the folders of Windows do not know a difference between a and A. */
+/** GitHub does not know a difference between a and A. A folder has the one spelling that its system says. */
 const plain = (where: Where) =>
-  isGitHub(where)
-    ? `github.com ${where.path}`.toLowerCase()
-    : where.host || process.platform !== 'win32'
-      ? `${where.host} ${where.path}`
-      : ` ${where.path}`.toLowerCase();
+  isGitHub(where) ? `github.com ${where.path}`.toLowerCase() : `${where.host} ${where.path}`;
 
 export const isSame = (one: Where, other: Where) => plain(one) === plain(other);

@@ -12,9 +12,12 @@ import { explain } from './judge.ts';
 /** Holds the commit that the owner said yes to. Only the script for GitHub sets it. */
 export const FIRST_PUSH = 'AUTOBUILD_FIRST_PUSH';
 
-const HOOK = `#!/bin/sh
-# Made by "pnpm hook:on". Git runs this before each push. It looks for private things in everything that
-# would be sent, and refuses the main branch. To turn it off, delete this file.
+/** Who made the file. A later version of this script knows it by this line, and writes it anew. */
+const MARK = '#!/bin/sh\n# Made by "pnpm hook:on". ';
+
+const HOOK = `${MARK}Git runs this before each push. It looks for private things in everything that
+# would be sent, and refuses the main branch. To turn it off, delete this file. Do not change it, because
+# "pnpm hook:on" writes it anew.
 search=scripts/repository/before-push.ts
 if ! [ -f "$search" ]; then
   echo 'Nothing was pushed, because this branch does not have the search for private things.' >&2
@@ -32,33 +35,35 @@ exec node "$search" "$@"
 const fileOf = (top: string) =>
   resolve(top, git(top, ['rev-parse', '--git-path', 'hooks/pre-push']));
 
-/** On, off, or the reason why it cannot be turned on here. */
+/** On, off, or the reason why it cannot be turned on here. Only Git says where it looks for hooks. */
 export function hookState(top: string): 'on' | 'off' | Problem {
-  const elsewhere = git(top, ['config', '--get', 'core.hooksPath'], { allow: [1] });
-  if (elsewhere)
-    return new Problem(
-      `Git takes its hooks from ${elsewhere} here, because of the setting core.hooksPath, so the search was not turned on.`,
-      `If you do not need that setting, remove it, with: git config --unset core.hooksPath, and try again. Or keep it, and run this yourself before each push: pnpm search:private`,
-    );
   const file = fileOf(top);
+  if (file !== resolve(top, git(top, ['rev-parse', '--git-common-dir']), 'hooks/pre-push'))
+    return new Problem(
+      `Git looks for hooks in ${dirname(file)} here, and not in this repository, because of the setting core.hooksPath. So the search was not turned on.`,
+      'If you do not need that setting, remove it, with: git config --unset core.hooksPath, and try again. Or keep it, and run this yourself before each push: pnpm search:private',
+    );
   if (!existsSync(file)) return 'off';
-  if (readFileSync(file, 'utf8') !== HOOK)
+  const text = readFileSync(file, 'utf8');
+  if (!text.startsWith(MARK))
     return new Problem(
       `This copy has a pre-push hook of its own in ${file}, and Git runs only one, so the search was not turned on.`,
       'Move that file away if you do not need it, and try again. Or keep it, and run this yourself before each push: pnpm search:private',
     );
   // Git on Linux and macOS passes over a hook that may not be started, and pushes all the same.
-  return process.platform === 'win32' || (statSync(file).mode & 0o111) !== 0 ? 'on' : 'off';
+  const mayStart = process.platform === 'win32' || (statSync(file).mode & 0o111) !== 0;
+  return text === HOOK && mayStart ? 'on' : 'off';
 }
 
-/** Says where the file is, or nothing when it was there already. Never writes over another file. */
+/** Says where the file is, or nothing when it was right already. Never writes over the file of somebody else. */
 export function turnOn(top: string): string | undefined {
   const state = hookState(top);
   if (state instanceof Problem) throw state;
   if (state === 'on') return undefined;
   const file = fileOf(top);
   mkdirSync(dirname(file), { recursive: true });
-  if (!existsSync(file)) writeFileSync(file, HOOK, { flag: 'wx' });
+  // A file that is there now has the mark. One that somebody makes in this moment stops this.
+  writeFileSync(file, HOOK, { flag: existsSync(file) ? 'w' : 'wx' });
   chmodSync(file, 0o755);
   return file;
 }

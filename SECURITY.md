@@ -6,7 +6,7 @@ This program lets a coding agent work on a computer without a person. So a mista
 
 Please do not use the public forms for this.
 
-1. Open the tab "Security" at the top of this repository on GitHub.
+1. Open the tab "Security and quality" at the top of this repository on GitHub. On a small screen it is in the menu "…" there.
 2. Choose "Report a vulnerability". You need an account at GitHub.
 3. Say what somebody could do with it, and how you noticed. Use a made-up project, and leave out private names, folders and keys.
 

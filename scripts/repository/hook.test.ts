@@ -93,16 +93,17 @@ describe('turning the search on', () => {
     expect(out).toContain('This is the first push.');
   });
 
-  it.each(['.githooks', './.git/hooks', 'elsewhere'])(
-    'is never claimed while Git takes its hooks from core.hooksPath %s',
+  it.each(['.githooks', 'elsewhere', '', '/'])(
+    'is never claimed while Git looks for hooks somewhere else, with core.hooksPath "%s"',
     async (path) => {
       const folder = project();
       mkdirSync(join(folder, 'elsewhere'));
       git(folder, 'config', 'core.hooksPath', path);
       const { code, err } = await script(folder, 'hook.ts');
       expect(code).toBe(1);
-      expect(err).toContain('because of the setting core.hooksPath');
-      expect(git(folder, 'config', 'core.hooksPath').trim()).toBe(path);
+      expect(err).toMatch(/^Git looks for hooks in .+ because of the setting core\.hooksPath/);
+      expect(err).toContain('git config --unset core.hooksPath');
+      expect(git(folder, 'config', '--get', 'core.hooksPath').trim()).toBe(path);
       expect(existsSync(file(folder))).toBe(false);
     },
   );
@@ -145,9 +146,28 @@ describe('turning the search on', () => {
     },
   );
 
-  it('is not on anymore after somebody changed its file', async () => {
-    const { folder } = await withSearch(NAMES);
-    writeFileSync(file(folder), `${readFileSync(file(folder), 'utf8')}exit 0\n`);
-    expect((await script(folder, 'hook.ts')).code).toBe(1);
+  it('is on when core.hooksPath is only another way to write the usual folder', async () => {
+    const { folder, remote } = await off();
+    git(folder, 'config', 'core.hooksPath', './.git/hooks');
+    expect((await script(folder, 'hook.ts')).code).toBe(0);
+    expect(await stopped(folder, remote)).toContain('x.txt, line 1: the name');
+  });
+
+  it.each([
+    ['an older text', (text: string) => text.replace('would be sent', 'is sent')],
+    [
+      'something that lets every push through',
+      (text: string) => text.replace('exec node', 'exit 0\nexec node'),
+    ],
+  ])('brings its own file up to date when it has %s', async (_, change) => {
+    const { folder, remote } = await off();
+    expect((await script(folder, 'hook.ts')).code).toBe(0);
+    const right = readFileSync(file(folder), 'utf8');
+    writeFileSync(file(folder), change(right));
+    const { code, out } = await script(folder, 'hook.ts');
+    expect(code).toBe(0);
+    expect(out).toContain('From now on, each push');
+    expect(readFileSync(file(folder), 'utf8')).toBe(right);
+    expect(await stopped(folder, remote)).toContain('x.txt, line 1: the name');
   });
 });

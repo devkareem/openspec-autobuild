@@ -151,6 +151,18 @@ describe('Nothing happens on GitHub without a yes', () => {
     }
   });
 
+  it('says when this copy is not connected with the repository, and how to connect it', async () => {
+    const { folder, gitHub } = await finished();
+    git(folder, 'remote', 'remove', 'origin');
+    const { code, out } = await gitHub.setUp(folder);
+    expect(code).toBe(0);
+    expect(out).toContain(
+      `This copy is not connected with it. To connect it, run: git remote add origin ${gitHub.state.address}`,
+    );
+    git(folder, 'remote', 'add', 'origin', gitHub.state.address);
+    expect((await gitHub.setUp(folder)).out).not.toContain('not connected');
+  });
+
   it('asks nothing when "origin" is another place than the repository on GitHub', async () => {
     for (const gitHub of [emptyOnGitHub(), new PlayedGitHub()]) {
       const folder = project();

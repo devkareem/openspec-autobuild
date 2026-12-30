@@ -109,7 +109,12 @@ describe('Private things are found before a push', () => {
     const { folder, remote } = await ready('# nobody\n');
     git(folder, 'add', '--force', '.autobuild/private-names.txt');
     commit(folder, 'Add the list');
-    expect(await stopped(folder, remote)).toContain('a list of private names itself');
+    expect(await stopped(folder, remote)).toContain('the list of private names itself');
+    // A copy of it with another name is found too.
+    commit(folder, 'x', { 'docs/private-names old.txt': '# nobody\n' });
+    expect(await stopped(folder, remote)).toContain(
+      'docs/private-names old.txt: a list of private names itself',
+    );
   });
 
   it('does not push without the list, and says how to make it', async () => {
@@ -176,7 +181,8 @@ describe('Private things are found before a push', () => {
       'The search cannot read all of this file, such as what a picture shows. Look at it yourself: picture.png',
     );
     expect(branchesOf(remote)).toEqual(['refs/heads/main', 'refs/heads/work']);
-    // It can be deleted again. Nothing is sent then.
+    // It can be deleted again. Nothing is sent then, also when something private is here.
+    commit(folder, 'x', { 'x.txt': 'Blue Heron' });
     expect((await push(folder, 'origin', '--delete', 'work')).code).toBe(0);
   });
 });

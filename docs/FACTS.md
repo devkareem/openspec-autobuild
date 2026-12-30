@@ -63,7 +63,8 @@ Tested on 2026-12-29 with Git 2.47.0 on Windows and in a Linux container.
 | After the merge of a signed tag, the head of the commit holds the whole tag, with its text and who made it. `git log` does not show it | Read: https://git-scm.com/docs/gitformat-signature |
 | `ssh -G <name>` prints which computer a name from the settings of SSH stands for, and connects to nobody | Tested with OpenSSH 9.9 |
 | `Set-Content` of Windows PowerShell 5.1 writes one byte for each letter unless `-Encoding utf8` is given. So a name with an accent is not UTF-8 | Tested |
-| `core.hooksPath` replaces the hooks in `.git/hooks`. Git runs those of one folder only, and says nothing about the others | Tested |
+| `core.hooksPath` replaces the hooks in `.git/hooks`. Git runs those of one folder only, and says nothing about the others. With an empty value it looks at the top of the drive. `git rev-parse --git-path hooks` says where it really looks | Tested |
+| During a conflict of `git cherry-pick`, `git revert`, `git stash pop` or `git merge --squash` there is no `MERGE_HEAD`. `git ls-files --unmerged` knows all of them | Tested |
 | The `git.exe` in the folder `mingw64\bin` of Git for Windows crashes with code 0xC0000005 at a hook when no `sh` is in PATH. The one in the folder `cmd` finds it by itself | Tested |
 | Node 22.20 starts a TypeScript file without a build when its imports end in `.ts` and it has only types that can be removed. This needs Node 22.18 or newer | Tested with 22.24.0, and read: https://nodejs.org/docs/latest-v22.x/api/typescript.html |
 
@@ -87,7 +88,7 @@ Read on 2026-12-29.
 | The message of a merge on GitHub has the number and the title of the proposed change, unless a setting says something else. So words from the website can get into the main branch | Read: https://docs.github.com/en/rest/repos/repos, at `merge_commit_title` and `merge_commit_message` |
 | A job from a shared workflow is called `<job that starts it> / <job>`, also as a required check | Seen in the public answers of GitHub for its own repository actions/setup-node |
 | The search for secrets runs by itself and for free in public repositories. Private ones of a person do not have it. For private ones of an organization it is part of a paid product | Read: https://docs.github.com/en/code-security/concepts/secret-security/about-secret-scanning |
-| Private reports of security problems work only in public repositories, and have to be turned on | Read: https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configuring-private-vulnerability-reporting-for-a-repository |
+| Private reports of security problems work only in public repositories, and have to be turned on. The button is in the tab "Security and quality" | Read: https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configuring-private-vulnerability-reporting-for-a-repository |
 | The mail address that GitHub gives out for commits is `<number>+<account>@users.noreply.github.com` for accounts since July 2017 | Read: https://docs.github.com/en/account-and-profile/reference/email-addresses-reference |
 | Steps of others should be pinned by the full fingerprint of a commit. A setting of the repository can demand it | Read: https://docs.github.com/en/actions/reference/security/secure-use and https://docs.github.com/en/rest/actions/permissions |
 | While GitHub Actions is turned off, the answer about its settings may have only `enabled` | Read: https://docs.github.com/en/rest/actions/permissions |

@@ -85,6 +85,14 @@ describe('another remote than the project', () => {
     );
   });
 
+  it('gets no advice that needs a main branch when it is empty', async () => {
+    const { folder } = await withSearch('Blue Heron\n');
+    const backup = emptyRemote();
+    git(folder, 'remote', 'add', 'backup', backup);
+    commit(folder, 'x', { 'x.txt': 'Blue Heron' });
+    expect(await stopped(folder, backup, 'backup', 'work')).not.toContain('git fetch');
+  });
+
   it('is the project when it is on GitHub', async () => {
     const { folder } = await withSearch('');
     const remote = emptyRemote();

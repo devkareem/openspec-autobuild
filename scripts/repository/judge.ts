@@ -2,7 +2,7 @@
 // GitHub and the script for the first push all ask here, so none of them can say something else.
 import { oneLine, Problem } from '../../src/messages/index.ts';
 import { hide, look, lookForNames, type Name } from './forms.ts';
-import { git } from './git.ts';
+import { git, LongProblem } from './git.ts';
 import {
   asLine,
   commitsOf,
@@ -13,10 +13,10 @@ import {
   type Commit,
   type Version,
 } from './history.ts';
-import { lookInFile } from './private-things.ts';
+import { LIST, lookInFile } from './private-things.ts';
 
 /** What has to change so that a finding goes away. */
-export type Kind = 'commit' | 'file' | 'author' | 'branch' | 'tag' | 'tagger';
+export type Kind = 'commit' | 'file' | 'list' | 'author' | 'branch' | 'tag' | 'tagger';
 
 export interface Finding {
   kind: Kind;
@@ -55,6 +55,10 @@ export class Findings {
     commit?: string,
   ) {
     const about = commit === undefined ? {} : { commit };
+    if (path === LIST) {
+      this.add('list', 'the list of private names itself', path, about);
+      return true;
+    }
     const shown = hide(path, names);
     for (const { what } of look(path, names))
       this.add(kind, what, `the name of the file ${shown}`, about);
@@ -110,15 +114,13 @@ function aroundTheCommits(top: string, sent: readonly Sent[], names: readonly Na
         what,
         `the name of the ${isTag ? 'tag' : 'branch'} ${shown}`,
       );
-    // Git takes only commits as a branch.
-    let tag = !full || full.startsWith('refs/heads/') ? undefined : tagOf(top, id);
-    for (; tag; tag = tagOf(top, tag.object)) {
+    for (let tag = tagOf(top, id); tag; tag = tagOf(top, tag.object)) {
       if (tag.name !== name)
         for (const { what } of look(tag.name, names))
           found.add('tag', what, `the name inside of the tag ${shown}`);
       for (const { what } of look(tag.message, names))
         found.add('tag', what, `the message of the tag ${shown}`);
-      for (const what of tag.tagger ? lookForNames(asLine(tag.tagger), names) : [])
+      for (const what of lookForNames(asLine(tag.tagger), names))
         found.add('tagger', what, `who made the tag ${shown}`);
     }
   }
@@ -199,6 +201,7 @@ const TOGETHER =
 const ADVICE: Record<Kind, string> = {
   file: 'Remove it from the files before you commit them.',
   commit: `Remove it from your files, and ${TOGETHER}. A new commit alone does not help, because the old ones are sent along.`,
+  list: `Take the list out of Git. It stays on your computer, where the search needs it: git rm --cached ${LIST}. If it is in a commit already, ${TOGETHER}.`,
   author: `Choose what your commits show, with: git config user.name "<name>" and git config user.email "<address>". Then ${TOGETHER}.`,
   branch:
     'Give the branch another name there, with: git push <remote> HEAD:refs/heads/<another name>.',
@@ -264,6 +267,7 @@ export function explain(error: unknown): void {
           message: `Something went wrong that this script did not expect: ${error instanceof Error ? error.message : String(error)}`,
           next: 'Try again. If it stays, report it with this message and what you did.',
         };
-  console.error(`${oneLine(message)}\nNext: ${oneLine(next)}`);
+  const lines = error instanceof LongProblem ? error.lines : [];
+  console.error([oneLine(message), ...lines, `Next: ${oneLine(next)}`].join('\n'));
   process.exitCode = 1;
 }

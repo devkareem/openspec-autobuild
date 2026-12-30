@@ -30,13 +30,20 @@ To search at any time, also what is not committed yet:
 pnpm search:private
 ```
 
-It says what the push would say. This is how it looks for something:
+It says what a push of your branch would say. Tags are searched when you push them. This is what it finds, also in the way that links, JSON, HTML, Markdown and the output of Git write it:
 
-- **A name from your list** is found everywhere, also inside of other words, in capital or small letters, and with any signs between its words. `Blue Heron` finds `blue-heron`, `com.blue.heron` and `myBlueHeronApp`. Write the spaces, because `blueheron` finds only that. Write each other way to spell it on a line of its own, such as one without accents.
-- **Keys** are found by the way that common ones begin, by random signs, or by a word such as `password` in front of them. A short password in the middle of a text is not found.
-- **Mail addresses** and **home folders** are found in all common forms.
+- **A name from your list**, everywhere, also inside of other words, in capital or small letters, and with any signs between its words. `Blue Heron` finds `blue-heron`, `com.blue.heron` and `myBlueHeronApp`.
+- **Mail addresses.**
+- **Home folders** with the name of a person, in a full path or one that begins with `..`.
+- **Keys**: those that begin like common ones, long random signs, and random signs of 16 or more behind a word such as `key`, `token` or `secret`.
+- **Passwords** with a letter and a number, of 8 signs or more, behind a word such as `password`, and those in an address.
 
-No search can read a picture. Look at each one yourself.
+It does not find these, so look for them yourself:
+
+- What a picture shows, and what is packed, such as in a ZIP file.
+- A name in another spelling. Write each one on a line of its own, such as one without accents. Write the spaces too, because `blueheron` on the list does not find `Blue Heron`.
+- A password of letters only, a short one, or one in the middle of a sentence.
+- A home folder inside of a folder of the project, such as in a list of the files of a backup.
 
 Your commits show your name and your mail address. GitHub gives out an address for this that shows nothing: turn on "Keep my email addresses private" at <https://github.com/settings/emails>, and set the address that it shows there with `git config user.email`.
 

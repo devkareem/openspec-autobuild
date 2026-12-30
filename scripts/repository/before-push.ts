@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { oneLine, Problem } from '../../src/messages/index.ts';
 import { addressesOf, isGitHub, isSame, whereIs } from './address.ts';
-import { commitOf, git, MAIN, topOf, withoutSignIn } from './git.ts';
+import { commitOf, git, LongProblem, MAIN, topOf, withoutSignIn } from './git.ts';
 import { FIRST_PUSH } from './hook.ts';
 import { asNext, explain, judge, nextFor, summary, wereFound } from './judge.ts';
 import { readNames } from './private-things.ts';
@@ -35,8 +35,9 @@ function ask(top: string, name: string, address: string): Remote {
     const [main = ''] = git(top, ['ls-remote', '--heads', address, branch], { env }).split('\t');
     return { name, address, main };
   } catch (error) {
-    throw new Problem(
-      `Nothing was pushed, because ${oneLine(withoutSignIn(address))} did not say what it has. ${error instanceof Error ? withoutSignIn(error.message) : ''}`,
+    throw new LongProblem(
+      `Nothing was pushed, because ${oneLine(withoutSignIn(address))} did not say what it has.`,
+      error instanceof LongProblem ? error.lines : [],
       `See if this works, and then push again: git ls-remote ${oneLine(withoutSignIn(name))}`,
     );
   }
@@ -46,8 +47,7 @@ function ask(top: string, name: string, address: string): Remote {
  * Is this where the project lives? That is "origin", everything on GitHub, and every other name or
  * address for the same place. Another remote, such as a copy on a disk, has no rules of its own.
  */
-async function isProject(top: string, name: string, address: string): Promise<boolean> {
-  if (name === 'origin') return true;
+async function isProject(top: string, address: string): Promise<boolean> {
   const there = await whereIs(top, address);
   if (isGitHub(there)) return true;
   for (const one of [
@@ -76,13 +76,12 @@ function protectFirstPush(sent: readonly Sent[], remote: Remote): void {
   if (main ? !isAgreed(main) : !remote.main)
     throw new Problem(
       `Nothing was pushed, because the branch ${MAIN} does not exist at ${oneLine(withoutSignIn(remote.address))} yet, and the first push shows the whole history.`,
-      `Let the script do the first push. It shows what others will see, and asks: pnpm github${remote.name === 'origin' ? '' : '. It works with the remote "origin", so this address has to be that remote.'}`,
+      `Let the script do the first push. It shows what others will see, and asks: pnpm github. It works with the remote "origin", so this address has to be that remote.`,
     );
 }
 
 /** The owner said yes to exactly this commit, and saw who wrote the commits. */
-const isAgreed = ({ remoteName, localId }: Sent) =>
-  remoteName === branch && process.env[FIRST_PUSH] === localId;
+const isAgreed = ({ localId }: Sent) => process.env[FIRST_PUSH] === localId;
 
 async function beforePush(name: string, address: string, lines: string): Promise<void> {
   const top = topOf(process.cwd());
@@ -97,7 +96,7 @@ async function beforePush(name: string, address: string, lines: string): Promise
     console.error('Nothing new is sent, so nothing was searched.');
     return;
   }
-  const project = await isProject(top, name, address);
+  const project = await isProject(top, address);
   if (project) protectMain(all, name);
   const remote = ask(top, name, address);
   if (project) protectFirstPush(all, remote);
@@ -109,7 +108,7 @@ async function beforePush(name: string, address: string, lines: string): Promise
       `Nothing was pushed, because ${oneLine(strange.remoteName)} is not a commit, and only commits can be searched.`,
       'Leave it out of the push.',
     );
-  const known = remote.main && commitOf(top, remote.main);
+  const known = commitOf(top, remote.main);
   const verdict = judge(
     top,
     sent.map(({ remoteName, localId }) => ({ name: remoteName, id: localId })),

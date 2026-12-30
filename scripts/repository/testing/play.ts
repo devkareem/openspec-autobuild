@@ -10,21 +10,9 @@ import { dirname, join } from 'node:path';
 import { expect, it } from 'vitest';
 import { git } from '../../../test/helpers.js';
 import { push, script, withSearch } from './project.js';
+import { at, NAMES, PLACES, SPELLINGS, THINGS } from './spellings.js';
 
 const FIRST = Number(process.env.RANDOM_SEED ?? 1);
-
-/** Everything private that the steps hide somewhere. */
-const PRIVATE = new RegExp(
-  [
-    String.raw`blue(?:[^\p{L}\p{N}]|%20)*heron`,
-    '田中太郎',
-    String.raw`maria(?:@|%40)heron\.com`,
-    'home/maria',
-    ['sk', 'ant', 'a1b2'].join('-'),
-  ].join('|'),
-  'iu',
-);
-const LIST = 'Blue Heron\n田中太郎\n';
 
 /** All that a repository has, by its id: contents, names of files, messages, and people. */
 function everythingIn(folder: string): Map<string, string> {
@@ -49,6 +37,8 @@ class Play {
   readonly folder: string;
   readonly remote: string;
   readonly steps: string[] = [];
+  /** What was hidden, exactly as it was written. Git says later if it arrived. */
+  readonly hidden: string[] = [];
   readonly #next: () => number;
   #count = 0;
 
@@ -70,16 +60,25 @@ class Play {
 
   number = () => ++this.#count;
 
-  name = () => this.one('Blue Heron', 'blue-heron', 'BlueHeron', 'com.blue.heron', '田中太郎様');
+  #hide(text: string): string {
+    this.hidden.push(text);
+    return text;
+  }
 
-  secret = () =>
-    this.one(
-      this.name(),
-      this.name(),
-      ['maria', 'heron.com'].join(this.one('@', '%40')),
-      ['', 'home', 'maria', 'x'].join('/'),
-      ['sk', 'ant', 'a1b2c3'].join('-'),
+  /** A name that can also be that of a file, a branch or a person. */
+  name = () =>
+    this.#hide(
+      this.one('Blue Heron', 'blue-heron', 'BlueHeron', 'com.blue.heron', '田中太郎様', 'Müller'),
     );
+
+  /** Anything private, in any way to write it, with anything around it. */
+  secret = () => {
+    const [thing, text] = this.one(...Object.entries(THINGS));
+    const [spelling, write] = this.one(...Object.entries(SPELLINGS));
+    const place = this.one(...PLACES);
+    this.steps.push(`(${thing}, ${spelling}, ${JSON.stringify(place)})`);
+    return at(place, this.#hide(write(text)));
+  };
 
   git = (...args: string[]) => git(this.folder, ...args);
 
@@ -91,21 +90,6 @@ class Play {
   commit(message = 'Fine', person = 'Test'): void {
     this.git('add', '--all');
     this.git('-c', `user.name=${person}`, 'commit', '--quiet', '--allow-empty', '-m', message);
-  }
-
-  /** Somebody else brings something into the main branch there. */
-  othersGoOn(): void {
-    const other = `${this.folder} of others ${this.number()}`;
-    git(this.folder, 'clone', '--quiet', this.remote, other);
-    writeFileSync(
-      join(other, `theirs${this.#count}.txt`),
-      this.one('theirs', 'theirs', this.secret()),
-    );
-    git(other, 'add', '--all');
-    const person = `user.name=${this.one('Test', 'Test', this.name())}`;
-    git(other, '-c', person, 'commit', '--quiet', '-m', this.one('Main', `Main ${this.secret()}`));
-    git(other, 'push', '--quiet', 'origin', 'HEAD:main');
-    rmSync(other, { recursive: true, force: true });
   }
 
   /** Steps that hide nothing. */
@@ -275,7 +259,7 @@ export function playEach(hidden: Hidden): void {
       return [places[(seed - 1) % places.length] ?? '', seed] as const;
     }),
   )('something private %s is treated right (seed %i)', async (where, seed) => {
-    const play = new Play(seed, await withSearch(LIST));
+    const play = new Play(seed, await withSearch(NAMES));
     const { folder, remote, steps } = play;
     const about = () => `seed ${seed}, private ${where}: ${steps.join(', ')}`;
     play.harmless();
@@ -299,10 +283,10 @@ export function playEach(hidden: Hidden): void {
     if (isNew) expect([...after.keys()].sort(), about()).toEqual([...before.keys()].sort());
     else
       for (const text of arrived(before, after))
-        expect(PRIVATE.exec(text)?.[0], about()).toBeUndefined();
+        for (const one of play.hidden) expect(text, about()).not.toContain(one);
     // 3. No message repeats it.
     const words = err.replace(/^(?:error|To|hint| [*!+ ]).*$/gm, '') + said.out + said.err;
-    expect(words, about()).not.toMatch(PRIVATE);
+    for (const one of play.hidden) expect(words, about()).not.toContain(one);
     // 4. The search said the same before, for everything that belongs to the branch.
     if (what[0] === 'work' && !where.includes('tag'))
       expect(said.code, `${about()}\n${said.out}${said.err}`).toBe(isNew ? 1 : 0);
