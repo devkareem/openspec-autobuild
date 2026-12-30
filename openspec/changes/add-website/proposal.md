@@ -1,28 +1,26 @@
 ## Why
 
-The program lets an agent work on somebody's computer for days. Nobody does that after reading a list of features. People need to see how the parts work together, what is checked, what can go wrong and what it looks like in the end. A text shows this badly, and a moving picture shows it well.
+`add-website-scenes` made a website that explains how a run works. It has no front page, its numbers are examples, and nobody can visit it. People decide in a few minutes if they let such a program onto their computer. They need one page that says what it does, what it looks like, what is proven and what is not.
 
 ## What Changes
 
-- Add a website that GitHub Pages publishes for free from this repository.
 - Front page: what it does, real pictures, start in a few commands, what is proven and what is not, safety, for whom it is and for whom not, results of our own builds, common questions.
-- A section "How it works" with animated 3D scenes that tell a run step by step, at the pace of the visitor.
-- Show the documents of the repository as pages, from the same files.
-- Work without tracking, without foreign servers, without movement and without a mouse.
+- Take the words of the scenes from the program and their numbers from a recorded run.
+- Publish the website for free with GitHub Pages from this repository.
 
-Out of scope: a domain of its own, more languages, a blog, videos, and a dashboard on the internet.
+Out of scope: the scenes and the pages for the documents (`add-website-scenes`), a domain of its own, more languages, a blog, videos, and a dashboard on the internet.
 
 Depends on open points 1, 2, 5 and 6 of docs/PRODUCT.md. Without the answers, the website can be built and looked at on this computer, but not published.
 
 ## Capabilities
 
 ### New Capabilities
-- `project-website`: explains the program on the internet, honestly and for everybody
-- `explainer-scenes`: shows a run as animated 3D scenes that a visitor steps through
-
-### Modified Capabilities
 
 None.
+
+### Modified Capabilities
+- `project-website`: gets its front page, and is published
+- `explainer-scenes`: words and numbers come from the program
 
 ## Impact
 

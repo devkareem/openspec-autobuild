@@ -82,22 +82,26 @@ What we want to do better: all questions first, proof instead of claims, live te
 | 1 | `add-project-scan` | The program itself, and the list of changes that are left | |
 | 2 | `set-up-github` | A private repository on GitHub, with checks on Windows, macOS and Linux | 1 |
 | 3 | `add-agent-sessions` | Run Claude Code without a person, through limits and crashes | 1 |
-| 4 | `add-safe-workspace` | Own copy, protection levels, only own programs are stopped | 2, 3 |
-| 5 | `add-build-plan` | Order, checks and approval in one file | 1, 4 |
-| 6 | `add-build-loop` | Build, check, fix, archive and commit each change | 5 |
-| 7 | `add-review-loop` | Independent reviews, stuck changes and second tries | 6 |
-| 8 | `add-live-testing` | Use the running project like a person, with evidence | 7 |
+| 4 | `add-codex-sessions` | Run a session with Codex too, under the same contract | 3 |
+| 5 | `add-website-scenes` | The website with the documents, and animated 3D scenes that explain a run | 2 |
+| 6 | `add-safe-workspace` | Own copy, protection levels, only own programs are stopped | 2, 3 |
+| 7 | `add-build-plan` | Order, checks and approval in one file | 1, 6 |
+| 8 | `add-build-loop` | Build, check, fix, archive and commit each change | 7 |
+| 9 | `add-review-loop` | Independent reviews, stuck changes and second tries | 8 |
+| 10 | `add-live-testing` | Use the running project like a person, with evidence | 9 |
 | | **Stop: build the trial project and one real project** | | |
-| 9 | `add-questions-first` | Ask everything before the start, and prove accounts and keys | 5, 8 |
-| 10 | `add-progress-dashboard` | The local dashboard and the written report, with pictures. `status` shows them too | 7, 8 |
-| 11 | `add-agent-skill` | Start it from every agent that OpenSpec supports | 9, 10 |
-| 12 | `add-codex-builder` | The second builder | 4, 7 |
-| 13 | `add-website` | A website on GitHub Pages that explains a run with animated 3D scenes | 2, 10, 11 |
-| 14 | `prepare-first-release` | Install with one command, on three systems, with documents. Last look before anything becomes public | 12, 13 |
+| 11 | `add-questions-first` | Ask everything before the start, and prove accounts and keys | 7, 10 |
+| 12 | `add-progress-dashboard` | The local dashboard and the written report, with pictures. `status` shows them too | 9, 10 |
+| 13 | `add-agent-skill` | Start it from every agent that OpenSpec supports | 11, 12 |
+| 14 | `add-codex-builder` | Codex as the builder or the reviewer of a run | 4, 6, 9 |
+| 15 | `add-website` | The front page with real pictures and numbers, published on GitHub Pages | 2, 5, 12, 13 |
+| 16 | `prepare-first-release` | Install with one command, on three systems, with documents. Last look before anything becomes public | 14, 15 |
+
+Changes that do not need each other can be built at the same time. `add-codex-sessions` and `add-website-scenes` were cut out of two later changes for this.
 
 ## Open points for the owner
 
-Only a small part is needed early: an account for the private repository of `set-up-github` (point 5). Nothing else stops the first eight changes.
+Only a small part is needed early: an account for the private repository of `set-up-github` (point 5). `add-codex-sessions` needs Codex, installed and signed in by the owner (point 4), and `add-website-scenes` needs a look at two drafts. Nothing else stops the changes before the stop.
 
 | # | Question | Recommendation |
 |---|---|---|
