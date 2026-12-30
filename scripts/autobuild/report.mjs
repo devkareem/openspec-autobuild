@@ -30,19 +30,24 @@ export const word = {
   done: 'finished',
   stuck: 'stuck',
   waiting: 'waits for another change',
+  asks: 'waits for your answer',
   building: 'in progress',
   pending: 'not started',
 };
 
 /** What happened to a problem. The script sets this, and not the session. */
 export const problemState = {
-  open: 'Still open',
+  open: 'Small problems, left on the list',
   worked: 'Worked on, and not reviewed again',
   fixed: 'Fixed, and seen by a later review',
 };
 
 /** Writes the page the owner reads first. */
-export function writeReport(changes, state) {
+export function writeReport(state) {
+  // Changes of an earlier plan come first, because they were built before.
+  const changes = [...new Set([...Object.keys(state.changes), ...(state.order ?? [])])]
+    .sort((a, b) => (state.order ?? []).indexOf(a) - (state.order ?? []).indexOf(b))
+    .map((name) => ({ name }));
   const of = (name) => state.changes[name] ?? { status: 'pending' };
   const having = (status) => changes.filter((c) => of(c.name).status === status);
   const part = (title, body) => (body ? `\n**${title}**\n\n${body}\n` : '');
@@ -65,7 +70,7 @@ export function writeReport(changes, state) {
 
 ${finished.length} of ${changes.length} changes are finished${stuck.length ? `, and ${stuck.length} stuck` : ''}.
 
-A change is finished when every task is ticked, every scenario has a test, all checks passed outside the session that built it, and a session that did not build it found nothing that breaks its specs.
+A change is finished when every task is ticked, every scenario has a test, all checks passed outside the session that built it, and a session that did not build it found nothing that breaks its specs. Smaller problems of the last review were not worked on. They are listed below, and you decide about them.
 
 | Change | State | Time | Reviews | Cost at API prices |
 |---|---|---|---|---|

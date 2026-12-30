@@ -8,7 +8,7 @@ import { watchDocker, wentDown } from './docker.mjs';
 import { whyNot } from './end.mjs';
 import { refusal } from './guard.mjs';
 import { family, programs, stopFamily } from './processes.mjs';
-import { newRepository, C } from './testing.mjs';
+import { newRepository } from './testing.mjs';
 
 beforeEach(newRepository);
 

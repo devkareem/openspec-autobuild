@@ -13,10 +13,11 @@ export const git = (...args) => {
 };
 
 /** Runs a command and keeps the end of what it prints. */
-export const command = (line, { minutes = 20 } = {}) =>
+export const command = (line, { minutes = 20, cwd } = {}) =>
   new Promise((resolve) => {
     const child = spawn(line, {
       shell: true,
+      cwd,
       windowsHide: true,
       env: { ...process.env, FORCE_COLOR: '0' },
     });
@@ -220,17 +221,18 @@ export async function runChecks(change, base, { say, run = command, linux = runI
     );
     return false;
   };
-  const simple = (name, line, again) => step(name, line, () => run(line), again);
+  const simple = (name, line) => step(name, line, () => run(line));
 
   if (!(await simple('install', 'pnpm install --frozen-lockfile'))) return report();
   await simple('format', 'pnpm format:check');
   await simple('specs', 'pnpm specs');
-  await simple('lint, types and tests', 'pnpm check', true);
+  // Several changes can be tested at the same time, so this has much more time than it needs alone.
+  await step('lint, types and tests', 'pnpm check', () => run('pnpm check', { minutes: 60 }), true);
   if (!failed.length)
     await step(
       'lint, types and tests on Linux',
       'pnpm autobuild:linux',
-      () => linux('pnpm check'),
+      () => linux('pnpm check', { minutes: 60 }),
       true,
     );
   return report();

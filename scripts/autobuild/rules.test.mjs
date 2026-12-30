@@ -3,9 +3,9 @@ import { rmSync } from 'node:fs';
 import { beforeEach, test } from 'node:test';
 import { runChecks } from './checks.mjs';
 import * as ask from './prompts.mjs';
-import { newRepository, git, put, finish, setup, normal } from './testing.mjs';
+import { newLane, git, put, finish, setup, normal } from './testing.mjs';
 
-beforeEach(newRepository);
+beforeEach(newLane);
 
 test('does not start without the list of private names', async () => {
   rmSync('.autobuild/private-names.txt');
@@ -62,9 +62,10 @@ test('every prompt has the boundaries and the notes of its change', () => {
     ask.implement(name),
     ask.fixChecks(name, 'x'),
     ask.fixProblems(name, 'x'),
-    ask.takeOver(name, 'x', 'y'),
-    ask.goOnWithStuck(name, { why: 'x', problems: 'y', conflicts: [] }),
-    ask.review(name, ''),
+    ask.takeOver(name, 'x', 'y', 'abc123'),
+    ask.goOnWithStuck(name, { why: 'x', problems: 'y', conflicts: ['z'], base: 'abc123' }),
+    ask.bringTogether(name, ['src/x.ts'], 'abc123'),
+    ask.review(name, '', 'abc123'),
   ];
   for (const text of all) {
     assert.match(text, /Boundaries of this run/);
