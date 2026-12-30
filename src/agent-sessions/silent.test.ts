@@ -86,11 +86,28 @@ describe('A silent session is stopped', () => {
     ]);
     const result = run.step(step);
     while (run.record.state.is !== 'waiting') await soon();
-    for (let i = 0; i < 5; i++) await clock.pass(LOOK);
+    // Each look counts for ten seconds at most, so this is much more than the one minute.
+    for (let i = 0; i < 20; i++) await clock.pass(LOOK);
     expect(run.record.state.is).toBe('waiting');
     give(script, 'the service answers');
     expect(await result).toMatchObject({ outcome: 'done' });
     expect(received()).toHaveLength(1);
+  });
+
+  it('but only for as long as the agent said that it waits', async () => {
+    // Claude Code says so before each short try, and a session can hang right after that.
+    const { clock, run, step, received } = setUp([
+      [{ waits: 'the service is busy', ms: 60_000 }, { waitFor: 'never' }],
+      done,
+    ]);
+    const result = run.step(step);
+    while (run.record.state.is !== 'waiting') await soon();
+    const from = clock.now();
+    await clock.passUntil(LOOK, () => run.record.sessions[0]?.parts[0]?.ended !== undefined);
+    expect(clock.now() - from).toBeGreaterThanOrEqual(120_000);
+    expect(await result).toMatchObject({ outcome: 'done', session: 1 });
+    expect(run.record.sessions[0]?.parts[0]?.reason).toContain('no sign of life');
+    expect(received()).toHaveLength(2);
   });
 
   it('and then the run pauses when the service does not come back', async () => {

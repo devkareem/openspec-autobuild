@@ -22,8 +22,22 @@ const HTML_NAMES: Record<string, string> = {
   ...{ '"': '&quot;', "'": '&apos;' },
 };
 
+/**
+ * How a quote is written inside of the same quotes: in Bash as '\'' or '"'"', and doubled in PowerShell, in
+ * SQL and in tables.
+ */
+const [SINGLE, DOUBLE, SOME] = ["(?:'|%27)", '(?:"|%22)', String.raw`(?:\\|%5[cC])`];
+const IN_QUOTES: Record<string, string[]> = {
+  "'": [
+    `${SINGLE}${SOME}{1,16}${SINGLE}${SINGLE}`,
+    `${SINGLE}${SOME}{0,16}${DOUBLE}${SINGLE}${SOME}{0,16}${DOUBLE}${SINGLE}`,
+    SINGLE + SINGLE,
+  ],
+  '"': [`${DOUBLE}${SOME}{0,16}${DOUBLE}`],
+};
+
 /** Backslashes, also in a link. Each JSON around another one doubles them, and shells use them too. */
-const BACKSLASH = String.raw`(?:\\|%5[cC])`;
+const BACKSLASH = SOME;
 
 /**
  * Every way in which programs commonly write one sign: as it is, in JSON also inside of JSON, in a link,
@@ -42,10 +56,14 @@ function waysToWrite(sign: string): string {
     units.map((unit) => `${some}u${inHex(unit, 4)}`).join(''),
   ];
   const plain = [
+    // Longer ways come before those that they begin with.
+    ...(IN_QUOTES[sign] ?? []),
     ...(sign === '\n' ? [String.raw`\r\n`, '%0[dD]%0[aA]'] : []),
     ...(sign === ' ' ? [String.raw`\+`] : []),
     Array.from(Buffer.from(sign), (byte) => `%${inHex(byte, 2)}`).join(''),
     ...(HTML_NAMES[sign] ? [HTML_NAMES[sign]] : []),
+    // Letters of other scripts, when a program took each byte for a letter.
+    ...(point > 0x7f ? [forPattern(Buffer.from(sign).toString('latin1'))] : []),
     `&#0*${point};`,
     `&#[xX]0*${inHex(point, 1)};`,
     // The last one, because it can be the beginning of another way, such as of %25.
@@ -129,6 +147,31 @@ export class Secrets {
         this.cleanAll(inner, own),
       ]),
     );
+  }
+
+  /**
+   * The same for the content of a file. Everything else in it stays as it is, to the byte. Windows
+   * PowerShell writes files with two bytes for each sign, so a value is also looked for in this form.
+   */
+  cleanBytes(bytes: Buffer): Buffer {
+    if (this.#pieces.length === 0) return bytes;
+    // Byte by byte, so that none gets lost, whatever the encoding is.
+    const inNarrow = this.#cleanAs(bytes, 'latin1');
+    const even = inNarrow.length - (inNarrow.length % 2);
+    const [pairs, rest] = [inNarrow.subarray(0, even), inNarrow.subarray(even)];
+    const little = this.#cleanAs(pairs, 'utf16le');
+    // The other order of the two bytes.
+    const swapped = Buffer.from(little).swap16();
+    const big = this.#cleanAs(swapped, 'utf16le');
+    const wide = big === swapped ? little : Buffer.from(big).swap16();
+    return wide === pairs ? inNarrow : Buffer.concat([wide, rest]);
+  }
+
+  /** Gives back the same object when nothing was found. */
+  #cleanAs(bytes: Buffer, encoding: 'latin1' | 'utf16le'): Buffer {
+    const text = bytes.toString(encoding);
+    const cleaned = this.clean(text);
+    return cleaned === text ? bytes : Buffer.from(cleaned, encoding);
   }
 
   /** A line of a log. JSON stays JSON, and a line without a secret stays exactly as it was. */

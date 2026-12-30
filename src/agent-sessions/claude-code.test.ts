@@ -488,6 +488,18 @@ describe("The person's own sign-in is used", () => {
     expect((await checked(console)).name).toBe('Claude Code');
   });
 
+  it('knows every key in the terminal, so that none is ever written down', () => {
+    const names = [
+      ...['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'],
+      ...['AWS_BEARER_TOKEN_BEDROCK', 'ANTHROPIC_FOUNDRY_API_KEY', 'ANTHROPIC_AWS_API_KEY'],
+      ...['AWS_SECRET_ACCESS_KEY', 'ANTHROPIC_FOUNDRY_AUTH_TOKEN', 'MCP_CLIENT_SECRET'],
+    ];
+    const env = Object.fromEntries(names.map((name) => [name, `made-up-${name}`]));
+    // This one only sounds like a key. Its value is an ordinary number.
+    const other = { CLAUDE_CODE_MAX_OUTPUT_TOKENS: '32000' };
+    expect(claudeCode({ env: { ...env, ...other } }).secrets).toEqual(env);
+  });
+
   it('leaves the sign-in where it is, and passes it on to nobody else', async () => {
     const config = newFolder('config');
     mkdirSync(join(config, 'projects'));

@@ -1,7 +1,7 @@
 // A stand-in for Claude Code. It plays output that the real one gave, see test/recordings/claude-code.
 // The recordings of errors come from the real Claude Code 2.1.358 too, talking to a small server on the
 // same computer that answered as the documents of the API say. Names, paths, numbers and times in all
-// of them are made up.
+// of them are made up. The end of the login has only a made-up day, and the real one is a full time.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -44,7 +44,14 @@ export const claude = {
   uses: (name: string, input: object) =>
     print(message('first', 'assistant', content({ type: 'tool_use', name, input }))),
   retries: (error: string) =>
-    print({ type: 'system', subtype: 'api_retry', attempt: 1, error, error_status: 529 }),
+    print(
+      message('overloaded', 'system', {
+        subtype: 'api_retry',
+        attempt: 1,
+        error,
+        retry_delay_ms: 500,
+      }),
+    ),
   limit: (change: Part) =>
     print({ type: 'rate_limit_event', rate_limit_info: { rateLimitType: 'five_hour', ...change } }),
   result: (change: Part = {}) => [...print(message('first', 'result', change)), { exit: 0 }],
@@ -61,7 +68,7 @@ export const claude = {
 /** What the real one does in the two calls of the check before use. */
 export const readyCalls = (init: Part = {}, result: Part = {}): Play[][] => {
   // Only the login of a person has a date on which it ends.
-  const all = { credential_expires_at: 'some day', ...result };
+  const all = { credential_expires_at: '2026-02-01', ...result };
   return [
     [...claude.init(init), ...claude.result({ result: 'ok', total_cost_usd: 0.01, ...all })],
     [

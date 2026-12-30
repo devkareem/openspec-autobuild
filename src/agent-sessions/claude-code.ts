@@ -29,6 +29,17 @@ const NEEDED = {
 
 /** Keys in the terminal, in the order in which Claude Code takes them. All come before the person's sign-in. */
 const KEYS = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY'];
+/** Everything else that is a key, a token or a password for Claude Code. */
+const OTHER_SECRETS = [
+  ...[
+    'CLAUDE_CODE_OAUTH_TOKEN',
+    'CLAUDE_CODE_OAUTH_REFRESH_TOKEN',
+    'CLAUDE_CODE_CLIENT_KEY_PASSPHRASE',
+  ],
+  ...['ANTHROPIC_AWS_API_KEY', 'ANTHROPIC_FOUNDRY_API_KEY', 'ANTHROPIC_FOUNDRY_AUTH_TOKEN'],
+  ...['AWS_BEARER_TOKEN_BEDROCK', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN'],
+  ...['ANTHROPIC_IDENTITY_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS', 'MCP_CLIENT_SECRET'],
+];
 /** With one of these, a cloud account pays, whatever else is set. */
 const CLOUDS = [
   'BEDROCK',
@@ -305,7 +316,7 @@ export function claudeCode({
     name: NAME,
     // Kept only to replace them, in case a session prints its variables.
     secrets: Object.fromEntries(
-      [...KEYS, 'CLAUDE_CODE_OAUTH_TOKEN'].flatMap((name) => {
+      [...KEYS, ...OTHER_SECRETS].flatMap((name) => {
         const value = Object.entries(env).find(([key]) => key.toUpperCase() === name)?.[1];
         return value ? [[name, value]] : [];
       }),

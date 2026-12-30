@@ -84,6 +84,7 @@ export class ClaudeOutput implements Reader {
   }
 
   #system(message: Part): AgentEvent[] {
+    const delay = numberIn(message, 'retry_delay_ms');
     switch (textIn(message, 'subtype')) {
       case 'init':
         this.settings = message;
@@ -93,6 +94,7 @@ export class ClaudeOutput implements Reader {
           {
             kind: 'waiting',
             reason: `its service answers "${textIn(message, 'error') ?? 'error'}"`,
+            ...(delay === undefined ? {} : { ms: delay }),
           },
         ];
       case 'thinking_tokens':

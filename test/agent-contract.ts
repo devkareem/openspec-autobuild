@@ -11,7 +11,7 @@ import type {
   Task,
 } from '../src/agent-sessions/contract.js';
 import { newFolder } from './helpers.js';
-import { stillRunning } from './running.js';
+import { spokeAs, stillRunning } from './running.js';
 import type { ReceivedCall } from './scripted-agent/index.js';
 import { give, type Play } from './scripted-agent/play.js';
 
@@ -140,6 +140,7 @@ export function itKeepsTheContract(name: string, stage: MakeStage): void {
     it('says that it waits for its service by itself', async () => {
       const { agent } = stage([{ waits: true, says: 'It goes on.', end: good }]);
       const { events } = await follow((l) => agent.start(task(), l));
+      expect(events[0]).toMatchObject({ ms: 500 });
       expect(events.map(({ kind }) => kind)).toEqual(['waiting', 'text']);
     });
 
@@ -165,7 +166,7 @@ export function itKeepsTheContract(name: string, stage: MakeStage): void {
         agent.start(task({ folder: join(newFolder(), 'gone') }), l),
       );
       expect(early(result)).toMatchObject({ failure: 'other', cost: undefined });
-      expect(early(result).reason).toMatch(/\S/);
+      expect(early(result).reason).toMatch(/The folder .*gone is not there\./);
     });
 
     it('passes on whole lines, and unknown ones do no harm', async () => {
@@ -186,14 +187,27 @@ export function itKeepsTheContract(name: string, stage: MakeStage): void {
       expect(lines.slice(start, start + 6)).toEqual([...odd, '{"half":"of a line, 計"}']);
     });
 
-    it('has ended when it ends, also while something that it started holds its output', async () => {
+    it('has ended only when everything has ended that it started', async () => {
       const { agent, folder } = stage([
         { says: 'I start a server.', then: [{ start: 'server', holdsOutput: true }], end: good },
       ]);
       const { result } = await follow((l) => agent.start(task(), l));
+      const { pid } = await spokeAs(folder, 'server');
       expect(result).toMatchObject({ ok: true, text: 'Hello.' });
-      expect(await stillRunning(folder, 'server')).toBe(true);
-      give(folder, 'server may end');
+      expect(result.left?.join()).toMatch(new RegExp(`node.*\\(${pid}\\)`));
+      expect(await stillRunning(folder, 'server')).toBe(false);
+    });
+
+    it('also with a program whose parent has ended at once', async () => {
+      const { agent, folder } = stage([
+        { says: 'I start a server.', then: [{ start: 'lost', orphan: true }], end: good },
+      ]);
+      // So the program between the agent and the server is gone before anybody can look.
+      give(folder, 'the parent of lost may end');
+      const { result } = await follow((l) => agent.start(task(), l));
+      const { pid } = await spokeAs(folder, 'lost');
+      expect(result.left?.join()).toMatch(new RegExp(`node.*\\(${pid}\\)`));
+      expect(await stillRunning(folder, 'lost')).toBe(false);
     });
 
     it('stops with everything that it started', async () => {

@@ -19,12 +19,15 @@ export interface GitFolders {
 }
 
 export async function foldersOf(project: string): Promise<GitFolders> {
-  const asked = ['--absolute-git-dir', '--git-common-dir', '--git-path', 'index'];
-  const answer = await textFrom(project, ['rev-parse', ...asked]);
+  const asked = [['--absolute-git-dir'], ['--git-common-dir'], ['--git-path', 'index']];
+  const all = (await textFrom(project, ['rev-parse', ...asked.flat()])).split('\n');
+  // A name can hold a line break. Then the answers cannot be told apart, and each needs its own question.
+  const isClear = all.length === asked.length;
+  const answers = isClear
+    ? all
+    : await Promise.all(asked.map((one) => textFrom(project, ['rev-parse', ...one])));
   // Git gives a full path only when the place is somewhere else than in the project.
-  const [own = '', shared = '', index = ''] = answer
-    .split(/\r?\n/)
-    .map((path) => resolve(project, path));
+  const [own = '', shared = '', index = ''] = answers.map((path) => resolve(project, path));
   return { own, shared, index };
 }
 
@@ -59,6 +62,13 @@ export function putInnerBack(path: string, before: InnerFile | undefined): void 
   if (!before) return;
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, before.bytes, { mode: before.mode });
+}
+
+/** Branches that are checked out in other worktrees. Whoever works there moves them, and not the session. */
+export async function branchesElsewhere(project: string, here: string): Promise<Set<string>> {
+  const lines = (await textFrom(project, ['worktree', 'list', '--porcelain'])).split('\n');
+  const branches = lines.flatMap((line) => /^branch (.*)$/.exec(line)?.[1] ?? []);
+  return new Set(branches.filter((branch) => branch !== here));
 }
 
 /** Splits the parts of one entry. No name or message can hold this sign. */

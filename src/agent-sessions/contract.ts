@@ -21,8 +21,11 @@ export type AgentEvent =
   | { kind: 'text'; text: string }
   /** The agent uses a tool, such as a command. */
   | { kind: 'tool'; name: string; about: string }
-  /** The agent waits for its service by itself. Until the next other event, being quiet is no bad sign. */
-  | { kind: 'waiting'; reason: string }
+  /**
+   * The agent waits for its service by itself, for so many milliseconds if it says that. For this time,
+   * being quiet is no bad sign.
+   */
+  | { kind: 'waiting'; reason: string; ms?: number }
   /** The agent works, and there is nothing to show. */
   | { kind: 'working' };
 
@@ -46,6 +49,8 @@ interface Ended {
    * continue. Undefined when it ended without saying so.
    */
   cost: number | undefined;
+  /** Programs that the agent had started and that went on after its end. They were stopped then. */
+  left?: string[];
 }
 
 export interface Done extends Ended {

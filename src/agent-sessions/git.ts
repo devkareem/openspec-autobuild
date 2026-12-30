@@ -33,8 +33,9 @@ export function git(
   });
 }
 
+/** Without the line break that Git adds. A name can end with a space, or with another line break. */
 export const textFrom = async (folder: string, args: string[]) =>
-  (await git(folder, args)).toString().trim();
+  (await git(folder, args)).toString().replace(/\n$/, '');
 
 /** For answers whose entries end with a zero, because names can hold every other sign. */
 export const listFrom = async (folder: string, args: string[]) =>

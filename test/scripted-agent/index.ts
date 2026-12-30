@@ -17,7 +17,7 @@ export type ScriptedStep =
   | Play
   | { say: string }
   | { use: string; about?: string }
-  | { waits: string }
+  | { waits: string; ms?: number }
   /** The agent does not know any session from now on. */
   | { forget: true }
   | { end: ScriptedEnd };
@@ -73,7 +73,10 @@ function reader(task: Task) {
       if (typeof event.session === 'string') id = event.session;
       if (typeof event.end === 'object') end = event.end as ScriptedEnd;
       if (typeof event.say === 'string') return [{ kind: 'text', text: event.say }];
-      if (typeof event.waits === 'string') return [{ kind: 'waiting', reason: event.waits }];
+      if (typeof event.waits === 'string') {
+        const ms = typeof event.ms === 'number' ? { ms: event.ms } : {};
+        return [{ kind: 'waiting', reason: event.waits, ...ms }];
+      }
       if (typeof event.use !== 'string') return [];
       const about = typeof event.about === 'string' ? event.about : '';
       return [{ kind: 'tool', name: event.use, about }];

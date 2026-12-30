@@ -4,7 +4,14 @@ import { describe, expect, it } from 'vitest';
 import { newFolder, root } from '../../test/helpers.js';
 import { stillRunning } from '../../test/running.js';
 import { give, waitFor } from '../../test/scripted-agent/play.js';
-import { allPrograms, endPrograms, isStillRunning, thisProgram } from './programs.js';
+import {
+  allPrograms,
+  endPrograms,
+  isStillRunning,
+  prepareToFollow,
+  ProgramTree,
+  thisProgram,
+} from './programs.js';
 
 /** Programs that this test starts. They end when it lets them, or by themselves after some minutes. */
 async function helpers(...names: string[]) {
@@ -65,6 +72,24 @@ describe('Programs are ended by their own number', () => {
     // Linux tells a program its exact start time, so there this cannot be a question.
     const early = { ...self, started: self.started - 60_000 };
     expect(isStillRunning(own, [...others, early])).toBe(process.platform !== 'linux');
+  });
+
+  it('and nobody gets into the group of a session who only has the number of its agent', async () => {
+    const { folder, children, found } = await helpers('stranger');
+    await prepareToFollow();
+    // As if the agent had this number, and had ended before Windows was asked to remember what it starts.
+    const tree = new ProgramTree(
+      { pid: children[0]?.pid ?? 0, startedAfter: Date.now() },
+      'made-up-mark',
+      () => false,
+    );
+    await tree.follow();
+    expect(await tree.look()).toEqual([]);
+    expect(await tree.stop()).toEqual({ found: [], left: [] });
+    expect(await stillRunning(folder, 'stranger')).toBe(true);
+    expect(found).toHaveLength(1);
+    await tree.forget();
+    give(folder, 'stranger may end');
   });
 
   it('and the list knows this program and who started it', async () => {

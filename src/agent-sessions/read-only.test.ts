@@ -5,21 +5,25 @@ import {
   mkdirSync,
   readFileSync,
   renameSync,
+  rmdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { stillRunning } from '../../test/running.js';
 import { commitAll, git, newFolder, photograph as filesOf, put } from '../../test/helpers.js';
 import {
   scriptedAdapter,
   writeScript,
   type ScriptedCall,
 } from '../../test/scripted-agent/index.js';
+import { give } from '../../test/scripted-agent/play.js';
 import { createAgent } from './adapter.js';
 import { photograph, putBack } from './read-only.js';
 import { Run } from './run.js';
+import { Secrets } from './secrets.js';
 
 const windows = process.platform === 'win32';
 
@@ -142,7 +146,9 @@ describe('Read-only sessions cannot edit', () => {
     const photo = await photograph(folder);
     const files = () => Object.entries(filesOf(folder)).filter(([path]) => !path.includes('.git'));
     const before = files();
-    expect(await putBack(photo, newFolder('aside'))).toEqual({ putBack: [], stays: [] });
+    expect(await putBack(photo, newFolder('aside'))).toEqual({
+      ...{ putBack: [], stays: [], notLookedInto: ['ignored'] },
+    });
     expect(files()).toEqual(before);
   });
 
@@ -334,7 +340,7 @@ describe('Read-only sessions cannot edit', () => {
     });
     const text = readFileSync(join(place, 'sessions.txt'), 'utf8');
     expect(text).toContain(
-      'It also changed files that Git ignores, and they stay as they are: local.env, new.tmp',
+      'This changed too and stays as it is, because Git ignores it or others work on it: local.env, new.tmp',
     );
     expect(text).toMatch(/Nobody looked for changes in these folders, .*: ignored\n/);
     // Such files can hold keys, so their content is not copied to another place.
@@ -360,6 +366,123 @@ describe('Read-only sessions cannot edit', () => {
     }
   });
 
+  it('also what a program of the session would change after its end', async () => {
+    const folder = project();
+    const before = stateOf(folder);
+    const script = newFolder('script');
+    writeScript(script, [
+      [{ start: 'watcher', writes: 'src/one.txt' }, { end: { text: 'All is well.', cost: 1 } }],
+    ]);
+    const run = new Run({ agent: createAgent(scriptedAdapter(script)), folder: newFolder('run') });
+    const step = { purpose: 'review', prompt: 'x', folder, readOnly: true };
+    expect(await run.step(step)).toMatchObject({ outcome: 'done', setAside: [] });
+    // It was stopped before the comparison, so nothing can come later.
+    expect(await stillRunning(script, 'watcher')).toBe(false);
+    give(script, 'watcher may write');
+    expect(stateOf(folder)).toEqual(before);
+    expect(run.record.sessions[0]?.parts[0]?.left).toHaveLength(1);
+  });
+
+  it('nor add folders, whatever is in them', async () => {
+    const folder = project();
+    mkdirSync(join(folder, 'was/empty'), { recursive: true });
+    const photo = await photograph(folder);
+    const aside = newFolder('aside');
+    // Git ignores this one, so it is only named. The others are put back.
+    put(join(folder, 'src/ignored/x.js'), 'x');
+    mkdirSync(join(folder, 'new/empty/folder'), { recursive: true });
+    rmdirSync(join(folder, 'was/empty'));
+    const nested = join(folder, 'a repository é');
+    put(join(nested, 'inside.txt'), 'inside');
+    commitAll(nested);
+    const difference = await putBack(photo, aside);
+    expect(difference.putBack.sort()).toEqual([
+      ...['a repository é/', 'new/empty/folder/', 'was/', 'was/empty/'],
+    ]);
+    expect(difference.stays).toEqual(['src/ignored/']);
+    expect(difference.notLookedInto).toEqual(['ignored', 'src/ignored']);
+    expect(existsSync(join(folder, 'new'))).toBe(false);
+    expect(existsSync(join(folder, 'was/empty'))).toBe(true);
+    expect(existsSync(nested)).toBe(false);
+    expect(git(join(aside, 'a repository é'), 'log', '--format=%s').trim()).toBe('start');
+  });
+
+  it('and a repository that it made is kept without secrets, and without what it points to', async () => {
+    const folder = project();
+    const elsewhere = newFolder('elsewhere');
+    put(join(elsewhere, 'mine.txt'), 'mine');
+    const photo = await photograph(folder);
+    const nested = join(folder, 'nested é');
+    put(join(nested, 'deep/env.txt'), 'DB_KEY=made-up-secret-1234\n');
+    commitAll(nested);
+    symlinkSync(elsewhere, join(nested, 'a link'), 'junction');
+    const aside = newFolder('aside');
+    const secrets = new Secrets({ DB_KEY: 'made-up-secret-1234' });
+    expect((await putBack(photo, aside, secrets)).putBack).toEqual(['nested é/']);
+    const kept = (name: string) => readFileSync(join(aside, 'nested é', name), 'utf8');
+    expect(kept('deep/env.txt')).toBe('DB_KEY=[secret DB_KEY]\n');
+    expect(resolve(kept('a link'))).toBe(elsewhere);
+    expect(existsSync(nested)).toBe(false);
+    expect(readFileSync(join(elsewhere, 'mine.txt'), 'utf8')).toBe('mine');
+  });
+
+  it('and says which folders are gone, where it looks at nothing else', async () => {
+    const folder = project();
+    put(join(folder, 'nested/inside.txt'), 'inside');
+    commitAll(join(folder, 'nested'));
+    // This one stands where a file was, and is no repository.
+    rmSync(join(folder, 'src/one.txt'));
+    put(join(folder, 'src/one.txt/inside.txt'), 'inside');
+    const photo = await photograph(folder);
+    for (const name of ['nested', 'ignored']) rmSync(join(folder, name), { recursive: true });
+    expect(await putBack(photo, newFolder('aside'))).toEqual({
+      putBack: [],
+      stays: ['ignored/', 'nested/'],
+      notLookedInto: ['ignored', 'nested'],
+    });
+  });
+
+  it('while a person works in another worktree of the same repository', async () => {
+    const folder = project();
+    const other = join(newFolder('other'), 'tree');
+    git(folder, 'worktree', 'add', '--quiet', '-b', 'mine', other);
+    const photo = await photograph(folder);
+    put(join(other, 'mine.txt'), 'mine');
+    git(other, 'add', 'mine.txt');
+    git(other, 'commit', '--quiet', '-m', 'my work');
+    put(join(folder, 'src/one.txt'), 'changed\n');
+    const { putBack: changed, stays } = await putBack(photo, newFolder('aside'));
+    expect(changed).toEqual(['src/one.txt']);
+    expect(stays).toEqual(['refs/heads/mine, which is checked out in another worktree']);
+    expect(git(other, 'log', '-1', '--format=%s').trim()).toBe('my work');
+    expect(git(other, 'status', '--porcelain')).toBe('');
+  });
+
+  it.skipIf(windows).each(['ends with a space ', 'has\na line break', ' "both" \n'])(
+    'in a folder with a name that only other systems than Windows allow: %j',
+    async (name) => {
+      const folder = newFolder(name);
+      put(join(folder, 'a.txt'), 'as it was\n');
+      commitAll(folder);
+      const photo = await photograph(folder);
+      put(join(folder, 'a.txt'), 'changed\n');
+      git(folder, 'add', 'a.txt');
+      const { putBack: changed } = await putBack(photo, newFolder('aside'));
+      expect(changed.sort()).toEqual(['a.txt', 'what is staged']);
+      expect(git(folder, 'status', '--porcelain')).toBe('');
+    },
+  );
+
+  it('and a key in a file of Windows PowerShell is not kept either', async () => {
+    const folder = project();
+    const photo = await photograph(folder);
+    writeFileSync(join(folder, 'env.txt'), '\ufeffDB_KEY=made-up-secret-1234\r\n', 'utf16le');
+    const aside = newFolder('aside');
+    await putBack(photo, aside, new Secrets({ DB_KEY: 'made-up-secret-1234' }));
+    const kept = readFileSync(join(aside, 'env.txt'), 'utf16le');
+    expect(kept).toBe('\ufeffDB_KEY=[secret DB_KEY]\r\n');
+  });
+
   it('and the commits of a person can still be found when a branch was put back', async () => {
     const commit = (folder: string) => git(folder, 'rev-parse', 'HEAD').trim();
     let made = '';
@@ -381,7 +504,9 @@ describe('Read-only sessions cannot edit', () => {
     chmodSync(join(folder, 'one.db'), 0);
     const photo = await photograph(folder);
     put(join(folder, 'two.db'), 'changed');
-    expect(await putBack(photo, newFolder('aside'))).toEqual({ putBack: [], stays: ['two.db'] });
+    expect(await putBack(photo, newFolder('aside'))).toMatchObject({
+      ...{ putBack: [], stays: ['two.db'] },
+    });
     chmodSync(join(folder, 'src/one.txt'), 0);
     await expect(photograph(folder)).rejects.toThrow('Git cannot tell the state of');
   });

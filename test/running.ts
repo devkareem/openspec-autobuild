@@ -14,6 +14,8 @@ export async function stillRunning(folder: string, name: string): Promise<boolea
 
 /** The number of such a program, and a time at which it was certainly running. */
 export async function spokeAs(folder: string, name: string): Promise<{ pid: number; at: number }> {
-  const [pid = 0, at = 0] = (await waitFor(folder, `${name} runs`)).split(' ').map(Number);
-  return { pid, at };
+  const text = await waitFor(folder, `${name} runs`);
+  const [, pid, at] = /^(\d+) (\d+)$/.exec(text) ?? [];
+  if (pid === undefined) throw new Error(`${name} said "${text}" and not its number and the time.`);
+  return { pid: Number(pid), at: Number(at) };
 }

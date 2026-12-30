@@ -39,9 +39,9 @@ Checked on 2026-12-26, unless a line names another date. "Tested" means that we 
 | A session whose first request failed can be continued, and still knows its task | Tested on 2026-12-30 with the same small server |
 | While a command runs, a `tool_progress` event comes every 30 seconds. So a command that hangs is not silence. Claude Code itself moves it to the background after its time limit | Tested on 2026-12-30 |
 | With `-p`, a key in `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_API_KEY` is used before the person's sign-in, in this order and without a question. `apiKeySource` in the first event names a key that is used. It is `none` for a login, and also for a token and a cloud account | Read: https://code.claude.com/docs/en/authentication and https://code.claude.com/docs/en/agent-sdk/typescript. Tested on 2026-12-30 for a login and a key |
-| Six variables let a cloud account pay before everything else: `CLAUDE_CODE_USE_` with `BEDROCK`, `VERTEX`, `FOUNDRY`, `MANTLE`, `ANTHROPIC_AWS` or `ANTHROPIC_GOOGLE_CLOUD`. `ANTHROPIC_PROFILE` comes after a key and before a login. Only for a login, the last event has `credential_expires_at` | Read on 2026-12-30: https://code.claude.com/docs/en/env-vars, and the two pages above. The last sentence tested for a login |
+| Six variables let a cloud account pay before everything else: `CLAUDE_CODE_USE_` with `BEDROCK`, `VERTEX`, `FOUNDRY`, `MANTLE`, `ANTHROPIC_AWS` or `ANTHROPIC_GOOGLE_CLOUD`. `ANTHROPIC_PROFILE` comes after a key and before a login. Only for a login, the last event has `credential_expires_at` | Read on 2026-12-30: https://code.claude.com/docs/en/env-vars, and the two pages above. The last sentence tested for a login. The recordings in test/recordings have a made-up day there |
 | `--permission-prompts` needs version 2.1.259. Auto mode needs Opus 4.6, Sonnet 4.6, Haiku 5.5 or a newer model. Without it, a session starts in another mode and says so in `permissionMode` of the first event | Read on 2026-12-30: https://code.claude.com/docs/en/permission-modes |
-| With `CLAUDE_CODE_RETRY_WATCHDOG=1` it waits for limits by itself. `api_retry` events show that | Read on 2026-12-30: https://code.claude.com/docs/en/errors. The events tested |
+| With `CLAUDE_CODE_RETRY_WATCHDOG=1` it waits for limits by itself. `api_retry` events show that, and `retry_delay_ms` says how long it waits until the next try | Read on 2026-12-30: https://code.claude.com/docs/en/errors. The events tested |
 | It gives variables such as `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID` and `AI_AGENT` to each program that it starts | Seen on 2026-12-30, and read: https://code.claude.com/docs/en/env-vars |
 | The sandbox works on macOS, Linux and WSL2, not on Windows itself. The page says that it is not a security boundary, and that commands can still read most files | Read: https://code.claude.com/docs/en/sandboxing |
 | In a dev container, a run can work without permission questions. The login inside the container can still be read by the project | Read: https://code.claude.com/docs/en/devcontainer |
@@ -81,6 +81,7 @@ Tested on 2026-12-29 with Git 2.47.0 on Windows and in a Linux container.
 | `git format-patch` writes a name with an accent as `=?UTF-8?q?M=C3=BCller?=`, as mails do, and breaks long ones in two | Tested |
 | The `git.exe` in the folder `mingw64\bin` of Git for Windows crashes with code 0xC0000005 at a hook when no `sh` is in PATH. The one in the folder `cmd` finds it by itself | Tested |
 | Node 22.20 starts a TypeScript file without a build when its imports end in `.ts` and it has only types that can be removed. This needs Node 22.18 or newer | Tested with 22.24.0, and read: https://nodejs.org/docs/latest-v22.x/api/typescript.html |
+| `cpSync` of Node 22.24 ends the whole program on Windows with code 0xC0000409 when a path has a letter such as é. Nothing can catch that | Tested on 2026-12-30 |
 
 ## Stopping programs on Windows
 
@@ -94,7 +95,10 @@ Tested on 2026-12-30 with Windows PowerShell 5.1 and Node 22.24.
 | While a handle to a program is open, Windows gives its number to nobody else. So comparing the start time and ending through the same handle cannot hit a stranger | Read: https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/ns-processthreadsapi-process_information |
 | `powershell -Command` ends with code 1 when its last command failed, also when the script handled that | Tested. It made a real stop fail halfway |
 | When only Claude Code is ended, the command that it runs goes on, in Git Bash and in PowerShell. Between both there are up to three programs of the shell | Tested with version 2.1.358 |
-| Listing all programs of a busy computer takes one to two seconds, and about 0.4 seconds of work | Tested with 580 programs |
+| Listing all programs with `Win32_Process` takes one to three seconds on a busy computer. `CreateToolhelp32Snapshot`, asked by a PowerShell that stays open, takes about 0.1 seconds. Both name the same programs, parents and start times | Tested with 336 and 580 programs |
+| A job object without any limits ends nobody and only knows its programs. A program that a member starts is in it too, also when the member ends at once | Tested, also with version 2.1.358 of Claude Code. Read: https://learn.microsoft.com/en-us/windows/win32/procthread/nested-jobs |
+| Node puts what it starts into a job object that ends together with Node, but lets the children of these programs leave it. When a program from there is also put into a job object without limits, its children stay in both. So all of them end together with Node, also those that were started with `detached` | Tested. The reason read on the same page |
+| A program that is started through `Win32_Process.Create` is in no job object of its caller. One that asks to leave a job object without limits is not started | Read, not tried: https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects |
 
 ## GitHub
 

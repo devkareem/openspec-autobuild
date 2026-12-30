@@ -14,9 +14,9 @@ export type Play =
   | { write: Record<string, string | null> }
   /**
    * Starts a program that goes on by itself. As an orphan, it is started by another one in between,
-   * which ends when the test lets it.
+   * which ends when the test lets it. It can write a file of the session when the test lets it.
    */
-  | { start: string; orphan?: true; holdsOutput?: true }
+  | { start: string; orphan?: true; holdsOutput?: true; writes?: string }
   /** So that two pieces of output arrive one after the other. */
   | { pause: number }
   /** Goes on when the test lets it. */
@@ -28,14 +28,23 @@ const LONGEST = 10 * 60_000;
 
 const sign = (folder: string, name: string) => join(folder, `${name}.sign`);
 export const give = (folder: string, name: string, text = '') => {
-  writeFileSync(sign(folder, name), text);
+  writeFileSync(sign(folder, name), `${text}\n`);
 };
+
+/** The text of a sign. A file is there before its text is, so only a line with an end is complete. */
+function readSign(file: string): string | undefined {
+  const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  return text.endsWith('\n') ? text.slice(0, -1) : undefined;
+}
 
 export async function waitFor(folder: string, name: string): Promise<string> {
   const end = Date.now() + LONGEST;
-  while (!existsSync(sign(folder, name)) && Date.now() < end) await sleep(20);
-  if (Date.now() >= end) process.exit(99);
-  return readFileSync(sign(folder, name), 'utf8');
+  for (;;) {
+    const text = readSign(sign(folder, name));
+    if (text !== undefined) return text;
+    if (Date.now() >= end) process.exit(99);
+    await sleep(20);
+  }
 }
 
 const ASSISTANT = join(import.meta.dirname, 'helper.ts');
@@ -55,7 +64,7 @@ export async function play(steps: readonly Play[], folder: string): Promise<void
       }
     } else if ('start' in step) {
       const how = step.orphan ? 'parent' : 'child';
-      spawn(process.execPath, [ASSISTANT, folder, step.start, how], {
+      spawn(process.execPath, [ASSISTANT, folder, step.start, how, step.writes ?? ''], {
         stdio: ['ignore', step.holdsOutput ? 'inherit' : 'ignore', 'ignore'],
         windowsHide: true,
         // Otherwise Node on Windows ends it together with its parent, and nobody would have to stop it.

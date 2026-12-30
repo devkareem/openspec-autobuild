@@ -1,8 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
+import { statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import type { Readable } from 'node:stream';
-import { MARK, ProgramTree, type Traces } from './programs.js';
+import type { Program } from './family.js';
+import { MARK, prepareToFollow, ProgramTree, type Traces } from './programs.js';
 
 /** How an agent is started. */
 export interface Command {
@@ -23,6 +25,8 @@ export interface Ending {
   errors: string;
   /** Why it was stopped by us. */
   stopped: string | undefined;
+  /** Programs that went on after it had ended by itself. They were stopped then. */
+  left: string[];
 }
 
 export interface RunningProgram {
@@ -66,12 +70,40 @@ export function startProgram(
 ): RunningProgram {
   const errors: string[] = [];
   let stopped: string | undefined;
+  const isStopped = () => stopped !== undefined;
   let tree: ProgramTree | undefined;
   let child: ChildProcess;
+
+  /** Stops everything that belongs to it, and gives back the names. */
+  const stopAll = async (): Promise<string[]> => {
+    if (!tree) return [];
+    const nameOf = ({ pid, name }: Program) => `${name} (${pid})`;
+    try {
+      const { found, left } = await tree.stop();
+      if (left.length)
+        onLine(`These programs could not be stopped: ${left.map(nameOf).join(', ')}`, 'errors');
+      // Windows itself starts this one beside each program without a window, and ends it.
+      return found.filter(({ name }) => name !== 'conhost.exe').map(nameOf);
+    } catch (error) {
+      // Without a list, nobody can say what belongs to the session. Only the agent itself is certain.
+      const why = error instanceof Error ? error.message.split('\n')[0] : String(error);
+      onLine(
+        `What the agent started could not be stopped, because the programs of this computer could not be listed (${why ?? ''}).`,
+        'errors',
+      );
+      return [];
+    }
+  };
 
   const follow = async (): Promise<Ending> => {
     try {
       if (!isAbsolute(file)) throw new Error(`"${file}" is not the full path of a program.`);
+      // Otherwise the system says that the program is not there, although only its folder is missing.
+      if (!statSync(folder, { throwIfNoEntry: false })?.isDirectory())
+        throw new Error(`The folder ${folder} is not there.`);
+      // When it fails, looks can still find what belongs to the session.
+      await prepareToFollow().catch(() => undefined);
+      if (isStopped()) throw new Error('It was stopped before its start.');
       const startedAfter = Date.now();
       child = spawn(file, args, {
         cwd: folder,
@@ -87,6 +119,7 @@ export function startProgram(
           mark,
           () => child.exitCode === null && child.signalCode === null,
         );
+      void tree?.follow().catch(() => undefined);
       const flush = [
         stdout &&
           byLine(stdout, (line) => {
@@ -105,6 +138,7 @@ export function startProgram(
       stdin?.end(input);
       await new Promise<void>((resolve, reject) => {
         child.once('exit', () => {
+          tree?.noteThatWeHoldIt();
           resolve();
         });
         // Without a number it was never started. Later errors only say that it could not be ended.
@@ -112,6 +146,11 @@ export function startProgram(
           if (pid === undefined) reject(error);
         });
       });
+      // It has ended only when everything has ended that it started. Otherwise that would go on beside
+      // whatever comes next.
+      const found = await stopAll();
+      const left = isStopped() ? [] : found;
+      void tree?.forget().catch(() => undefined);
       let timer: NodeJS.Timeout | undefined;
       const enough = new Promise((resolve) => (timer = setTimeout(resolve, REST)));
       await Promise.race([closed, enough]);
@@ -121,11 +160,11 @@ export function startProgram(
       for (const last of flush) last?.();
       return {
         ...{ code: child.exitCode, signal: child.signalCode },
-        ...{ errors: errors.join('\n'), stopped },
+        ...{ errors: errors.join('\n'), stopped, left },
       };
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
-      return { code: null, signal: null, errors: [...errors, why].join('\n'), stopped };
+      return { code: null, signal: null, errors: [...errors, why].join('\n'), stopped, left: [] };
     }
   };
   const ended = follow();
@@ -140,17 +179,11 @@ export function startProgram(
     },
     stop: async (reason) => {
       stopped ??= reason;
-      if (!tree) return;
-      let left: string;
-      try {
-        left = (await tree.stop()).map(({ pid, name }) => `${pid} (${name})`).join(', ');
-      } catch (error) {
-        // Without a list, nobody can say what belongs to the session. Only the agent itself is certain.
-        const why = error instanceof Error ? error.message.split('\n')[0] : String(error);
-        left = `what the agent started, because the programs of this computer could not be listed (${why ?? ''})`;
+      // Without a tree it was not started yet, and will not be.
+      if (tree) {
+        await stopAll();
+        child.kill('SIGKILL');
       }
-      child.kill('SIGKILL');
-      if (left) onLine(`These programs could not be stopped: ${left}`, 'errors');
       await ended;
     },
   };

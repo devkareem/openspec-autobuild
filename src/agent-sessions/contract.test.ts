@@ -13,7 +13,7 @@ import { claudeCode } from './claude-code.js';
 
 const scripted = ({ first = [], says, uses, waits, then = [], end }: Scene): ScriptedCall => [
   ...first,
-  ...(waits ? [{ waits: 'the service is busy' }] : []),
+  ...(waits ? [{ waits: 'the service is busy', ms: 500 }] : []),
   ...(says === undefined ? [] : [{ say: says }]),
   ...(uses ? [{ use: uses.name, about: uses.about }] : []),
   ...then,

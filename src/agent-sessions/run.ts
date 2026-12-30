@@ -1,5 +1,6 @@
 // Keeps the sessions of a run alive: it waits for limits, continues what broke, and stops at the limits
 // of the person. What a session is told to do is the matter of whoever calls `step`.
+import { statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { Problem } from '../messages/index.js';
 import { HOUR, MINUTE, realClock, SECOND, type Clock } from './clock.js';
@@ -63,7 +64,7 @@ interface Came {
   session: number | undefined;
   /** What a session changed that may only read. All of it was put back. */
   setAside: string[];
-  /** Files that Git ignores and that such a session changed. They stay as they are. */
+  /** What else is different after it. Git ignores it or others work on it, so it stays as it is. */
   stays: string[];
 }
 
@@ -122,35 +123,50 @@ export class Run {
     if (this.#busy) throw new Error('A run does one step at a time.');
     this.#busy = true;
     try {
-      const step = this.#withoutSecrets(asked);
-      // Whatever an interrupted session left behind comes first, because it changes what is there.
-      await this.#interrupted.stopLeft();
-      const came: Came = { session: undefined, setAside: [], stays: [] };
-      const late = this.#interrupted.picture();
-      if (late) {
-        const session = this.#records.last((purpose) => this.#isSame(purpose, late.purpose));
-        const difference = await this.#compare(late.photo, session);
-        if (this.#isSame(late.purpose, step.purpose)) Object.assign(came, difference);
-      }
-      const before = step.readOnly ? await this.#photograph(step) : undefined;
-      this.#counted = this.#clock.now();
-      let last: SessionRecord | undefined;
-      let result: Outcome;
+      if (!statSync(asked.folder, { throwIfNoEntry: false })?.isDirectory())
+        throw new Problem(
+          `The folder ${asked.folder} is not there, so nobody can work in it.`,
+          'Name the folder of the project.',
+        );
+      // For as long as the step lasts, also while it only waits, nobody else works on this run.
+      await this.#interrupted.claim();
       try {
-        result = await this.#untilItEnds(step, (session) => (last = session));
+        this.#records.goOn();
+        return await this.#step(asked);
       } finally {
-        if (before) {
-          const { setAside, stays } = await this.#compare(before, last);
-          came.setAside = [...new Set([...came.setAside, ...setAside])];
-          came.stays = [...new Set([...came.stays, ...stays])];
-        }
+        this.#interrupted.release();
       }
-      if (result.outcome !== 'paused') this.#show({ is: 'resting' });
-      return { ...came, ...result, session: last?.number };
     } finally {
       this.#counted = undefined;
       this.#busy = false;
     }
+  }
+
+  async #step(asked: Step): Promise<StepResult> {
+    const step = this.#withoutSecrets(asked);
+    const came: Came = { session: undefined, setAside: [], stays: [] };
+    // What an interrupted session changed comes first, because it changes what is there.
+    const late = this.#interrupted.picture();
+    if (late) {
+      const session = this.#records.last((purpose) => this.#isSame(purpose, late.purpose));
+      const difference = await this.#compareLate(late.photo, session);
+      if (this.#isSame(late.purpose, step.purpose)) Object.assign(came, difference);
+    }
+    const before = step.readOnly ? await this.#photograph(step) : undefined;
+    this.#counted = this.#clock.now();
+    let last: SessionRecord | undefined;
+    let result: Outcome;
+    try {
+      result = await this.#untilItEnds(step, (session) => (last = session));
+    } finally {
+      if (before) {
+        const { setAside, stays } = await this.#compare(before, last);
+        came.setAside = [...new Set([...came.setAside, ...setAside])];
+        came.stays = [...new Set([...came.stays, ...stays])];
+      }
+    }
+    if (result.outcome !== 'paused') this.#show({ is: 'resting' });
+    return { ...came, ...result, session: last?.number };
   }
 
   /** What the program itself says is cleaned here, and what the agent says in `#call`. Nowhere else. */
@@ -316,8 +332,9 @@ export class Run {
       this.#interrupted.runs(session.traces);
     });
     const result = this.#shownResult(await session.result, step.schema);
-    this.#interrupted.ended();
     write(() => {
+      // Everything of the session has ended, and the run still belongs to this program.
+      this.#interrupted.runs();
       this.#count();
       log.knownAs(session.id);
       log.end(result, now());
@@ -347,8 +364,10 @@ export class Run {
     }
   }
 
-  #shownResult(result: Result, schema: object | undefined): Result {
-    const text = this.#secrets.clean(result.text);
+  #shownResult(all: Result, schema: object | undefined): Result {
+    const clean = (text: string) => this.#secrets.clean(text);
+    const result = all.left ? { ...all, left: all.left.map(clean) } : all;
+    const text = clean(result.text);
     if (result.ok)
       return { ...result, text, data: this.#secrets.cleanAll(result.data, wordsOf(schema)) };
     const { reason, next } = result;
@@ -371,6 +390,23 @@ export class Run {
     return before;
   }
 
+  /** The same for a session that was interrupted. Since then, the project can have been moved or removed. */
+  async #compareLate(before: Photograph, session: SessionRecord | undefined) {
+    const file = this.#interrupted.pictureFile;
+    const without = `If you do not need this any more, delete ${file}, and start the run again.`;
+    if (!statSync(before.project, { throwIfNoEntry: false })?.isDirectory())
+      throw new Problem(
+        `A session that may only read was interrupted, and its project ${before.project} is not there any more, so nobody can tell if it changed something.`,
+        `Put the project back to this place. ${without}`,
+      );
+    try {
+      return await this.#compare(before, session);
+    } catch (error) {
+      if (!(error instanceof Problem)) throw error;
+      throw new Problem(error.message, `${error.next} ${without}`);
+    }
+  }
+
   /** Puts back what a session changed that may only read, and records it. */
   async #compare(
     before: Photograph,
@@ -378,14 +414,14 @@ export class Run {
   ): Promise<Pick<Came, 'setAside' | 'stays'>> {
     const clean = (text: string) => this.#secrets.clean(text);
     const name = `${session?.log.replace(/\.log$/, '') ?? 'session'}-set-aside-${(session?.setAside?.length ?? 0) + 1}`;
-    const difference = await putBack(before, join(this.#settings.folder, name), clean);
+    const difference = await putBack(before, join(this.#settings.folder, name), this.#secrets);
     const setAside = difference.putBack.map(clean);
     const stays = difference.stays.map(clean);
     if (session) {
       if (setAside.length) (session.setAside ??= []).push({ what: setAside, folder: name });
       session.onlyRead = {
         stays: [...new Set([...(session.onlyRead?.stays ?? []), ...stays])],
-        notLookedInto: before.notLookedInto.map(clean),
+        notLookedInto: difference.notLookedInto.map(clean),
       };
       this.#records.save();
     }

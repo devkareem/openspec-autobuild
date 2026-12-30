@@ -11,6 +11,7 @@ import {
   type ScriptedCall,
   type ScriptedStep,
 } from '../../test/scripted-agent/index.js';
+import { spokeAs, stillRunning } from '../../test/running.js';
 import { give, waitFor } from '../../test/scripted-agent/play.js';
 import { createAgent } from './adapter.js';
 import { claudeCode } from './claude-code.js';
@@ -159,6 +160,38 @@ describe('A broken session is continued', () => {
     expect(file('sessions.txt')).toMatch(
       /Ended early at .*: It ended with code 1: Error: it broke/,
     );
+  });
+
+  it('Crash, and a program of the agent is still running', async () => {
+    const { run, step, script, file, received } = setUp([
+      [{ say: 'I start a server.' }, { start: 'server' }, ...crash],
+      [{ waitFor: 'the second one may end' }, done()],
+    ]);
+    const result = run.step(step);
+    await waitFor(script, 'agent 2 runs');
+    // Nothing of the first one works beside the second one.
+    expect(await stillRunning(script, 'server')).toBe(false);
+    give(script, 'the second one may end');
+    expect(await result).toMatchObject({ outcome: 'done', session: 1 });
+    expect(received()).toHaveLength(2);
+    const { pid } = await spokeAs(script, 'server');
+    expect(run.record.sessions[0]?.parts[0]?.left?.join()).toContain(`(${pid})`);
+    expect(file('sessions.txt')).toMatch(
+      new RegExp(`It left these programs running, and they were stopped: .*\\(${pid}\\)`),
+    );
+    expect(file('001-build-add-greeting.txt')).toMatch(
+      new RegExp(`--- It left these programs running, and they were stopped: .*\\(${pid}\\)`),
+    );
+  });
+
+  it('The folder of the project is gone', async () => {
+    const { run, step, received } = setUp([[done()]]);
+    const folder = join(step.folder, 'gone');
+    await expect(run.step({ ...step, folder })).rejects.toMatchObject({
+      name: 'Problem',
+      message: `The folder ${folder} is not there, so nobody can work in it.`,
+    });
+    expect(received()).toEqual([]);
   });
 
   it('The session is gone', async () => {
@@ -318,6 +351,27 @@ describe('Every session is recorded', () => {
       expect(text).not.toMatch(/quoted|made up/);
     }
     expect(file('001-use-secret-db-key.log')).toContain('errors: [secret DB_KEY]\n');
+  });
+
+  it('also in the name of a program that was left', async () => {
+    const agent = createAgent(scriptedAdapter(newFolder('script')));
+    const left = ['made-up-key.exe (7)'];
+    const session = {
+      ...{ id: 'x', traces: { system: '', mark: '', programs: [] } },
+      result: Promise.resolve({ ok: true as const, text: '', data: undefined, cost: 1, left }),
+      look: () => Promise.resolve(),
+      stop: () => Promise.resolve(),
+    };
+    const { run, step, file } = setUp(
+      [],
+      { secrets: { KEY: 'made-up-key' } },
+      { ...agent, start: () => session },
+    );
+    await run.step(step);
+    for (const name of ['sessions.json', 'sessions.txt', '001-build-add-greeting.txt']) {
+      expect(file(name)).toContain('[secret KEY].exe (7)');
+      expect(file(name)).not.toContain('made-up-key');
+    }
   });
 
   it('that is longer than a readable line is not shown in half', async () => {
@@ -559,8 +613,8 @@ describe('Limits on time and money are kept', () => {
       copyFileSync(join(settings.folder, name), join(left, name));
     const later = new Run({ ...settings, folder: left });
     expect(later.record.worked).toBeGreaterThan(4.9 * HOUR);
-    expect(later.record.sessions[0]).toMatchObject({ cost: 1, costIsIncomplete: true });
     expect(await later.step({ ...step, purpose: 'another' })).toMatchObject({ outcome: 'failed' });
+    expect(later.record.sessions[0]).toMatchObject({ cost: 1, costIsIncomplete: true });
     expect(readFileSync(join(left, 'sessions.txt'), 'utf8')).toMatch(
       /1\.00 dollars reported, and more that nobody knows[^]*Ended early at .*The program itself ended/,
     );

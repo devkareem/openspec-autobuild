@@ -46,6 +46,10 @@ describe('A secret is replaced', () => {
     ['Go, which escapes signs of HTML', 'a<b>&c', String.raw`"a\u003cb\u003E\u0026c"`],
     ['a page in HTML', `a&"b'c/d`, 'a&amp;&quot;b&#39;c&#x2F;d'],
     ['a form', 'a b+c', 'x=a+b%2Bc&y'],
+    ['Bash in quotes', "it's-a-bc", String.raw`export KEY='it'\''s-a-bc'`],
+    ['Bash in two kinds of quotes', "it's-a-bc", `KEY='it'"'"'s-a-bc'`],
+    ['PowerShell and SQL', "it's-a-bc", "$key = 'it''s-a-bc'"],
+    ['a table', 'a"b"c', 'x;"a""b""c";y'],
     ['JSON in a link', 'a"b/c', 'x=%7B%22k%22%3A%22a%5C%22b%2Fc%22%7D'],
   ])('as others write it: %s', (_, secret, text) => {
     const clean = new Secrets({ KEY: secret }).clean(text);
@@ -62,6 +66,10 @@ describe('A secret is replaced', () => {
     const json = (text: string) => JSON.stringify(text).slice(1, -1);
     const ways: Record<string, (text: string) => string> = {
       json,
+      bash: (text) => text.replaceAll("'", String.raw`'\''`),
+      quotes: (text) => text.replaceAll("'", `'"'"'`),
+      sql: (text) => text.replaceAll("'", "''"),
+      table: (text) => text.replaceAll('"', '""'),
       php: (text) => json(text).replaceAll('/', String.raw`\/`),
       python: (text) => json(text).replace(/[^\0-\x7f]/gu, escaped),
       go: (text) => json(text).replace(/[<>&]/g, escaped),
@@ -86,10 +94,13 @@ describe('A secret is replaced', () => {
       const { pick, whole } = random(seed);
       const secret = Array.from({ length: 6 + whole(14) }, () => pick(signs)).join('');
       if (secret.trim() !== secret) continue;
+      const shells = ['bash', 'quotes', 'sql', 'table'];
       const names = Array.from({ length: 1 + whole(3) }, () => pick(Object.keys(ways)));
       // At most one link, and around everything else, because nobody writes it in another way.
+      // At most one kind of quotes too, and inside of everything else.
       const chosen = [
-        ...names.filter((name) => !isLink(name)),
+        ...names.filter((name) => shells.includes(name)).slice(0, 1),
+        ...names.filter((name) => !isLink(name) && !shells.includes(name)),
         ...names.filter(isLink).slice(0, 1),
       ];
       const text = chosen.reduce((so, name) => ways[name]?.(so) ?? so, `before${secret}after`);
@@ -101,6 +112,27 @@ describe('A secret is replaced', () => {
       tried++;
     }
     expect(tried).toBeGreaterThan(3000);
+  });
+
+  it.each([
+    ['UTF-8', (text: string) => Buffer.from(text)],
+    [
+      'UTF-16, as Windows PowerShell writes it',
+      (text: string) => Buffer.from(`\ufeff${text}`, 'utf16le'),
+    ],
+    [
+      'UTF-16 with the other order',
+      (text: string) => Buffer.from(`\ufeff${text}`, 'utf16le').swap16(),
+    ],
+    ['an old encoding of Windows', (text: string) => Buffer.from(text, 'latin1')],
+  ])('in the bytes of a file, and nothing else changes: %s', (_, bytes) => {
+    const secrets = new Secrets({ KEY: 'made-üp-key/1' });
+    const text = 'é before\r\nmade-üp-key/1\r\nafter ü';
+    expect(secrets.cleanBytes(bytes(text))).toEqual(bytes(text.replace('made-üp-key/1', PLACE)));
+    expect(secrets.cleanBytes(bytes('nothing here é'))).toEqual(bytes('nothing here é'));
+    const odd = Buffer.concat([bytes(text), Buffer.from([0xff])]);
+    expect(secrets.cleanBytes(odd).includes('key')).toBe(false);
+    expect(secrets.cleanBytes(odd).at(-1)).toBe(0xff);
   });
 
   it('only once, also when it is a part of its own name or of the word around it', () => {

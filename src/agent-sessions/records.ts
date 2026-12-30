@@ -29,6 +29,8 @@ export interface PartOfSession {
   outcome?: 'done' | Failure;
   /** Why it ended early. */
   reason?: string;
+  /** Programs that went on after its end. They were stopped then. */
+  left?: string[];
 }
 
 /** One conversation with the agent, also when it was continued many times. */
@@ -100,15 +102,24 @@ const fileName = (number: number, purpose: string) => {
 
 export class Records {
   readonly folder: string;
-  readonly record: RunRecord;
+  record: RunRecord;
   readonly #now: () => number;
 
-  /** Opens the record of a run, or begins one. */
+  /** Opens the record of a run, or begins one. This changes nothing, so others can read it at any time. */
   constructor(folder: string, now: () => number) {
     mkdirSync(folder, { recursive: true });
     this.folder = folder;
     this.#now = now;
-    this.record = readRecord(folder, new Date(now()).toISOString());
+    this.record = this.#read();
+  }
+
+  #read(): RunRecord {
+    return readRecord(this.folder, new Date(this.#now()).toISOString());
+  }
+
+  /** Reads it anew when this program goes on with the run. What has no end then was interrupted. */
+  goOn(): void {
+    this.record = this.#read();
     for (const session of this.record.sessions)
       for (const part of session.parts) {
         if (part.outcome !== undefined) continue;
@@ -217,6 +228,13 @@ export class PartLog {
     this.#part.ended = new Date(now).toISOString();
     this.#part.outcome = result.ok ? 'done' : result.failure;
     if (!result.ok) this.#part.reason = result.reason;
+    if (result.left) {
+      this.#part.left = result.left;
+      this.step(
+        `--- It left these programs running, and they were stopped: ${result.left.join(', ')}`,
+        now,
+      );
+    }
     this.step(result.ok ? '--- It is done.' : `--- It ended early: ${result.reason}`, now);
     this.#records.save();
   }

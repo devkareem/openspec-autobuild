@@ -78,18 +78,21 @@ function describe(session: SessionRecord): string[] {
   return [
     `${number}. ${purposes.join(', then ')}`,
     `   ${agent}, ${from} to ${ended === undefined ? 'an unknown time' : dayAndTime(ended)}, ${costOf(session)}`,
-    ...parts.flatMap(({ outcome, reason, ended: at }) =>
-      outcome === undefined || outcome === 'done'
+    ...parts.flatMap(({ outcome, reason, ended: at, left = [] }) => [
+      ...(outcome === undefined || outcome === 'done'
         ? []
-        : [`   Ended early${at === undefined ? '' : ` at ${dayAndTime(at)}`}: ${reason ?? ''}`],
-    ),
+        : [`   Ended early${at === undefined ? '' : ` at ${dayAndTime(at)}`}: ${reason ?? ''}`]),
+      ...(left.length
+        ? [`   It left these programs running, and they were stopped: ${some(left)}`]
+        : []),
+    ]),
     ...setAside.map(
       ({ what, folder }) =>
         `   It may only read, and changed: ${some(what)}. This was put back. Its versions are in ${folder}`,
     ),
     ...(onlyRead?.stays.length
       ? [
-          `   It also changed files that Git ignores, and they stay as they are: ${some(onlyRead.stays)}`,
+          `   This changed too and stays as it is, because Git ignores it or others work on it: ${some(onlyRead.stays)}`,
         ]
       : []),
     ...(onlyRead?.notLookedInto.length
