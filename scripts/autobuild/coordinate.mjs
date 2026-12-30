@@ -60,8 +60,8 @@ async function openLane(change, known, prepare) {
   const answers = change.questions.map((q) => `- ${q.question}\n  The owner says: ${q.answer}`);
   writeFileSync(join(folder, ANSWERS), answers.join('\n'));
   if (known?.status && !readState(folder, null)) writeState({ changes: { [name]: known } }, folder);
-  await prepare(folder);
-  return folder;
+  const installed = await prepare(folder);
+  return { folder, why: installed?.ok === false ? installed.out : '' };
 }
 
 export async function coordinate({
@@ -104,8 +104,10 @@ export async function coordinate({
     );
 
   const lanes = new Map();
+  const opening = new Set();
   const line = [];
   let failed = '';
+  const stopping = () => existsSync(STOP) || Boolean(state.alarm) || Boolean(failed);
   const newest = () => git('rev-parse', 'HEAD');
   const status = (name) => state.changes[name]?.status;
 
@@ -180,14 +182,19 @@ export async function coordinate({
 
   const open = async (change) => {
     const { name } = change;
+    opening.add(name);
     const known = state.changes[name];
     write(name, known?.status ? 'goes on in its own folder' : 'starts in its own folder');
-    const folder = await openLane(change, known, prepare);
-    const again = retry && status(name) === 'stuck';
+    const again = retry && known?.status === 'stuck';
+    state.changes[name] = { ...known, status: 'building' };
+    state.steps[name] = { change: name, title: 'installs the packages', since: Date.now() };
+    save();
+    const { folder, why } = await openLane(change, known, prepare);
+    if (stopping()) return;
+    // The checks install again and send a real problem to the session, so this does not stop anything.
+    if (why) write(name, `the packages were not installed: ${why.slice(-300)}`);
     const child = startLane({ name, folder, log, retry: again });
     lanes.set(name, { child, folder });
-    state.changes[name] = { ...known, status: 'building' };
-    save();
     child.on('message', (message) => heard(name, message));
     let over = false;
     const end = (code) => {
@@ -198,6 +205,14 @@ export async function coordinate({
     child.once('error', () => end(-1));
   };
 
+  /** Starts changes without waiting for them, so that a stop and the others are heard meanwhile. */
+  const openAll = (some) =>
+    some.forEach((change) =>
+      open(change)
+        .catch((error) => (failed ||= `${change.name} could not start: ${error.message}`))
+        .finally(() => opening.delete(change.name)),
+    );
+
   const unwatch = await watch(() => {
     const doing = Object.entries(state.steps).map(([name, s]) => `${name}, ${s.title}`);
     state.alarm = `Docker went down or started again at ${stamp()} (${doing.join('; ') || 'no step'}). The build stops after these steps, because one of them may have been the reason. Look at .autobuild/logs first.`;
@@ -205,14 +220,13 @@ export async function coordinate({
     save();
   });
 
-  const stopping = () => existsSync(STOP) || Boolean(state.alarm) || Boolean(failed);
   const inPlan = (name) => plan.changes.find((c) => c.name === name);
   try {
     // What was being built goes on first. One of them can have the turn.
     const begun = plan.changes.filter(
       (c) => status(c.name) === 'building' && !finishedChanges().includes(c.name),
     );
-    for (const change of begun) if (!stopping()) await open(change);
+    openAll(begun);
     if (retry)
       for (const c of plan.changes)
         if (status(c.name) === 'stuck') state.changes[c.name].again = true;
@@ -224,10 +238,11 @@ export async function coordinate({
         const out = plan.changes
           .map((c) => c.name)
           .filter((name) => status(name) === 'stuck' && !state.changes[name].again);
-        const now = { done: finishedChanges(), out, running: [...lanes.keys()] };
-        for (const { name } of startable(plan.changes, now)) await open(inPlan(name));
+        const running = [...new Set([...lanes.keys(), ...opening])];
+        const now = { done: finishedChanges(), out, running };
+        openAll(startable(plan.changes, now));
       }
-      if (!lanes.size) break;
+      if (!lanes.size && !opening.size) break;
       await pause(look);
     }
     if (failed) throw new Error(failed);

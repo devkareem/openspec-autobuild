@@ -5,6 +5,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { command } from './checks.mjs';
 import { settings } from './claude.mjs';
 import { watchDocker, wentDown } from './docker.mjs';
+import { labelOf } from './linux.mjs';
 import { whyNot } from './end.mjs';
 import { refusal } from './guard.mjs';
 import { family, programs, stopFamily } from './processes.mjs';
@@ -162,4 +163,13 @@ test('ends a real program with its children, and leaves its neighbor alone', asy
   } finally {
     neighbor.kill();
   }
+});
+
+test('each run knows its own Linux containers, and its changes use the same mark', () => {
+  const other = labelOf('D:\\Work\\other');
+  assert.equal(other, 'openspec-autobuild=d:/work/other');
+  assert.notEqual(labelOf(), other);
+  process.env.AUTOBUILD_RUN = 'D:\\Work\\other';
+  assert.equal(labelOf(), other, 'a change is in another folder and takes the mark of the run');
+  delete process.env.AUTOBUILD_RUN;
 });

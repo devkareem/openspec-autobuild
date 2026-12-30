@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { pause, restUntil, STOP, waitFor } from './change.mjs';
-import { git } from './checks.mjs';
+import { git, privateNames } from './checks.mjs';
 import { session } from './claude.mjs';
 import { HOME } from './config.mjs';
 import { coordinate, laneFolder, SCRIPT } from './coordinate.mjs';
@@ -102,9 +102,6 @@ async function plan(only) {
         log: join(HOME, 'logs', `plan-${Date.now().toString(36)}.jsonl`),
         say: (text) => console.log(`  ${text}`),
       });
-      // It only reads. If it left a file anyway, the owner sees it here and not in the first commit.
-      const left = git('status', '--porcelain');
-      if (left) throw new Error(`The session for the plan changed files. Look at them:\n${left}`);
       if (r.ok && r.data) return r.data;
       if (r.kind === 'owner') throw new Error(`Claude Code cannot work: ${r.why}`);
       if (r.kind !== 'limit' && ++failures === 3) throw new Error(`No plan: ${r.why}`);
@@ -115,6 +112,9 @@ async function plan(only) {
   };
   console.log('A session reads all pending changes. That takes some minutes.');
   console.log(`\n${show(await makePlan({ ask, only }))}\n`);
+  // The session only reads. When a file is different now, the owner sees it here and not in a commit.
+  const left = git('status', '--porcelain');
+  if (left) console.log(`These files changed in the meantime. Look at them:\n${left}\n`);
   console.log(`Saved in ${resolve(PLAN)}. "pnpm autobuild:start" builds it.`);
 }
 
@@ -220,6 +220,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     try {
       if (what === 'plan') await plan(names);
       else {
+        privateNames();
         const old = outOfDate(readPlan());
         if (old.length) throw new Error(`Make a new plan. These were edited: ${old.join(', ')}.`);
         await start(retry ? ['--retry'] : []);
@@ -231,6 +232,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   } else if (what === 'run') {
     const path = readOr(join(HOME, 'path.txt'));
     if (path) process.env.PATH = path;
+    // Its changes and their sessions mark their Linux containers with it.
+    process.env.AUTOBUILD_RUN = resolve('.');
     stayAwake();
     await work(() => coordinate({ plan: readPlan(), retry }));
   } else

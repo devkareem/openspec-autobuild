@@ -89,13 +89,16 @@ test('shows what runs side by side, with every reason', () => {
     change('b', ['a'], { files: ['package.json'] }),
     change('c', ['a'], { files: ['package.json'] }),
     change('d', ['z']),
+    change('e', ['a', 'c'], { files: ['package.json'] }),
   ];
-  assert.deepEqual(steps(all, 3), [['a'], ['b', 'c']]);
+  assert.deepEqual(steps(all, 3), [['a'], ['c', 'b'], ['e']]);
   const text = show({ changes: all }, 3);
-  assert.match(text, /4 changes in 2 steps/);
-  assert.match(text, /2\. b \+ c/);
+  assert.match(text, /5 changes in 3 steps/);
+  assert.match(text, /2\. c \+ b/);
   assert.match(text, /b needs a \(only the session\): uses a/);
-  assert.match(text, /package\.json: b, c/);
+  assert.match(text, /c \+ b: package\.json/);
+  assert.match(text, /e needs c/);
+  assert.doesNotMatch(text, /e needs a/, 'it follows from c');
   assert.match(text, /d waits for z, which is not in this plan/);
 });
 

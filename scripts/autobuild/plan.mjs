@@ -155,6 +155,19 @@ export function outOfDate(plan) {
     .map((c) => c.name);
 }
 
+/** The needs that decide. One that follows from another one is left out, so that a person can read it. */
+const deciding = (changes, { needs }) => {
+  const through = (name, seen = new Set()) => {
+    for (const n of changes.find((c) => c.name === name)?.needs ?? [])
+      if (!seen.has(n.change)) {
+        seen.add(n.change);
+        through(n.change, seen);
+      }
+    return seen;
+  };
+  return needs.filter((n) => !needs.some((m) => through(m.change).has(n.change)));
+};
+
 /** The plan as a text for the owner. */
 export function show(plan, atOnce = limits.atOnce) {
   const { changes } = plan;
@@ -176,20 +189,21 @@ export function show(plan, atOnce = limits.atOnce) {
     session: 'only the session',
   };
   for (const c of changes)
-    for (const n of c.needs) lines.push(`  ${c.name} needs ${n.change} (${by[n.by]}): ${n.why}`);
+    for (const n of deciding(changes, c))
+      lines.push(`  ${c.name} needs ${n.change} (${by[n.by]}): ${n.why}`);
   const alone = changes.filter((c) => c.alone);
   if (alone.length) lines.push('', 'Built alone:');
   for (const c of alone) lines.push(`  ${c.name}: ${c.alone}`);
-  const shared = Map.groupBy(
-    changes.flatMap((c) => c.files.map((file) => ({ file, name: c.name }))),
-    (x) => x.file,
-  );
-  const together = [...shared].filter(([, users]) =>
-    order.some((names) => users.filter((u) => names.includes(u.name)).length > 1),
-  );
-  if (together.length) lines.push('', 'Files that changes of the same step both change:');
-  for (const [file, users] of together)
-    lines.push(`  ${file}: ${users.map((u) => u.name).join(', ')}`);
+  const both = order.flatMap((names) => {
+    const users = Map.groupBy(
+      changes.filter((c) => names.includes(c.name)).flatMap((c) => c.files.map((f) => [f, c.name])),
+      ([file]) => file,
+    );
+    const files = [...users].filter(([, by]) => by.length > 1).map(([file]) => file);
+    return files.length ? [`  ${names.join(' + ')}: ${files.join(', ')}`] : [];
+  });
+  if (both.length)
+    lines.push('', 'Files that both will change. The script brings them together:', ...both);
   const asked = changes.filter((c) => c.questions.some((q) => !q.answer.trim()));
   if (asked.length)
     lines.push('', `Questions. A change waits until its answers are in ${PLAN}, under "answer":`);
