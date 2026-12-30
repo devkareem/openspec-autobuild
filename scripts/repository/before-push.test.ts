@@ -162,6 +162,33 @@ describe('Private things are found before a push', () => {
     expect(err).toContain('git fetch --unshallow');
   });
 
+  it('reads a patch that Git wrote, with a long title and a person with an accent', async () => {
+    const { folder, remote } = await withSearch('Jörg Müller\nGroße Größen\n');
+    git(folder, 'switch', '--quiet', '-c', 'side');
+    const title = `${'Ändert das Menü und '.repeat(3)}Große Größen`;
+    git(folder, '-c', 'user.name=Jörg Müller', 'commit', '--quiet', '--allow-empty', '-m', title);
+    commit(folder, 'x', { 'x.txt': 'x' });
+    git(
+      folder,
+      '-c',
+      'user.name=Jörg Müller',
+      'commit',
+      '--quiet',
+      '--amend',
+      '--reset-author',
+      '-m',
+      title,
+    );
+    const patch = git(folder, 'format-patch', '-1', '--stdout');
+    expect(patch).toContain('=C3=BC');
+    expect(patch).not.toMatch(/Müller|Größen/);
+    git(folder, 'switch', '--quiet', 'work');
+    commit(folder, 'A patch', { 'one.patch': patch });
+    const err = await stopped(folder, remote);
+    expect(err).toMatch(/ {2}one\.patch, line 2: the name in line 1 of your list/);
+    expect(err).toMatch(/ {2}one\.patch, line \d+: the name in line 2 of your list/);
+  });
+
   it('refuses a tag that points at a file, because only commits can be searched', async () => {
     const { folder, remote } = await ready();
     git(folder, 'tag', 'a-file', git(folder, 'rev-parse', 'HEAD:package.json').trim());

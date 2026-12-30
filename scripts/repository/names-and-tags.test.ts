@@ -112,6 +112,30 @@ describe('what goes along with the files', () => {
     ]);
   });
 
+  it.each(['name', 'email'])(
+    'stops at the %s of who committed what another person wrote',
+    async (part) => {
+      const { folder, remote } = await ready();
+      const value = part === 'name' ? 'Blue Heron' : 'x@blue-heron.example.com';
+      git(
+        folder,
+        '-c',
+        `committer.${part}=${value}`,
+        'commit',
+        '--quiet',
+        '--allow-empty',
+        '-m',
+        'x',
+      );
+      expect(git(folder, 'log', '--format=%an <%ae>', '-1')).toBe('Test <test@example.com>\n');
+      const err = await stopped(folder, remote);
+      expect(err).toMatch(/who wrote the commit [0-9a-f]{10}: the name in line 2 of your list\n/);
+      expect(err).not.toMatch(/blue.heron/i);
+      // The step that it names makes one commit with one person in both places.
+      expect((await script(folder, 'one-commit.ts', ['x'])).code).toBe(0);
+    },
+  );
+
   it('stops at a new author who is on the list, and the steps help', async () => {
     const { folder, remote } = await ready();
     git(folder, 'config', 'user.name', 'Blue Heron');

@@ -32,6 +32,12 @@ function twoPeople() {
   as('Red Kite', '583231+octocat@users.noreply.github.com', 'One');
   as('Red Kite', '583231+octocat@users.noreply.github.com', 'Two');
   as('Mo at Blue Heron', 'mo@office.example.com', 'Three');
+  // Written by one and committed by another, as after a rebase or a patch.
+  git(
+    folder,
+    ...['-c', 'committer.name=Li at Blue Heron', '-c', 'committer.email=li@office.example.com'],
+    ...['commit', '--quiet', '--allow-empty', '-m', 'Four'],
+  );
   return { folder, gitHub: emptyOnGitHub() };
 }
 
@@ -41,16 +47,19 @@ describe('Private things are found before a push', () => {
     // No to the hook, and no to the push.
     const { code, out, err } = await gitHub.setUp(folder, 'no', 'no');
     expect({ code, err }).toEqual({ code: 0, err: '' });
-    const question = out.indexOf('Send 4 commits of main to');
+    const question = out.indexOf('Send 5 commits of main to');
     expect(question).toBeGreaterThan(0);
     const shown = out.slice(0, question);
     expect(shown).toContain(
-      '4 commits will show these names and mail addresses to everybody who can see the repository:',
+      '5 commits will show these names and mail addresses to everybody who can see the repository:',
     );
-    expect(shown).toContain('  Test <test@example.com>, 1 of them\n');
+    expect(shown).toContain('  Test <test@example.com>, 2 of them\n');
     expect(shown).toContain('  Red Kite <583231+octocat@users.noreply.github.com>, 2 of them\n');
     expect(shown).toContain(
       '  Mo at Blue Heron <mo@office.example.com>, 1 of them. THIS IS ON YOUR LIST OF PRIVATE NAMES\n',
+    );
+    expect(shown).toContain(
+      '  Li at Blue Heron <li@office.example.com>, 1 of them. THIS IS ON YOUR LIST OF PRIVATE NAMES\n',
     );
     expect(shown).toContain('  git config user.email "583231+octocat@users.noreply.github.com"\n');
     expect(shown).toContain('Commits that exist keep their address.');
@@ -133,7 +142,7 @@ describe('Private things are found before a push', () => {
         return 'yes';
       });
       expect(code).toBe(0);
-      expect(out).toContain('Send 4 commits of main to');
+      expect(out).toContain('Send 5 commits of main to');
       expect(out).toContain('The later commits were not searched, and were not sent.');
       expect(git(gitHub.address, 'rev-parse', 'main').trim()).toBe(shown);
       // The later commit is a direct push to main now.

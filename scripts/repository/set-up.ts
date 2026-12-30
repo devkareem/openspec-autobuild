@@ -198,7 +198,7 @@ class SetUp {
     // Without a remote, nothing here says why no push is offered.
     if (isThere && !originOf(this.#top))
       say(
-        `\nThis copy is not connected with it. To connect it, run: git remote add origin ${textOf(place.about.clone_url)}`,
+        `\nThis copy is not connected with ${place.owner}/${place.name} on GitHub. To connect it, run: git remote add origin ${textOf(place.about.clone_url)}`,
       );
     say(this.#changes ? '\nDone.' : '\nNothing was changed.');
   }

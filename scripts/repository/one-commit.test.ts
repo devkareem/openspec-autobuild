@@ -33,6 +33,7 @@ describe('one new commit instead of those with a private thing', () => {
     expect(code).toBe(0);
     expect(out).toContain('  A docs/client.md\n  A mine.txt\n  A new.txt\n');
     expect(out).toContain(`git branch before ${old.slice(0, 10)}`);
+    expect(out).toContain('pnpm search:private');
     expect(git(folder, 'status', '--short')).toBe('');
     const { code: pushed, err: why } = await push(folder, 'origin', 'work');
     expect(pushed, why).toBe(0);
@@ -56,6 +57,16 @@ describe('one new commit instead of those with a private thing', () => {
       expect(git(folder, 'log', '--format=%s')).toBe('Start\n');
       expect(git(folder, 'show', 'HEAD:x.txt')).toBe(`fine ${round}`);
     }
+  });
+
+  it('makes the first commit of all too', async () => {
+    const folder = project();
+    git(folder, 'update-ref', '-d', 'HEAD');
+    const { code, out, err } = await together(folder, 'Start');
+    expect(code, err).toBe(0);
+    expect(out).toContain('has one new commit now');
+    expect(out).not.toContain('old commits');
+    expect(git(folder, 'log', '--format=%s')).toBe('Start\n');
   });
 
   it('shows the name that is set now, and says how to push a branch that was pushed before', async () => {
@@ -93,7 +104,8 @@ describe('one new commit instead of those with a private thing', () => {
       // Git ends with an error when it finds a conflict.
     }
   };
-  it.each<[string, (folder: string) => void]>([
+  const MARKS = /^The marks of a conflict are in these files:\n {2}a\.txt\n/;
+  it.each<[string, (folder: string) => void, RegExp?]>([
     [
       'a merge with a conflict',
       (folder) => {
@@ -110,6 +122,7 @@ describe('one new commit instead of those with a private thing', () => {
         git(folder, 'switch', '--quiet', 'work');
         tried(folder, 'merge', '--no-commit', '--no-ff', 'side');
       },
+      /^Git waits for you here: a merge without its commit\.\n/,
     ],
     [
       'a squash with a conflict',
@@ -167,21 +180,93 @@ describe('one new commit instead of those with a private thing', () => {
         tried(folder, 'merge', '--squash', 'side');
         git(folder, 'add', 'a.txt');
       },
+      MARKS,
     ],
-  ])('waits as well for %s', async (_, begin) => {
+  ])(
+    'waits as well for %s',
+    async (
+      _,
+      begin,
+      words = /^Git waits for you here: a conflict in (?:a\.txt|package\.json)\.\n/,
+    ) => {
+      const { folder } = await withSearch('');
+      begin(folder);
+      // A new file shows if anything was touched before the refusal.
+      put(join(folder, 'new.txt'), 'new');
+      const state = () =>
+        ['rev-parse HEAD', 'status --porcelain=v2', 'ls-files --stage']
+          .map((one) => git(folder, ...one.split(' ')))
+          .join('\n');
+      const before = state();
+      const { code, out, err } = await together(folder);
+      expect({ code, out }).toEqual({ code: 1, out: '' });
+      expect(err).toMatch(words);
+      expect(err).toMatch(/\nNext: /);
+      expect(state()).toBe(before);
+    },
+  );
+
+  it('names the files with the marks of a conflict, and both ways on that it names help', async () => {
     const { folder } = await withSearch('');
-    begin(folder);
-    // A new file shows if anything was touched before the refusal.
-    put(join(folder, 'new.txt'), 'new');
-    const state = () =>
-      ['rev-parse HEAD', 'status --porcelain=v2', 'ls-files --stage']
-        .map((one) => git(folder, ...one.split(' ')))
-        .join('\n');
-    const before = state();
-    const { code, out, err } = await together(folder);
-    expect({ code, out }).toEqual({ code: 1, out: '' });
-    expect(err).toMatch(/\nNext: /);
-    expect(state()).toBe(before);
+    both(folder);
+    tried(folder, 'merge', '--squash', 'side');
+    git(folder, 'add', 'a.txt');
+    // A guide that shows such marks is no conflict. Nobody but its author can know that.
+    const guide = `Look for this:\n\n${'<'.repeat(7)} HEAD\nmine\n`;
+    put(join(folder, 'docs/a guide.md'), guide);
+    git(folder, 'add', 'docs');
+    const { code, err } = await together(folder);
+    expect(code).toBe(1);
+    expect(err).toMatch(
+      /^The marks of a conflict are in these files:\n {2}a\.txt\n {2}docs\/a guide\.md\n/,
+    );
+    expect(err).not.toContain('git status');
+    // The first way: take them out.
+    put(join(folder, 'a.txt'), 'both\n');
+    const { err: second } = await together(folder);
+    expect(second).toMatch(
+      /^The marks of a conflict are in these files:\n {2}docs\/a guide\.md\nNext: /,
+    );
+    // The other way: an ordinary commit, word for word as the message says.
+    expect(second).toContain('git add --all, and then: git commit -m "What you changed"');
+    git(folder, 'add', '--all');
+    git(folder, 'commit', '--quiet', '-m', 'What you changed');
+    const { code: last, err: none } = await together(folder);
+    expect({ last, none }).toEqual({ last: 0, none: '' });
+    expect(git(folder, 'show', 'HEAD:docs/a guide.md')).toBe(guide);
+  });
+
+  it('does not mind marks that were there before, or that somebody takes out', async () => {
+    const { folder } = await withSearch('');
+    const marks = `${'<'.repeat(7)} HEAD\n`;
+    commit(folder, 'A guide', { 'guide.md': `one\n${marks}`, 'old.md': marks });
+    commit(folder, 'More', { 'guide.md': `two\n${marks}` });
+    put(join(folder, 'old.md'), 'fine\n');
+    const { code, err } = await together(folder);
+    expect(code, err).toBe(0);
+  });
+
+  it('makes no empty commit when there is nothing new, and still takes old commits away', async () => {
+    const { folder, remote } = await withSearch(NAMES);
+    const main = git(folder, 'rev-parse', 'main').trim();
+    const { code, out } = await together(folder);
+    expect({ code, out }).toEqual({
+      code: 0,
+      out: 'The branch work has nothing that the main branch does not have, so no commit was made.\n',
+    });
+    expect(git(folder, 'rev-parse', 'HEAD').trim()).toBe(main);
+    // Something private came and went. Then there is nothing new either, but the old commits have to go.
+    commit(folder, 'One', { 'a.txt': 'for Blue Heron' });
+    const old = commit(folder, 'Two', { 'b.txt': 'b' });
+    await stopped(folder, remote);
+    for (const file of ['a.txt', 'b.txt']) rmSync(join(folder, file));
+    const second = await together(folder);
+    expect(second.out).toContain('so no commit was made.\n');
+    expect(second.out).toContain(`git branch before ${old.slice(0, 10)}`);
+    expect(git(folder, 'rev-parse', 'HEAD').trim()).toBe(main);
+    expect(git(folder, 'status', '--short')).toBe('');
+    const { code: pushed, err } = await push(folder, 'origin', 'work');
+    expect(pushed, err).toBe(0);
   });
 
   it('takes in what somebody solved, and nothing waits then', async () => {

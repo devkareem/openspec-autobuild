@@ -33,6 +33,8 @@ export const THINGS: Record<string, string> = {
   'a home folder of Windows': ['C:', 'Users', 'maria', 'shop'].join('\\'),
   'a key': ['ghp', made(3, 36)].join('_'),
   'a key of nobody': ['qqz', made(4, 40)].join('_'),
+  'a password': ['DB_PASS', 'Kite2026!'].join('='),
+  'a password with brackets': ['smtpPassword', '"K9(x<2>,b;7{c"'].join(': '),
 };
 
 const each = (text: string, write: (sign: string, code: number) => string) =>
@@ -68,6 +70,9 @@ export const SPELLINGS: Record<string, (text: string) => string> = {
           é: '&eacute;',
           ö: '&ouml;',
           ß: '&szlig;',
+          '"': '&quot;',
+          '<': '&lt;',
+          '>': '&gt;',
           '@': '&commat;',
           ' ': '&nbsp;',
         })[sign] ?? sign,
@@ -76,6 +81,23 @@ export const SPELLINGS: Record<string, (text: string) => string> = {
     each(text, (sign, code) => (special(sign) ? `&#${code};` : sign)),
   'in HTML, with other numbers': (text) =>
     each(text, (sign, code) => (special(sign) ? `&#x${hex(code, 1)};` : sign)),
+  'in HTML, with a part in bold': (text) => {
+    const [first = '', ...rest] = Array.from(text.replace(/</g, '&lt;'));
+    return `${first}<b class="x">${rest.join('')}</b>`;
+  },
+  'in the head of a mail': (text) =>
+    `=?UTF-8?q?${each(text, (sign) => (/\w/.test(sign) ? sign : bytes(sign, (byte) => `=${hex(byte, 2).toUpperCase()}`)))}?=`,
+  'in the head of a mail, in two parts': (text) => {
+    const signs = Array.from(text);
+    const half = Math.ceil(signs.length / 2);
+    return [signs.slice(0, half), signs.slice(half)]
+      .map((part) => `=?utf-8?B?${Buffer.from(part.join('')).toString('base64')}?=`)
+      .join(' ');
+  },
+  'in the text of a mail': (text) =>
+    each(text, (sign) =>
+      sign > '~' ? bytes(sign, (byte) => `=${hex(byte, 2).toUpperCase()}`) : sign,
+    ),
   'in Markdown': (text) => text.replace(/[_*@+.&-]/g, (sign) => `\\${sign}`),
   'in code, as bytes': (text) =>
     each(text, (sign) => (sign > '~' ? bytes(sign, (byte) => `\\x${hex(byte, 2)}`) : sign)),
@@ -127,3 +149,32 @@ export const PLACES = [
 ];
 
 export const at = (place: string, text: string) => place.replace('…', () => text);
+
+const quoted = (text: string, quote: string) =>
+  `${quote}${text.replace(/\\/g, '\\\\').replaceAll(quote, `\\${quote}`)}${quote}`;
+const inXml = (text: string) =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** How files of settings, code and commands write the value of a name. */
+export const SETTINGS: Record<string, (name: string, value: string) => string> = {
+  'a file of settings': (name, value) => `${name}=${value}`,
+  'one with quotes': (name, value) => `export ${name}=${quoted(value, '"')}`,
+  'one with spaces': (name, value) => `${name} = ${quoted(value, "'")}`,
+  YAML: (name, value) => `  ${name}: ${value}`,
+  'YAML with quotes': (name, value) => `  - ${name}: ${quoted(value, '"')}`,
+  JSON: (name, value) => `{"a":1,"${name}":${JSON.stringify(value)},"b":2}`,
+  'JSON inside of JSON': (name, value) => JSON.stringify(JSON.stringify({ a: 1, [name]: value })),
+  code: (name, value) => `const all = { ${name}: ${quoted(value, "'")}, b: 2 };`,
+  'code in two lines': (name, value) => `  ${name}:\n    ${quoted(value, '`')},`,
+  PHP: (name, value) => `define('${name}', ${quoted(value, "'")});`,
+  'an array of PHP': (name, value) => `'${name}' => ${quoted(value, "'")},`,
+  'a name and a value': (name, value) => `{"name":"${name}","value":${JSON.stringify(value)}}`,
+  'a name and a value in two lines': (name, value) =>
+    `            - name: ${name}\n              value: ${quoted(value, '"')}`,
+  XML: (name, value) => `<${name}>${inXml(value)}</${name}>`,
+  'XML with a value': (name, value) => `<add key="${name}" value="${inXml(value)}" />`,
+  'a command': (name, value) => `run --${name} ${quoted(value, '"')} now`,
+  'a command with a setting': (name, value) => `run -e ${quoted(`${name}=${value}`, '"')} now`,
+  'a connection': (name, value) => `"Server=db;${name}=${value.replace(/[";]/g, 'x')};User=sa"`,
+  'a link': (name, value) => `https://example.com/?a=1&${name}=${encodeURIComponent(value)}&b=2`,
+};

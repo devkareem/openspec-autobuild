@@ -65,6 +65,7 @@ Tested on 2026-12-29 with Git 2.47.0 on Windows and in a Linux container.
 | `Set-Content` of Windows PowerShell 5.1 writes one byte for each letter unless `-Encoding utf8` is given. So a name with an accent is not UTF-8 | Tested |
 | `core.hooksPath` replaces the hooks in `.git/hooks`. Git runs those of one folder only, and says nothing about the others. With an empty value it looks at the top of the drive. `git rev-parse --git-path hooks` says where it really looks | Tested |
 | During a conflict of `git cherry-pick`, `git revert`, `git stash pop` or `git merge --squash` there is no `MERGE_HEAD`. `git ls-files --unmerged` knows all of them | Tested |
+| `git format-patch` writes a name with an accent as `=?UTF-8?q?M=C3=BCller?=`, as mails do, and breaks long ones in two | Tested |
 | The `git.exe` in the folder `mingw64\bin` of Git for Windows crashes with code 0xC0000005 at a hook when no `sh` is in PATH. The one in the folder `cmd` finds it by itself | Tested |
 | Node 22.20 starts a TypeScript file without a build when its imports end in `.ts` and it has only types that can be removed. This needs Node 22.18 or newer | Tested with 22.24.0, and read: https://nodejs.org/docs/latest-v22.x/api/typescript.html |
 

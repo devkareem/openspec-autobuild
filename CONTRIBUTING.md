@@ -30,19 +30,23 @@ To search at any time, also what is not committed yet:
 pnpm search:private
 ```
 
-It says what a push of your branch would say. Tags are searched when you push them. This is what it finds, also in the way that links, JSON, HTML, Markdown and the output of Git write it:
+It says what a push of your branch would say. Tags are searched when you push them. This is what it finds, also in the way that links, JSON, HTML, Markdown, mails and the output of Git write it:
 
 - **A name from your list**, everywhere, also inside of other words, in capital or small letters, and with any signs between its words. `Blue Heron` finds `blue-heron`, `com.blue.heron` and `myBlueHeronApp`.
 - **Mail addresses.**
 - **Home folders** with the name of a person, in a full path or one that begins with `..`.
-- **Keys**: those that begin like common ones, long random signs, and random signs of 16 or more behind a word such as `key`, `token` or `secret`.
-- **Passwords** with a letter and a number, of 8 signs or more, behind a word such as `password`, and those in an address.
+- **Keys**: those that begin like common ones, long random signs, and random signs of 16 or more behind `key`, `token`, `secret`, `credential`, `bearer`, `authorization`, `auth` or `salt`.
+- **Passwords** with a letter and a number, of 8 signs or more, behind `password`, `passwd`, `passwort`, `passphrase`, `passcode`, `pwd`, `pass` or `pw`, and those in an address.
+
+Such a word can be a part of a name, as in `DB_PASS`.
 
 It does not find these, so look for them yourself:
 
-- What a picture shows, and what is packed, such as in a ZIP file.
+- What a picture shows, and what is packed, such as in a ZIP file or in base64.
 - A name in another spelling. Write each one on a line of its own, such as one without accents. Write the spaces too, because `blueheron` on the list does not find `Blue Heron`.
-- A password of letters only, a short one, or one in the middle of a sentence.
+- A password without a letter or without a number, a short one, or one that is not directly behind such a word.
+- A password with a bracket or a comma that has no quotes and stands in the middle of a line.
+- A few random keys and passwords, because they look like a name in code by chance. That is about 1 of 200 with 20 letters and numbers, and 3 of 100 with 16 signs of all kinds and no quotes.
 - A home folder inside of a folder of the project, such as in a list of the files of a backup.
 
 Your commits show your name and your mail address. GitHub gives out an address for this that shows nothing: turn on "Keep my email addresses private" at <https://github.com/settings/emails>, and set the address that it shows there with `git config user.email`.

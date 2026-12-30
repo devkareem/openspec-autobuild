@@ -157,7 +157,7 @@ describe('Nothing happens on GitHub without a yes', () => {
     const { code, out } = await gitHub.setUp(folder);
     expect(code).toBe(0);
     expect(out).toContain(
-      `This copy is not connected with it. To connect it, run: git remote add origin ${gitHub.state.address}`,
+      `This copy is not connected with octocat/openspec-autobuild on GitHub. To connect it, run: git remote add origin ${gitHub.state.address}`,
     );
     git(folder, 'remote', 'add', 'origin', gitHub.state.address);
     expect((await gitHub.setUp(folder)).out).not.toContain('not connected');
