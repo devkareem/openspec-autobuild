@@ -1,0 +1,277 @@
+import { execFileSync } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { commitAll, git, newFolder, photograph as filesOf, put } from '../../test/helpers.js';
+import {
+  scriptedAdapter,
+  writeScript,
+  type ScriptedCall,
+} from '../../test/scripted-agent/index.js';
+import { createAgent } from './adapter.js';
+import { photograph, putBack } from './read-only.js';
+import { Run } from './run.js';
+
+const windows = process.platform === 'win32';
+
+/** A project with work that is staged, not staged, new, and ignored. */
+function project(): string {
+  const folder = newFolder("It's (é) 計画");
+  put(join(folder, '.gitignore'), 'ignored/\n');
+  put(join(folder, '.gitattributes'), '* text=auto\n');
+  put(join(folder, 'src/one.txt'), 'one\n');
+  put(join(folder, 'src/deep/two.txt'), 'two\r\nwith the ends of Windows\r\n');
+  put(join(folder, 'both.txt'), 'one end\nanother\r\n');
+  commitAll(folder);
+  put(join(folder, 'staged.txt'), 'staged\n');
+  git(folder, 'add', 'staged.txt');
+  put(join(folder, 'staged.txt'), 'staged, and changed again\r\n');
+  put(
+    join(folder, 'new and "odd" é.txt'.replaceAll('"', windows ? "'" : '"')),
+    Buffer.from([0, 255, 10, 13]).toString('latin1'),
+  );
+  put(join(folder, 'ignored/file.txt'), 'ignored\n');
+  return folder;
+}
+
+/** The content of all files, without the inner matters of Git. */
+const contentOf = (folder: string) =>
+  Object.fromEntries(
+    Object.entries(filesOf(folder))
+      .filter(
+        ([path]) => !path.includes('.git/') && !path.includes('.git\\') && !path.endsWith('.git'),
+      )
+      .map(([path, about]) => [
+        path,
+        `${about.split(' ')[0] ?? ''} ${about.split(' ').at(-1) ?? ''}`,
+      ]),
+  );
+const stateOf = (folder: string) => ({
+  files: contentOf(folder),
+  status: git(folder, 'status', '--porcelain=v2', '--branch'),
+  names: git(folder, 'for-each-ref'),
+  staged: git(folder, 'diff', '--cached'),
+});
+
+async function afterwards(change: (folder: string) => void) {
+  const folder = project();
+  const aside = join(newFolder('aside'), 'kept');
+  const before = stateOf(folder);
+  const photo = await photograph(join(folder, 'src'));
+  change(folder);
+  const changed = await putBack(photo, aside);
+  expect(stateOf(folder)).toEqual(before);
+  return {
+    changed: changed.sort(),
+    kept: (name: string) => readFileSync(join(aside, name), 'utf8'),
+    aside,
+  };
+}
+
+describe('Read-only sessions cannot edit', () => {
+  it('A reviewer edits a file anyway', async () => {
+    const folder = project();
+    const before = stateOf(folder);
+    const script = newFolder('script');
+    const calls: ScriptedCall[] = [
+      [
+        { say: 'I only look.' },
+        {
+          write: {
+            'key.txt': 'made-up-key\n',
+            'src/one.txt': 'changed\n',
+            'src/deep/two.txt': null,
+            'made/up.txt': 'new\n',
+          },
+        },
+        { end: { text: 'All is well.', cost: 1 } },
+      ],
+      [{ end: { text: 'All is well.', cost: 1 } }],
+    ];
+    writeScript(script, calls);
+    const place = newFolder('run');
+    const run = new Run({
+      ...{ agent: createAgent(scriptedAdapter(script)), folder: place },
+      secrets: { KEY: 'made-up-key' },
+    });
+    const step = { purpose: 'review add-greeting', prompt: 'Review it.', folder, readOnly: true };
+    const setAside = ['key.txt', 'made/up.txt', 'src/deep/two.txt', 'src/one.txt'];
+    const result = await run.step(step);
+    expect({ ...result, setAside: result.setAside.sort() }).toMatchObject({
+      outcome: 'done',
+      setAside,
+    });
+
+    expect(stateOf(folder)).toEqual(before);
+    const kept = join(place, '001-review-add-greeting-set-aside-1');
+    expect(readFileSync(join(kept, 'src/one.txt'), 'utf8')).toBe('changed\n');
+    expect(readFileSync(join(kept, 'made/up.txt'), 'utf8')).toBe('new\n');
+    expect(readFileSync(join(kept, 'key.txt'), 'utf8')).toBe('[secret KEY]\n');
+    expect(readFileSync(join(place, 'sessions.txt'), 'utf8')).toMatch(
+      /It may only read, and changed: .*src\/one\.txt.*This was put back\. Its versions are in 001-review-add-greeting-set-aside-1/,
+    );
+    // One that kept to it leaves nothing behind.
+    expect(await run.step({ ...step, purpose: 'review again' })).toMatchObject({ setAside: [] });
+    expect(run.record.sessions[1]?.setAside).toBeUndefined();
+  });
+
+  it('nor when the session broke afterward', async () => {
+    const folder = project();
+    const before = stateOf(folder);
+    const script = newFolder('script');
+    const wrong: ScriptedCall = [{ write: { 'src/one.txt': 'changed\n' } }];
+    writeScript(script, [[...wrong, { end: { failure: 'no money', reason: 'No credit.' } }]]);
+    const run = new Run({ agent: createAgent(scriptedAdapter(script)), folder: newFolder('run') });
+    expect(
+      await run.step({ purpose: 'review', prompt: 'x', folder, readOnly: true }),
+    ).toMatchObject({ outcome: 'paused', setAside: ['src/one.txt'] });
+    expect(stateOf(folder)).toEqual(before);
+  });
+
+  it('and a session that did nothing leaves every file untouched, also its times', async () => {
+    const folder = project();
+    const photo = await photograph(folder);
+    const files = () => Object.entries(filesOf(folder)).filter(([path]) => !path.includes('.git'));
+    const before = files();
+    expect(await putBack(photo, newFolder('aside'))).toEqual([]);
+    expect(files()).toEqual(before);
+  });
+
+  it.each<[string, (folder: string) => void, string[]]>([
+    [
+      'a commit',
+      (f) => {
+        put(join(f, 'x.txt'), 'x');
+        commitAll(f);
+      },
+      ['refs/heads/main', 'what is staged', 'x.txt'],
+    ],
+    [
+      'another branch',
+      (f) => git(f, 'switch', '--quiet', '-c', 'other'),
+      ['refs/heads/other', 'the checked out branch'],
+    ],
+    [
+      'a branch and a tag',
+      (f) => {
+        git(f, 'branch', 'other');
+        git(f, 'tag', 'v1');
+      },
+      ['refs/heads/other', 'refs/tags/v1'],
+    ],
+    ['staging', (f) => git(f, 'add', '-A'), ['what is staged']],
+    [
+      'a stash',
+      (f) => git(f, 'stash', '--include-untracked'),
+      [
+        "new and 'odd' é.txt".replaceAll("'", windows ? "'" : '"'),
+        'refs/stash',
+        'staged.txt',
+        'what is staged',
+      ],
+    ],
+    ['a reset', (f) => git(f, 'reset', '--quiet', '--hard'), ['staged.txt', 'what is staged']],
+    [
+      'a new rule that hides new files',
+      (f) => {
+        put(join(f, '.gitignore'), 'ignored/\nhidden/\n');
+        put(join(f, 'hidden/x.txt'), 'x');
+      },
+      ['.gitignore', 'hidden/x.txt'],
+    ],
+    [
+      'a folder in the place of a file',
+      (f) => {
+        rmSync(join(f, 'both.txt'));
+        put(join(f, 'both.txt/inside.txt'), 'x');
+      },
+      ['both.txt', 'both.txt/inside.txt'],
+    ],
+    [
+      'a file in the place of a folder',
+      (f) => {
+        rmSync(join(f, 'src/deep'), { recursive: true });
+        put(join(f, 'src/deep'), 'x');
+      },
+      ['src/deep', 'src/deep/two.txt'],
+    ],
+    [
+      'another name',
+      (f) => {
+        renameSync(join(f, 'both.txt'), join(f, 'c.txt'));
+      },
+      ['both.txt', 'c.txt'],
+    ],
+    [
+      'only the ends of lines',
+      (f) => {
+        put(join(f, 'both.txt'), 'one end\nanother\n');
+      },
+      ['both.txt'],
+    ],
+  ])('also when it is %s', async (_, change, names) => {
+    expect((await afterwards(change)).changed).toEqual(names.sort());
+  });
+
+  it.skipIf(windows)(
+    'also when it is a link or the mark of a program, which only exist outside of Windows',
+    async () => {
+      const elsewhere = newFolder('elsewhere');
+      put(join(elsewhere, 'mine.txt'), 'mine\n');
+      const { changed, kept } = await afterwards((folder) => {
+        chmodSync(join(folder, 'src/one.txt'), 0o755);
+        symlinkSync(join(elsewhere, 'mine.txt'), join(folder, 'link'));
+        rmSync(join(folder, 'src/deep'), { recursive: true });
+        symlinkSync(elsewhere, join(folder, 'src/deep'));
+      });
+      expect(changed).toEqual(['link', 'src/deep', 'src/deep/two.txt', 'src/one.txt']);
+      // The link is gone, and what it showed to is untouched.
+      expect(kept('link')).toBe(join(elsewhere, 'mine.txt'));
+      expect(readFileSync(join(elsewhere, 'mine.txt'), 'utf8')).toBe('mine\n');
+    },
+  );
+
+  it('in a second worktree, and in a repository without a commit', async () => {
+    const main = project();
+    const second = join(newFolder('second'), 'tree');
+    git(main, 'worktree', 'add', '--quiet', second);
+    const empty = newFolder('empty');
+    execFileSync('git', ['init', '--quiet'], { cwd: empty });
+    for (const folder of [second, empty]) {
+      const photo = await photograph(folder);
+      put(join(folder, 'x.txt'), 'x');
+      git(folder, 'add', 'x.txt');
+      expect((await putBack(photo, newFolder('aside'))).sort()).toEqual([
+        'what is staged',
+        'x.txt',
+      ]);
+      expect(existsSync(join(folder, 'x.txt'))).toBe(false);
+      expect(git(folder, 'status', '--porcelain')).toBe('');
+    }
+  });
+
+  it('and does not start where nobody could tell', async () => {
+    const script = newFolder('script');
+    writeScript(script, []);
+    const agent = createAgent(scriptedAdapter(script));
+    const step = { purpose: 'review', prompt: 'x', readOnly: true };
+    const run = new Run({ agent, folder: newFolder('run') });
+    await expect(run.step({ ...step, folder: newFolder() })).rejects.toThrow(
+      'is not in a Git repository',
+    );
+    const folder = project();
+    mkdirSync(join(folder, 'ignored/run'));
+    const inside = new Run({ agent, folder: join(folder, 'ignored/run') });
+    await expect(inside.step({ ...step, folder })).rejects.toThrow('is inside of the project');
+    writeFileSync(join(folder, 'x'), '');
+  });
+});

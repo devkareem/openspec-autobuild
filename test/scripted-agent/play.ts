@@ -1,0 +1,82 @@
+// What a program that stands in for an agent can do. The programs in this folder are started by Node
+// without a build, so their imports end in .ts.
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+export type Play =
+  /** Prints this exactly, also half of a line. */
+  | { print: string }
+  | { printBytes: number[] }
+  | { complain: string }
+  /** Files in the folder of the session. Without text, the file is removed. */
+  | { write: Record<string, string | null> }
+  /**
+   * Starts a program that goes on by itself. As an orphan, it is started by another one in between,
+   * which ends when the test lets it.
+   */
+  | { start: string; orphan?: true; holdsOutput?: true }
+  /** So that two pieces of output arrive one after the other. */
+  | { pause: number }
+  /** Goes on when the test lets it. */
+  | { waitFor: string }
+  | { exit: number };
+
+/** Nothing that a test starts stays for longer than this, also when the test itself broke. */
+const LONGEST = 10 * 60_000;
+
+const sign = (folder: string, name: string) => join(folder, `${name}.sign`);
+export const give = (folder: string, name: string, text = '') => {
+  writeFileSync(sign(folder, name), text);
+};
+
+export async function waitFor(folder: string, name: string): Promise<string> {
+  const end = Date.now() + LONGEST;
+  while (!existsSync(sign(folder, name)) && Date.now() < end) await sleep(20);
+  if (Date.now() >= end) process.exit(99);
+  return readFileSync(sign(folder, name), 'utf8');
+}
+
+const ASSISTANT = join(import.meta.dirname, 'helper.ts');
+
+/** Plays the steps in order. `folder` is where the signs between the test and its programs are. */
+export async function play(steps: readonly Play[], folder: string): Promise<void> {
+  for (const step of steps) {
+    if ('print' in step) process.stdout.write(step.print);
+    else if ('printBytes' in step) process.stdout.write(Buffer.from(step.printBytes));
+    else if ('complain' in step) process.stderr.write(step.complain);
+    else if ('write' in step) {
+      for (const [name, text] of Object.entries(step.write)) {
+        const file = resolve(name);
+        mkdirSync(dirname(file), { recursive: true });
+        if (text === null) rmSync(file);
+        else writeFileSync(file, text);
+      }
+    } else if ('start' in step) {
+      const how = step.orphan ? 'parent' : 'child';
+      spawn(process.execPath, [ASSISTANT, folder, step.start, how], {
+        stdio: ['ignore', step.holdsOutput ? 'inherit' : 'ignore', 'ignore'],
+        windowsHide: true,
+        // Otherwise Node on Windows ends it together with its parent, and nobody would have to stop it.
+        detached: true,
+      }).unref();
+      await waitFor(folder, `${step.start} runs`);
+    } else if ('pause' in step) await sleep(step.pause);
+    else if ('waitFor' in step) await waitFor(folder, step.waitFor);
+    else process.exit(step.exit);
+  }
+}
+
+/** The number of this call, counting from 0, and what it was given. */
+export function noteCall(folder: string, call: object): number {
+  const number = readdirSync(folder).filter((name) => name.startsWith('call-')).length;
+  writeFileSync(join(folder, `call-${number}.json`), JSON.stringify(call));
+  return number;
+}
+
+export async function readInput(): Promise<string> {
+  const pieces: Buffer[] = [];
+  for await (const piece of process.stdin) pieces.push(piece as Buffer);
+  return Buffer.concat(pieces).toString('utf8');
+}

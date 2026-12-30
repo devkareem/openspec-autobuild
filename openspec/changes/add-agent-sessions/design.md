@@ -10,13 +10,17 @@ See proposal.md. Our first build ran Claude Code this way for days (docs/LESSONS
 
 ## Decisions
 
-- **The contract is small:** check, start, continue, stop. Each session reports events (text, waiting, tool used), and ends with a result (ok, session id, text, structured data, cost, reason, kind of failure). Everything special about an agent stays in its own file.
-- **Kinds of failure are named by the adapter:** limit, no money, lost session, refused, other. The first build searched for words in error texts everywhere. Here only the adapter does.
+- **The contract is small:** check, start, continue, stop. Each session reports events (text, waiting, tool used, and working for what has nothing to show), and ends with a result (ok, session id, text, structured data, cost, reason, kind of failure). Everything special about an agent stays in its own file.
+- **Kinds of failure are named by the adapter:** limit, no money, lost session, refused, other. A service that is busy or cannot be reached counts as a limit, because it passes by itself too. After "no money" and "refused" the run pauses, because only a person can help. The first build searched for words in error texts everywhere. Here only the adapter does. Claude Code gives a usage limit and a used-up budget the same name, so there the adapter has to look at the words.
 - **Trust `is_error` and not `subtype`.** Claude Code can report a limit as a "success" with an error flag.
 - **The prompt goes through standard input,** because long command lines fail on Windows.
 - **The environment is cleaned.** Variables of an outer agent session are removed, so that a run started from inside an agent does not look like a nested one. An API key is removed or kept as the plan says.
+- **The task is told again with each continue.** So it is right also when the agent ended before it had saved the task, and there is only one way to continue.
+- **What belongs to a session** is found by the number of the parent and the start time, and looked up every 30 seconds while a session runs. So a program whose parent has ended is still known. On Linux, a variable marks everything that a session starts. A program is ended only when its number still has the same start time. When something is not certain, it is left alone. One gap stays on Windows and macOS: a program whose parent started it and ended between two looks. The closed group of processes of `add-safe-workspace` closes it on Windows.
+- **Silence is no output at all.** Claude Code prints a line every 30 seconds while a command runs. So a command that hangs is not silence, and ends by the time limit of the agent itself.
+- **A command `builder`** shows the check before use. Without it, nobody could see the first two requirements before `add-build-plan`.
 - **A scripted agent** plays a file of steps: write these files, say this, fail like that. It is an ordinary program that is started like a real agent, so the process handling is tested too.
-- **Cost is what the agent reports.** Claude Code reports the cost of a continued session with everything before it (docs/FACTS.md). So the adapter gives back the cost of the session so far, and the program keeps the last number of each session and adds up only those. With a subscription this is not a bill, and no text calls it one.
+- **Cost is what the agent reports.** Claude Code reports the cost of a continued session with everything before it (docs/FACTS.md). So the adapter gives back the cost of the session so far, and the program keeps the last number of each session and adds up only those. The part of a session that was stopped is missing in that number, and the record says so. With a subscription this is not a bill, and no text calls it one.
 
 ## Risks / Trade-offs
 

@@ -1,6 +1,6 @@
 # OpenSpec Autobuild
 
-A program that builds, tests and reviews all planned OpenSpec changes of a project while the person is away. So far it can only list the changes that are left (`src/project-scan`). The rest is planned.
+A program that builds, tests and reviews all planned OpenSpec changes of a project while the person is away. So far it can list the changes that are left (`src/project-scan`), and keep sessions of a coding agent alive through limits and crashes (`src/agent-sessions`). The command `builder` tries the agent, and nothing else uses these sessions yet. The rest is planned.
 
 - `docs/PRODUCT.md`: scope, words, decisions, build order. The source of truth.
 - `docs/LESSONS.md`: what our first unattended build taught us.
@@ -10,6 +10,8 @@ A program that builds, tests and reviews all planned OpenSpec changes of a proje
 `scripts/repository` is for the repository and not part of the program: the search for private things before a push (`pnpm search:private`, `pnpm hook:on`, `pnpm one-commit`), and the settings on GitHub (`pnpm github`). Only `judge.ts` decides what is private in commits. Node starts these files without a build, so their imports end in `.ts`.
 
 `pnpm check` runs lint, types and tests. `pnpm format` formats, and `pnpm specs` validates OpenSpec. The tests compile the program and start it with real OpenSpec and Git in temporary folders.
+
+The tests never start a real coding agent. They use the scripted agent in `test/scripted-agent`, or a stand-in that plays the recordings of Claude Code in `test/recordings`. Every adapter has to pass `test/agent-contract.ts`. Everything special about Claude Code is in the files `claude-*`.
 
 Each capability has a folder in `src`. Others import only its `index.ts`, and lint checks that. Every text that stops the program is a `Problem`: one plain sentence, and what to do next.
 

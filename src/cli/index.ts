@@ -1,26 +1,31 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { claudeCode, readyAsText, type Payer } from '../agent-sessions/index.js';
 import { oneLine, Problem } from '../messages/index.js';
 import { asText, scan } from '../project-scan/index.js';
 
 const HELP = `Builds, tests and reviews all planned OpenSpec changes, one after another, while you are away.
-So far it can only list them.
+So far it can list them, and try the coding agent that will do the work.
 
 Usage: openspec-autobuild [command] [options]
 
 Commands:
   scan           List every change that is not finished, its state, and what stops it.
                  This is also what happens without a command. It changes nothing.
+  builder        Prove with one tiny session that Claude Code is here, signed in, and able to
+                 work without you. This uses a little of your plan or key.
 
 Options:
   --json         Give the answer as JSON, for agents and scripts
+  --pays <who>   For "builder": "sign-in" for your own sign-in in Claude Code, which is what
+                 happens without this option, or "key" for the API key in this terminal
   -h, --help     Show this help
   -v, --version  Show the version of this program
 
 Exit codes:
   0              It worked, also when nothing is left to build
-  1              The project cannot be scanned. The message says why and what to do next
+  1              It did not work. The message says why and what to do next
   2              The command was not understood`;
 
 /** The command was typed in a way that the program does not know. */
@@ -44,6 +49,7 @@ function read(args: string[]) {
       allowPositionals: true,
       options: {
         json: { type: 'boolean' },
+        pays: { type: 'string' },
         help: { type: 'boolean', short: 'h' },
         version: { type: 'boolean', short: 'v' },
       },
@@ -55,14 +61,28 @@ function read(args: string[]) {
   }
 }
 
+const isPayer = (text: string): text is Payer => text === 'sign-in' || text === 'key';
+
 async function answer(args: string[]): Promise<string> {
   const { values, positionals } = read(args);
   if (values.help) return HELP;
   if (values.version) return version();
   const [command = 'scan', ...rest] = positionals;
-  if (command !== 'scan') throw new WrongUse(`There is no command "${command}".`);
+  if (command !== 'scan' && command !== 'builder')
+    throw new WrongUse(`There is no command "${command}".`);
   if (rest.length)
-    throw new WrongUse(`"scan" takes no further words, such as "${rest.join(' ')}".`);
+    throw new WrongUse(`"${command}" takes no further words, such as "${rest.join(' ')}".`);
+  const { pays } = values;
+  if (pays !== undefined && command !== 'builder')
+    throw new WrongUse('The option "--pays" belongs to the command "builder".');
+  if (command === 'builder') {
+    if (pays !== undefined && !isPayer(pays))
+      throw new WrongUse(`"--pays" takes "sign-in" or "key", and not "${pays}".`);
+    const ready = await claudeCode(pays === undefined ? {} : { pays }).check(process.cwd());
+    return values.json
+      ? JSON.stringify({ version: 1, builder: ready }, null, 2)
+      : readyAsText(ready);
+  }
   const result = await scan(process.cwd());
   return values.json ? JSON.stringify(result, null, 2) : asText(result);
 }

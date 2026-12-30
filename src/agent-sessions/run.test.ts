@@ -1,0 +1,457 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { claude, claudeStandIn, recording } from '../../test/claude-code.js';
+import { TestClock } from '../../test/clock.js';
+import { newFolder } from '../../test/helpers.js';
+import {
+  receivedIn,
+  scriptedAdapter,
+  writeScript,
+  type ScriptedCall,
+  type ScriptedStep,
+} from '../../test/scripted-agent/index.js';
+import { give } from '../../test/scripted-agent/play.js';
+import { createAgent } from './adapter.js';
+import { claudeCode } from './claude-code.js';
+import { HOUR, MINUTE } from './clock.js';
+import type { Agent } from './contract.js';
+import { Run, type RunSettings, type State, stateAsText } from './index.js';
+
+const done = (cost = 1): ScriptedStep => ({ end: { text: 'Done.', cost } });
+const crash: ScriptedStep[] = [{ complain: 'Error: it broke\n' }, { exit: 1 }];
+const limit = (until?: number): ScriptedStep => ({
+  end: { failure: 'limit', reason: 'The limit is reached.', ...(until ? { until } : {}) },
+});
+
+/** A run with the scripted agent and a clock that the test controls. */
+function setUp(calls: ScriptedCall[], settings: Partial<RunSettings> = {}, agent?: Agent) {
+  const script = newFolder('script');
+  writeScript(script, calls);
+  const clock = new TestClock();
+  const states: State[] = [];
+  const all: RunSettings = {
+    agent: agent ?? createAgent(scriptedAdapter(script)),
+    folder: join(newFolder('run'), 'sessions'),
+    clock,
+    onState: (state) => states.push(state),
+    ...settings,
+  };
+  const step = { purpose: 'build add-greeting', prompt: 'Build it.', folder: newFolder() };
+  return {
+    ...{ script, clock, states, step, settings: all, run: new Run(all) },
+    received: () => receivedIn(script),
+    kinds: () => states.map(({ is }) => is),
+    file: (name: string) => readFileSync(join(all.folder, name), 'utf8'),
+  };
+}
+
+const writeBroken = (folder: string, text: string) => {
+  writeFileSync(join(folder, 'sessions.json'), text);
+};
+
+const LOOK_FIRST = 'Look at the state of the work first';
+
+describe('A usage limit is waited out', () => {
+  it('Limit in the middle of the work', async () => {
+    const start = Date.parse('2026-01-05T10:00:00.000Z');
+    const until = start + 3 * HOUR;
+    const { run, step, states, received, clock } = setUp([
+      [{ say: 'I work.' }, limit(until)],
+      [done()],
+    ]);
+    expect(await run.step(step)).toMatchObject({ outcome: 'done', text: 'Done.', session: 1 });
+    expect(states).toMatchObject([
+      { is: 'working', since: '2026-01-05T10:00:00.000Z' },
+      {
+        ...{ is: 'waiting', since: '2026-01-05T10:00:00.000Z', until: '2026-01-05T13:01:00.000Z' },
+        reason: 'Scripted agent cannot go on now: The limit is reached.',
+      },
+      { is: 'working', since: '2026-01-05T13:01:00.000Z' },
+      { is: 'resting' },
+    ]);
+    expect(stateAsText(states[1] ?? { is: 'resting' })).toMatch(
+      /^Waiting since 2026-01-0\d \d\d:00: .*The limit is reached\. It tries again at .* It goes on by itself\.$/,
+    );
+    expect(clock.now()).toBe(until + MINUTE);
+    expect(received()[1]).toMatchObject({ sessionId: 'session-1' });
+    expect(received()[1]?.prompt).toContain('Build it.');
+  });
+
+  it('does not count as a failure, and it tries again more and more slowly', async () => {
+    const calls = Array.from({ length: 9 }, () => [limit()]);
+    const { run, step, states, received } = setUp([[{ say: 'x' }, limit()], ...calls, [done()]]);
+    expect((await run.step(step)).outcome).toBe('done');
+    expect(received()).toHaveLength(11);
+    const waits = states.flatMap((state) => (state.is === 'waiting' ? [state] : []));
+    // They all belong to the same limit.
+    expect(new Set(waits.map(({ since }) => since)).size).toBe(1);
+    const times = waits.map(({ until = '' }) => Date.parse(until) / MINUTE);
+    const gaps = times.slice(1).map((time, i) => time - (times[i] ?? 0));
+    expect(gaps).toEqual([2, 5, 10, 20, 30, 30, 30, 30, 30]);
+  });
+
+  it('pauses after 26 hours, and goes on with the same session later', async () => {
+    const from = Date.parse('2026-01-05T10:00:00.000Z');
+    // The agent names a time that is too far away. After the longest wait it tries once more.
+    const far = limit(from + 100 * HOUR);
+    const { run, step, clock, states, received, settings } = setUp([[far], [far], [done()]]);
+    const result = await run.step(step);
+    expect(result).toMatchObject({ outcome: 'paused' });
+    expect(clock.now() - from).toBe(26 * HOUR);
+    expect(stateAsText(states.at(-1) ?? { is: 'resting' })).toMatch(
+      /^Paused since .*\nNeeds you:\n {2}- Scripted agent could not go on for 26 hours: The limit is reached\.\n {4}Next: /,
+    );
+    expect(received()).toHaveLength(2);
+    expect(await new Run(settings).step(step)).toMatchObject({ outcome: 'done', session: 1 });
+    expect(received().at(-1)?.sessionId).toBe('session-1');
+  });
+
+  it('begins anew when the session worked in between', async () => {
+    const start = Date.parse('2026-01-05T10:00:00.000Z');
+    const calls = [20, 40, 60].map((hours) => [{ say: 'x' }, limit(start + hours * HOUR)]);
+    const { run, step } = setUp([...calls, [done()]]);
+    expect((await run.step(step)).outcome).toBe('done');
+  });
+
+  it('The limit is a used-up budget', async () => {
+    const end = { failure: 'no money' as const, reason: 'No credit.', next: 'Add money.' };
+    const { run, step, states, received, file, settings } = setUp([[{ end }], [done()]]);
+    const needsYou = {
+      message: 'Scripted agent has nothing left to pay with: No credit.',
+      next: 'Add money. Then start the run again. It goes on where it stopped.',
+    };
+    expect(await run.step(step)).toMatchObject({ outcome: 'paused', needsYou });
+    expect(states.at(-1)).toMatchObject({ is: 'paused', needsYou });
+    expect(file('sessions.txt')).toContain(
+      `Needs you:\n  - ${needsYou.message}\n    Next: Add money.`,
+    );
+    expect(received()).toHaveLength(1);
+    expect(await new Run(settings).step(step)).toMatchObject({ outcome: 'done', session: 1 });
+    expect(received()[1]?.sessionId).toBe('session-1');
+  });
+
+  it('also when the service does not let the run in any more', async () => {
+    const end = { failure: 'refused' as const, reason: 'Not signed in.', next: 'Sign in with: x' };
+    const { run, step, received } = setUp([[{ end }], [done()]]);
+    expect(await run.step(step)).toMatchObject({
+      outcome: 'paused',
+      needsYou: {
+        message: 'The service of Scripted agent does not let the run in: Not signed in.',
+        next: 'Sign in with: x. Then start the run again. It goes on where it stopped.',
+      },
+    });
+    expect((await run.step(step)).outcome).toBe('done');
+    expect(received()).toHaveLength(2);
+  });
+});
+
+describe('A broken session is continued', () => {
+  it('Crash', async () => {
+    const { run, step, received, file } = setUp([[{ say: 'I work.' }, ...crash], [done()]]);
+    expect(await run.step(step)).toMatchObject({ outcome: 'done', session: 1 });
+    expect(received()[1]).toMatchObject({ sessionId: 'session-1' });
+    expect(received()[1]?.prompt).toContain(LOOK_FIRST);
+    expect(received()[1]?.prompt).toContain('Build it.');
+    expect(file('sessions.txt')).toMatch(
+      /Ended early at .*: It ended with code 1: Error: it broke/,
+    );
+  });
+
+  it('The session is gone', async () => {
+    const { run, step, received } = setUp([[{ forget: true }, ...crash], [], [done()]]);
+    expect(await run.step(step)).toMatchObject({ outcome: 'done', session: 2 });
+    const [, lost, anew] = received();
+    expect(lost?.sessionId).toBe('session-1');
+    expect(anew?.sessionId).toBeUndefined();
+    expect(anew?.prompt).toMatch(/^Build it\.\n\nAnother session has already begun this work/);
+    expect(anew?.prompt).toContain(LOOK_FIRST);
+    expect(run.record.sessions).toHaveLength(2);
+  });
+
+  it('fails after four early ends in a row, with the last reason', async () => {
+    const last: ScriptedStep[] = [{ complain: 'Error: the last one\n' }, { exit: 1 }];
+    const { run, step, received, clock, kinds } = setUp([
+      crash,
+      crash,
+      [limit()],
+      crash,
+      last,
+      [done()],
+    ]);
+    const from = clock.now();
+    expect(await run.step(step)).toEqual({
+      ...{ outcome: 'failed', reason: 'It ended with code 1: Error: the last one' },
+      ...{ session: 1, setAside: [] },
+    });
+    // The limit in between is no early end. It also gives a short trouble some time to pass.
+    expect(received()).toHaveLength(5);
+    expect(clock.now() - from).toBe(10_000 + MINUTE + MINUTE + 5 * MINUTE);
+    expect(kinds().at(-1)).toBe('resting');
+  });
+
+  it('also when each new session is lost again', async () => {
+    const lost: ScriptedCall = [{ forget: true }, ...crash];
+    const { run, step, received } = setUp([lost, [], lost, [], lost, [], lost, [done()]]);
+    expect((await run.step(step)).outcome).toBe('failed');
+    expect(received()).toHaveLength(7);
+  });
+
+  it('after the program itself was ended in the middle', async () => {
+    const { run, step, settings, received, script } = setUp([
+      [{ say: 'x' }, { waitFor: 'go' }],
+      [done()],
+    ]);
+    // This run is left behind, as after a crash. Its record is what the next one finds.
+    const left = run.step(step);
+    while (run.record.sessions[0]?.id === undefined) await new Promise((r) => setTimeout(r, 10));
+    const again = new Run({ ...settings, clock: new TestClock() });
+    expect(again.record.sessions[0]?.parts[0]?.reason).toContain('The program itself ended');
+    expect(await again.step(step)).toMatchObject({ outcome: 'done', session: 1 });
+    expect(received()[1]?.prompt).toContain(LOOK_FIRST);
+    give(script, 'go');
+    await left;
+  });
+
+  it('while an earlier session can also do the next step', async () => {
+    const { run, step, received } = setUp([[done()], [done(2)]]);
+    const { session } = await run.step(step);
+    const repair = {
+      ...step,
+      purpose: 'repair add-greeting',
+      prompt: 'Repair it.',
+      session: session ?? 0,
+    };
+    expect(await run.step(repair)).toMatchObject({ outcome: 'done', session: 1 });
+    expect(received()[1]).toMatchObject({ sessionId: 'session-1', prompt: 'Repair it.' });
+    expect(run.record.sessions[0]?.parts.map(({ purpose }) => purpose)).toEqual([
+      'build add-greeting',
+      'repair add-greeting',
+    ]);
+  });
+
+  it('and only the step that broke goes on, not one that the session had finished before', async () => {
+    const end: ScriptedStep = { end: { failure: 'no money', reason: 'No credit.' } };
+    const { run, step, received } = setUp([[done()], [end], [done()], [done()]]);
+    await run.step(step);
+    const repair = { ...step, purpose: 'repair', prompt: 'Repair it.' };
+    expect((await run.step({ ...repair, session: 1 })).outcome).toBe('paused');
+    expect(await run.step(step)).toMatchObject({ outcome: 'done', session: 2 });
+    expect(received()[2]?.prompt).toBe('Build it.');
+    expect(await run.step(repair)).toMatchObject({ outcome: 'done', session: 1 });
+    expect(received()[3]).toMatchObject({ sessionId: 'session-1' });
+  });
+});
+
+describe('Every session is recorded', () => {
+  it('Reading what happened', async () => {
+    const { run, step, file, settings } = setUp([
+      [
+        { say: 'I look.' },
+        { use: 'Shell', about: 'echo hello' },
+        { complain: 'careful\n' },
+        done(0.52),
+      ],
+      [{ say: 'I review.' }, done(1.5)],
+    ]);
+    await run.step(step);
+    await run.step({ ...step, purpose: 'review add-greeting: 計画 & more' });
+    const text = file('sessions.txt');
+    expect(text).toMatch(/^No session is running\.\nThe agents reported 2\.02 dollars so far\./);
+    expect(text).toMatch(
+      /\n1\. build add-greeting\n {3}Scripted agent, 2026-01-0\d \d\d:\d\d to 2026-01-0\d \d\d:\d\d, 0\.52 dollars reported\n {3}Full log: 001-build-add-greeting\.log\n {3}Each step: 001-build-add-greeting\.txt\n/,
+    );
+    expect(text).toContain('\n2. review add-greeting: 計画 & more\n');
+    const log = file('001-build-add-greeting.log').trimEnd().split('\n').sort();
+    expect(log).toEqual(
+      [
+        ...['{"session":"session-1"}', '{"say":"I look."}', '{"use":"Shell","about":"echo hello"}'],
+        ...['errors: careful', '{"end":{"text":"Done.","cost":0.52}}'],
+      ].sort(),
+    );
+    expect(file('001-build-add-greeting.txt').replace(/^\S+/gm, '')).toBe(
+      `  --- 2026-01-05: started for: build add-greeting
+  I look.
+  Shell: echo hello
+  --- It is done.
+`,
+    );
+    // Other programs get the same.
+    expect(JSON.parse(file('sessions.json'))).toMatchObject({
+      ...{ version: 1, state: { is: 'resting' } },
+      sessions: [
+        {
+          number: 1,
+          cost: 0.52,
+          id: 'session-1',
+          log: '001-build-add-greeting.log',
+        },
+        { number: 2, log: '002-review-add-greeting-more.log' },
+      ],
+    });
+    expect(new Run(settings).cost).toBeCloseTo(2.02);
+  });
+
+  it('A key in the output', async () => {
+    const KEY = 'made up & "quoted" key/1';
+    const [half, rest] = [JSON.stringify(KEY).slice(1, 12), JSON.stringify(KEY).slice(12, -1)];
+    const lines: string[] = [];
+    const { run, step, file, received, states } = setUp(
+      [
+        [
+          { print: `{"say":"The key is ${half}` },
+          { pause: 100 },
+          { print: `${rest}, and that is all."}\n` },
+          { use: 'Shell', about: `echo ${KEY}` },
+          { complain: KEY.slice(0, 7) },
+          { pause: 100 },
+          { complain: `${KEY.slice(7)}\n` },
+          { end: { failure: 'limit', reason: `Bad key ${KEY}` } },
+        ],
+        [{ end: { text: `I saw ${KEY}`, data: { [KEY]: [KEY] }, cost: 1 } }],
+      ],
+      { secrets: { DB_KEY: KEY }, onStep: (line) => lines.push(line) },
+    );
+    const asked = { ...step, purpose: `use ${KEY}`, prompt: `Never print ${KEY}.` };
+    const result = await run.step(asked);
+    expect(result).toMatchObject({
+      text: 'I saw [secret DB_KEY]',
+      data: { '[secret DB_KEY]': ['[secret DB_KEY]'] },
+    });
+    expect(received()[0]?.prompt).toBe('Never print [secret DB_KEY].');
+    expect(lines).toContain('The key is [secret DB_KEY], and that is all.');
+    const names = [
+      'sessions.json',
+      'sessions.txt',
+      ...['log', 'txt'].map((end) => `001-use-secret-db-key.${end}`),
+    ];
+    const all = [...names.map(file), JSON.stringify(states), lines.join('\n')];
+    for (const text of all) {
+      expect(text).toContain('[secret DB_KEY]');
+      expect(text).not.toMatch(/quoted|made up/);
+    }
+    expect(file('001-use-secret-db-key.log')).toContain('errors: [secret DB_KEY]\n');
+  });
+
+  it('that is longer than a readable line is not shown in half', async () => {
+    const say = `${'x'.repeat(150)} made-up-key-with-many-signs`;
+    const { run, step, file } = setUp([[{ say }, done()]], {
+      secrets: { KEY: 'made-up-key-with-many-signs' },
+    });
+    await run.step(step);
+    expect(file('001-build-add-greeting.txt')).toContain('xxx [secret');
+    expect(file('001-build-add-greeting.txt')).not.toContain('made');
+  });
+
+  it('that belongs to Claude Code itself is replaced too', async () => {
+    const env = { ANTHROPIC_API_KEY: 'made-up-key', CLAUDE_CODE_OAUTH_TOKEN: 'made-up-token' };
+    const says = claude.says('I see made-up-key and made-up-token.');
+    const stand = claudeStandIn({ calls: [[...says, ...claude.result()]], env });
+    const { run, step, file } = setUp([], {}, claudeCode({ env: stand.env }));
+    await run.step(step);
+    const line = 'I see [secret ANTHROPIC_API_KEY] and [secret CLAUDE_CODE_OAUTH_TOKEN].';
+    for (const end of ['log', 'txt']) {
+      expect(file(`001-build-add-greeting.${end}`)).toContain(line);
+      expect(file(`001-build-add-greeting.${end}`)).not.toMatch(/made-up-(key|token)/);
+    }
+  });
+
+  it('or the session stops, and the person learns why', async () => {
+    const { run, step, settings } = setUp([[{ say: 'x' }, { waitFor: 'never' }]]);
+    // As if the disk was full: nobody can write to a folder.
+    mkdirSync(join(settings.folder, '001-build-add-greeting.log'));
+    await expect(run.step(step)).rejects.toMatchObject({
+      name: 'Problem',
+      message: expect.stringContaining('cannot be written') as string,
+    });
+  });
+
+  it('and a broken record is not written over', () => {
+    const { settings } = setUp([]);
+    for (const text of ['{"version":1,', '{"version":2}', '[]']) {
+      const folder = newFolder();
+
+      writeBroken(folder, text);
+      expect(() => new Run({ ...settings, folder })).toThrow('cannot be read');
+      expect(readFileSync(join(folder, 'sessions.json'), 'utf8')).toBe(text);
+    }
+  });
+});
+
+describe('Limits on time and money are kept', () => {
+  it('A continued session', async () => {
+    const early = (cost: number): ScriptedCall => [
+      { end: { failure: 'other', reason: 'It broke.', cost } },
+    ];
+    // After a crash, an agent can report nothing or zero. What it had reported before still counts.
+    const { run, step } = setUp([early(1), early(2.5), early(0), [done(4)], [done(0.5)]]);
+    expect(await run.step(step)).toMatchObject({ outcome: 'done', session: 1 });
+    expect(run.cost).toBe(4);
+    await run.step({ ...step, purpose: 'review' });
+    expect(run.cost).toBe(4.5);
+  });
+
+  it('A continued session of Claude Code, as it was recorded', async () => {
+    const calls = [recording('first'), recording('second'), recording('third')];
+    const stand = claudeStandIn({ calls });
+    const { run, step } = setUp([], {}, claudeCode({ env: stand.env }));
+    const { session = 0 } = await run.step(step);
+    expect(run.cost).toBe(0.00766103);
+    await run.step({ ...step, purpose: 'second', session });
+    await run.step({ ...step, purpose: 'third', session });
+    expect(stand.received().map(({ sessionId }) => sessionId)).toEqual([
+      undefined,
+      ...Array<string | undefined>(2).fill(run.record.sessions[0]?.id),
+    ]);
+    // The last number, and not the 0.03242496 that all three make together.
+    expect(run.cost).toBe(0.01628963);
+  });
+
+  it('The money limit is reached', async () => {
+    const calls: ScriptedCall[] = [
+      [done(0.75)],
+      [{ end: { failure: 'other', reason: 'It broke.', cost: 0.5 } }],
+      [done(0.75)],
+    ];
+    const setup = setUp(calls, { limits: { dollars: 1 } });
+    const { run, step, received, states, settings } = setup;
+    await run.step(step);
+    const next = { ...step, purpose: 'review' };
+    const message =
+      'The run reached its limit of 1.00 dollars. The agents reported 1.25 dollars so far, which is their own estimate and not a bill.';
+    const paused = {
+      outcome: 'paused',
+      needsYou: { message, next: expect.stringMatching(/higher limit/) as string },
+    };
+    expect(await run.step(next)).toMatchObject(paused);
+    expect(states.at(-1)).toMatchObject({ is: 'paused' });
+    expect(received()).toHaveLength(2);
+    // Each session is told what is left.
+    expect(received().map(({ budget }) => budget)).toEqual([1, 0.25]);
+    // Nothing starts, however often somebody asks, also after a restart.
+    expect(await run.step({ ...step, purpose: 'another' })).toMatchObject(paused);
+    expect(await new Run(settings).step(next)).toMatchObject(paused);
+    expect(received()).toHaveLength(2);
+
+    const more = new Run({ ...settings, limits: { dollars: 5 } });
+    expect(await more.step(next)).toMatchObject({ outcome: 'done', session: 2 });
+    expect(more.cost).toBe(1.5);
+  });
+
+  it('The time limit is reached, also while it waits', async () => {
+    const start = Date.parse('2026-01-05T10:00:00.000Z');
+    const calls = [[{ say: 'x' }, limit(start + 5 * HOUR)], [done()]];
+    const { run, step, clock, received, settings } = setUp(calls, { limits: { hours: 2 } });
+    expect(await run.step(step)).toMatchObject({
+      outcome: 'paused',
+      needsYou: { message: 'The run reached its limit of 2 hours.' },
+    });
+    expect(clock.now()).toBe(start + 2 * HOUR);
+    expect(received()).toHaveLength(1);
+    // The time in which nothing ran does not count, but what was used before stays.
+    clock.jump(24 * HOUR);
+    expect((await new Run(settings).step(step)).outcome).toBe('paused');
+    expect((await new Run({ ...settings, limits: { hours: 3 } }).step(step)).outcome).toBe('done');
+    expect(received()).toHaveLength(2);
+  });
+});

@@ -28,9 +28,20 @@ Checked on 2026-12-26, unless a line names another date. "Tested" means that we 
 |---|---|
 | `claude -p` runs without a person. `--output-format stream-json --verbose` shows the progress, `--resume <id>` continues, `--json-schema` gives a structured answer | Tested |
 | `--permission-mode auto --permission-prompts none` works for hours without a person, and refuses what is not allowed | Tested |
-| `total_cost_usd` and `modelUsage` in the last event of a continued session include everything before it. `usage` has only the last part. So the cost of a run is the last number of each session, added up | Tested on 2026-12-29 with version 2.1.358, in the logs of 8 finished changes |
+| `total_cost_usd` and `modelUsage` in the last event of a continued session include everything before it. `usage` has only the last part. So the cost of a run is the last number of each session, added up | Tested on 2026-12-29 with version 2.1.358, in the logs of 8 finished changes, and again on 2026-12-30 with a session that was continued twice (test/recordings) |
+| This is so since version 2.1.277. Before, each continue began at zero. The total is saved only when Claude Code ends normally, so the part of a session that was stopped is missing in it. After a crash, the numbers can be zero | Read on 2026-12-30: https://code.claude.com/docs/en/agent-sdk/cost-tracking |
 | A `PreToolUse` hook gets each command before it runs, and refuses it with exit code 2. The session reads the reason and goes on in another way | Tested on 2026-12-27, for `timeout` and `kill` in Git Bash |
-| After a usage limit, the last event can say `is_error: true` and still have the subtype `success`. Look at `is_error` | Read: https://code.claude.com/docs/en/headless |
+| After an error of its service, the last event says `is_error: true` and still has the subtype `success`. Look at `is_error` | Tested on 2026-12-30 with ten kinds of errors and a refused connection. The real Claude Code 2.1.358 got them from a small server on the same computer, with a made-up key |
+| It names the kind of an error in the field `error` of the last `assistant` message, such as `rate_limit`, `server_error`, `billing_error` or `authentication_failed`. A usage limit and a used-up budget both are `rate_limit`, and only the text tells them apart. A refused connection is `server_error` | Same test, and read: https://code.claude.com/docs/en/errors |
+| `rate_limit_event` also comes when all is well. Only `status: rejected` is a limit, and `resetsAt` is its end in seconds | Seen on 2026-12-30 when all was well. Read for a limit: https://code.claude.com/docs/en/agent-sdk/typescript |
+| When nobody is signed in, the answer is an ordinary result with "Not logged in", and the exit code is 1. The command for signing in is `claude auth login` | Tested on 2026-12-30 with an empty `CLAUDE_CONFIG_DIR` |
+| When `--resume` does not find the session, the result has `startup_failure_reason: resume_target_not_found` | Tested on 2026-12-30 |
+| A session whose first request failed can be continued, and still knows its task | Tested on 2026-12-30 with the same small server |
+| While a command runs, a `tool_progress` event comes every 30 seconds. So a command that hangs is not silence. Claude Code itself moves it to the background after its time limit | Tested on 2026-12-30 |
+| With `-p`, a key in `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_API_KEY` is used before the person's sign-in, in this order and without a question. `apiKeySource` in the first event names a key that is used | Read: https://code.claude.com/docs/en/authentication. The second part tested on 2026-12-30 |
+| `--permission-prompts` needs version 2.1.259. Auto mode needs Opus 4.6, Sonnet 4.6, Haiku 5.5 or a newer model. Without it, a session starts in another mode and says so in `permissionMode` of the first event | Read on 2026-12-30: https://code.claude.com/docs/en/permission-modes |
+| With `CLAUDE_CODE_RETRY_WATCHDOG=1` it waits for limits by itself. `api_retry` events show that | Read on 2026-12-30: https://code.claude.com/docs/en/errors. The events tested |
+| It gives variables such as `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID` and `AI_AGENT` to each program that it starts | Seen on 2026-12-30, and read: https://code.claude.com/docs/en/env-vars |
 | The sandbox works on macOS, Linux and WSL2, not on Windows itself. The page says that it is not a security boundary, and that commands can still read most files | Read: https://code.claude.com/docs/en/sandboxing |
 | In a dev container, a run can work without permission questions. The login inside the container can still be read by the project | Read: https://code.claude.com/docs/en/devcontainer |
 | Others may not offer Claude.ai login in their own product, or collect or pass on such logins. The page also says that this does not stop a person from signing in to the unmodified Claude Code with their own subscription. It does not mention tools that start it by script | Read: https://code.claude.com/docs/en/legal-and-compliance |
@@ -68,6 +79,18 @@ Tested on 2026-12-29 with Git 2.47.0 on Windows and in a Linux container.
 | `git format-patch` writes a name with an accent as `=?UTF-8?q?M=C3=BCller?=`, as mails do, and breaks long ones in two | Tested |
 | The `git.exe` in the folder `mingw64\bin` of Git for Windows crashes with code 0xC0000005 at a hook when no `sh` is in PATH. The one in the folder `cmd` finds it by itself | Tested |
 | Node 22.20 starts a TypeScript file without a build when its imports end in `.ts` and it has only types that can be removed. This needs Node 22.18 or newer | Tested with 22.24.0, and read: https://nodejs.org/docs/latest-v22.x/api/typescript.html |
+
+## Stopping programs on Windows
+
+Tested on 2026-12-30 with Windows PowerShell 5.1 and Node 22.24.
+
+| Fact | How we know |
+|---|---|
+| Node ends the programs that it started together with itself, unless they were started with `detached`. On Linux it does not | Tested |
+| `Win32_Process.CreationDate` and `Process.StartTime` name the same millisecond for a program | Tested |
+| While a handle to a program is open, Windows gives its number to nobody else. So comparing the start time and ending through the same handle cannot hit a stranger | Read: https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/ns-processthreadsapi-process_information |
+| `powershell -Command` ends with code 1 when its last command failed, also when the script handled that | Tested. It made a real stop fail halfway |
+| Listing all programs of a busy computer takes one to two seconds, and about 0.4 seconds of work | Tested with 580 programs |
 
 ## GitHub
 

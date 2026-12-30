@@ -1,0 +1,60 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { newFolder, root } from '../../test/helpers.js';
+import { stillRunning } from '../../test/running.js';
+import { give, waitFor } from '../../test/scripted-agent/play.js';
+import { allPrograms, endPrograms } from './programs.js';
+
+/** Programs that this test starts. They end when it lets them, or by themselves after some minutes. */
+async function helpers(...names: string[]) {
+  const folder = newFolder('signs');
+  const children: ChildProcess[] = names.map((name) =>
+    spawn(process.execPath, [join(root, 'test/scripted-agent/helper.ts'), folder, name, 'child'], {
+      ...{ stdio: 'ignore', windowsHide: true },
+    }),
+  );
+  await Promise.all(names.map((name) => waitFor(folder, `${name} runs`)));
+  const { list } = await allPrograms();
+  const found = children.map(({ pid }) => {
+    const program = list.find((p) => p.pid === pid);
+    if (!program) throw new Error(`Nobody listed ${String(pid)}.`);
+    return program;
+  });
+  return { folder, children, found };
+}
+
+describe('Programs are ended by their own number', () => {
+  it('only when it is still the same program, also when others have just ended', async () => {
+    const { folder, children, found } = await helpers('wanted', 'stranger', 'gone');
+    const [wanted, stranger, gone] = found;
+    if (!wanted || !stranger || !gone) throw new Error('Not all of them started.');
+    const ended = new Promise((resolve) => children[2]?.once('exit', resolve));
+    give(folder, 'gone may end');
+    await ended;
+
+    // As if the number had been given to the stranger after somebody else had it. The last one of the
+    // list does not exist any more, and once that made the whole call fail.
+    const past = { ...stranger, started: stranger.started - 5000 };
+    const { list, asked } = await endPrograms([wanted, past, gone]);
+    expect(await stillRunning(folder, 'wanted')).toBe(false);
+    expect(await stillRunning(folder, 'stranger')).toBe(true);
+    // The list is from after that.
+    expect(list.some(({ pid, started }) => pid === wanted.pid && started === wanted.started)).toBe(
+      false,
+    );
+    expect(list.some(({ pid }) => pid === stranger.pid)).toBe(true);
+    expect(Math.abs(asked - Date.now())).toBeLessThan(10 * 60_000);
+    give(folder, 'stranger may end');
+  });
+
+  it('and the list knows this program and who started it', async () => {
+    const { folder, found } = await helpers('one');
+    const { list } = await allPrograms();
+    const self = list.find(({ pid }) => pid === process.pid);
+    expect(found[0]?.parent).toBe(process.pid);
+    expect(self?.parent).toBe(process.ppid);
+    expect(self?.started ?? Infinity).toBeLessThan(found[0]?.started ?? 0);
+    give(folder, 'one may end');
+  });
+});
