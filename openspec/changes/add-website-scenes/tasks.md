@@ -1,6 +1,6 @@
 ## 1. Agree on the look first
 
-- [ ] 1.1 Draw a front page and steps 7 and 8 of the main scene as still pictures, in two looks, light and dark, at phone and desktop size, and have the owner choose
+- [ ] 1.1 Draw a front page and steps 7 and 8 of the main scene as still pictures, in two looks, light and dark, at phone and desktop size. Take the one whose labels are easier to read at 360 px in light and dark, write the reason into evidence.md, and keep both drafts for the owner
 - [ ] 1.2 Write all texts of the four scenes without any drawing, and verify that each step names the requirement that it shows and has no more than three sentences
 
 ## 2. The website

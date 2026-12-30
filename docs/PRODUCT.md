@@ -101,7 +101,7 @@ Changes that do not need each other can be built at the same time. `add-codex-se
 
 ## Open points for the owner
 
-Only a small part is needed early: an account for the private repository of `set-up-github` (point 5). `add-codex-sessions` needs Codex, installed and signed in by the owner (point 4), and `add-website-scenes` needs a look at two drafts. Nothing else stops the changes before the stop.
+Only a small part is needed early: an account for the private repository of `set-up-github` (point 5). `add-codex-sessions` needs Codex, installed by the owner and signed in with their ChatGPT plan. Nothing else stops the changes before the stop.
 
 | # | Question | Recommendation |
 |---|---|---|

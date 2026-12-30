@@ -13,6 +13,7 @@ This was the first part of `add-codex-builder`. It needs only `add-agent-session
 ## Decisions
 
 - **Try before writing.** The first task runs Codex by hand and records its output. The adapter is written from that and not from the documents.
+- **On Linux only where the owner signed in.** A sign-in is never copied to another system or into a container. When nobody is signed in on Linux, the real tries happen on Windows only, the recorded output is tested on both, and evidence.md says what was not tried.
 - **The same tests for both.** The tests of the contract run with the recorded output of each agent. A test that fits only one of them belongs to its adapter.
 - **Prompts stay the same for all builders.** Only what an agent needs to know about itself, such as how it finds skills, is added by its adapter.
 - **The command `builder` shows both agents.** There is no plan yet, so nothing is chosen here. An agent that is missing is no error as long as another one is ready.

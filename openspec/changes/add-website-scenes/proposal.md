@@ -11,7 +11,7 @@ The program lets an agent work on somebody's computer for days. Nobody does that
 
 Out of scope: the front page, numbers and pictures from a real run, and publishing (`add-website`). Until then the website can only be built and looked at on this computer. A domain of its own, more languages, a blog, videos, and a dashboard on the internet.
 
-Depends on no open point. The owner chooses the look from two drafts in task 1.1, before anything is built on it.
+Depends on no open point. The owner decided on 2026-12-30 that the session chooses the look from its two drafts. Both are kept for the owner, and the look can still be changed.
 
 ## Capabilities
 

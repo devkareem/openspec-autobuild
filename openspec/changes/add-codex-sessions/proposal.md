@@ -10,7 +10,11 @@ One builder ties everybody to one company, and hides which parts of the program 
 
 Out of scope: choosing the builder and the reviewer for a run, the protection levels, and a build with Codex (`add-codex-builder`). More than these two agents.
 
-Open point 4 of docs/PRODUCT.md matters here in a second form: OpenAI recommends an API key for automation, and advises against a ChatGPT login for public repositories. The owner has to install Codex and sign in before this change starts.
+Depends on open point 4 of docs/PRODUCT.md in a second form: how Codex is signed in. The owner decided on 2026-12-30:
+
+- Codex is used with the owner's ChatGPT plan, on the owner's computer only. The owner installs it and signs in before this change starts.
+- It never runs on the test computers of GitHub. OpenAI advises against a ChatGPT login there for public repositories. Tests use recorded output.
+- Sessions use it for the tiny tasks of 1.1, 2.3 and 4.1, and never read, copy or print the sign-in.
 
 ## Capabilities
 

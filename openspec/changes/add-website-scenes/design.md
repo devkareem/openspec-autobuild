@@ -48,7 +48,7 @@ Three short scenes follow, with three to five steps each:
 
 ## Decisions
 
-- **The scenes are SVG in an isometric view, and not a 3D engine.** The course does it like that too, only that its devices are pictures and ours are drawn. It stays sharp at every size, works on old phones, its text can be selected and read aloud, and a still version costs nothing. What it cannot do is turn the scene by hand. If the owner wants that after task 1.1, this decision is opened again before anything is built on it.
+- **The scenes are SVG in an isometric view, and not a 3D engine.** The course does it like that too, only that its devices are pictures and ours are drawn. It stays sharp at every size, works on old phones, its text can be selected and read aloud, and a still version costs nothing. What it cannot do is turn the scene by hand, and that is not planned.
 - **A scene is data:** objects with place, size and label, lines, travelers, counters, and for each step what is there and what the text says. A small renderer of our own turns it into a drawing, sorts it from back to front, and moves things from one step to the next. No library for animation.
 - **Every step is also drawn as a still picture when the site is built.** Visitors without JavaScript, with reduced movement, or with a screen reader get the same steps as a list of pictures and texts. The still pictures are the test of the renderer too.
 - **On a phone** the scene is above the text and moves closer to the objects of the step, so labels stay readable.
@@ -57,7 +57,7 @@ Three short scenes follow, with three to five steps each:
 - **Astro builds the pages,** because it gives out plain HTML and adds JavaScript only where a scene is. It can read Markdown from `docs/` directly. Its ready-made theme for documents, Starlight, cannot do that, so the few pages get a simple layout of our own.
 - **`site/` has its own list of packages.** Nothing of it is in the program that people install.
 - **Nothing is published here.** The checks build the site for each proposed change, and keep it as a download.
-- **Look.** Light and dark, a look of its own that the dashboard can take over later. The owner chooses it in task 1.1 from two drafts.
+- **Look.** Light and dark, a look of its own that the dashboard can take over later. The session chooses it in task 1.1 from two drafts, by which one is easier to read on a phone. Colors, sizes and shapes stand in one place, so that the owner can change the look later.
 
 ## Risks / Trade-offs
 

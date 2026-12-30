@@ -58,7 +58,7 @@ Checked on 2026-12-26, unless a line names another date. "Tested" means that we 
 | `codex exec` runs without a person. `--json` shows the progress, `codex exec resume <id>` continues, `--output-schema` gives a structured answer | Read: https://learn.chatgpt.com/docs/non-interactive-mode |
 | It starts read-only. Other modes are `workspace-write` and `danger-full-access` | Read: https://learn.chatgpt.com/codex/sandboxing |
 | It has a sandbox on Windows itself | Read: https://learn.chatgpt.com/codex/windows/windows-sandbox |
-| An API key is recommended for automation. The page advises against a ChatGPT login for public repositories | Read: the page on non-interactive mode |
+| An API key is recommended for automation on test computers. For public repositories, the page advises against bringing a ChatGPT login there, because its file works like a password. It says nothing against a ChatGPT plan on a person's own computer | Read: the page on non-interactive mode, and https://learn.chatgpt.com/docs/auth/ci-cd-auth |
 
 ## Git Bash on Windows
 

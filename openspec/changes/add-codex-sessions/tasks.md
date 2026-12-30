@@ -1,6 +1,6 @@
 ## 1. Try it
 
-- [ ] 1.1 Read the current documents of Codex, run it by hand with start, continue, schema and a limit on Windows and Linux, correct docs/FACTS.md, and verify that the recorded output is saved as fixtures without anything private
+- [ ] 1.1 Read the current documents of Codex, run it by hand with start, continue, schema and a limit on Windows, and on Linux when it is signed in there, correct docs/FACTS.md, and verify that the recorded output is saved as fixtures without anything private
 
 ## 2. The adapter
 
