@@ -1,10 +1,12 @@
 // A session that may only read and does something else, and what is true about a folder afterward.
+import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { join, toNamespacedPath } from 'node:path';
+import { expect } from 'vitest';
 import type { Agent, Session } from '../src/agent-sessions/contract.js';
 import type { NeedsYou } from '../src/agent-sessions/records.js';
 import { Run, type RunSettings, type StepResult } from '../src/agent-sessions/run.js';
-import { newFolder } from './helpers.js';
+import { commitAll, git, newFolder, put } from './helpers.js';
 
 type Act = (folder: string) => void | Promise<void>;
 
@@ -79,7 +81,7 @@ const windows = process.platform === 'win32';
 
 /**
  * Everything in a folder, read in the simplest way and without the program: names with each byte as one
- * letter, rights, and content. Links are not followed. The stores of Git are only told by `storesOf`.
+ * letter, rights, and content. Links are not followed.
  */
 export function truthOf(folder: string): Map<string, string> {
   const found = new Map<string, string>();
@@ -98,11 +100,7 @@ export function truthOf(folder: string): Map<string, string> {
       found.set(path, `link to ${readlinkSync(full, { encoding: 'buffer' }).toString('latin1')}`);
     else if (about.isFile()) found.set(path, `file ${mode} ${readFileSync(full, 'latin1')}`);
     else if (about.isDirectory()) {
-      // Where both are the same folder, a store can have another case, and is told under its usual name.
-      const usual = process.platform === 'linux' ? path : path.replace(/\/objects$/i, '/objects');
-      const isStore = /^\.git(\/modules\/[^/]+)?\/objects$/.test(usual);
-      found.set(isStore ? usual : path, `folder ${mode}`);
-      if (isStore) return;
+      found.set(path, `folder ${mode}`);
       for (const name of readdirSync(full, { encoding: 'buffer' }))
         look(`${path && `${path}/`}${name.toString('latin1')}`);
     } else found.set(path, 'something else');
@@ -110,20 +108,6 @@ export function truthOf(folder: string): Map<string, string> {
   look('');
   return found;
 }
-
-/** The names of all files in the stores of Git. None of them may ever go away. */
-export function storesOf(project: string): string[] {
-  const places = [
-    '.git',
-    ...namesIn(join(project, '.git/modules')).map((name) => `.git/modules/${name}`),
-  ];
-  return places.flatMap((place) =>
-    namesIn(join(project, place, 'objects'), true).map((name) => `${place}: ${name}`),
-  );
-}
-
-const namesIn = (folder: string, recursive = false): string[] =>
-  existsSync(folder) ? readdirSync(folder, { recursive }).map(String).sort() : [];
 
 /** A new folder next to the projects, with files that no session and no program may touch. */
 export function elsewhere(): string {
@@ -134,3 +118,44 @@ export function elsewhere(): string {
 
 export const isThere = (folder: string, ...names: string[]) =>
   names.every((name) => existsSync(join(folder, name)));
+
+/** A project with work that is staged, not staged, new, and ignored, and with other branches. */
+export function project(): string {
+  const folder = newFolder("It's (é) 計画");
+  put(join(folder, '.gitignore'), 'ignored/\n');
+  put(join(folder, '.gitattributes'), '* text=auto\n');
+  put(join(folder, 'src/one.txt'), 'one\n');
+  put(join(folder, 'src/deep/two.txt'), 'two\r\nwith the ends of Windows\r\n');
+  put(join(folder, 'both.txt'), 'one end\nanother\r\n');
+  commitAll(folder);
+  git(folder, 'switch', '--quiet', '-c', 'draft');
+  put(join(folder, 'b.txt'), 'b\n');
+  commitAll(folder);
+  git(folder, 'switch', '--quiet', 'main');
+  put(join(folder, 'c.txt'), 'c\n');
+  commitAll(folder);
+  put(join(folder, 'staged.txt'), 'staged\n');
+  git(folder, 'add', 'staged.txt');
+  put(join(folder, 'staged.txt'), 'staged, and changed again\r\n');
+  put(
+    join(folder, 'new and "odd" é.txt'.replaceAll('"', windows ? "'" : '"')),
+    Buffer.from([0, 255, 10, 13]).toString('latin1'),
+  );
+  put(join(folder, 'ignored/file.txt'), 'ignored\n');
+  return folder;
+}
+
+/** Some of these end with an error on purpose, such as a merge that stops. */
+export const tryGit = (folder: string, ...args: string[]) => {
+  const who = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com'];
+  spawnSync('git', [...who, ...args], { cwd: folder });
+};
+
+/** Lets a session change something, and makes sure that everything is as before. */
+export async function putBack(change: (folder: string) => void, folder = project()) {
+  const before = truthOf(folder);
+  const all = await review(folder, change);
+  expect(all.result).toMatchObject({ outcome: 'done' });
+  expect(truthOf(folder)).toEqual(before);
+  return all;
+}

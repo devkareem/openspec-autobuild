@@ -2,11 +2,14 @@
 // tools for editing, but every command that it runs can write files too. So this compares the project
 // before and after, keeps what is different in another place, and makes everything as it was.
 //
-// A project is one folder of files, and `.git` is one of them. Branches, stashes, an unfinished merge and
-// the settings are only files in there, so none of them needs a way of its own, and none can be forgotten.
+// A project is one folder of files, and `.git` is one of them. Commits, branches, stashes, an unfinished
+// merge and the settings are only files in there, so none of them needs a way of its own, and none can be
+// forgotten. Of all of them there is a complete copy, so nobody has to ask if something is lost.
 //
 // Only what was there before the session decides what may happen here. A session can have left anything
 // behind, so nothing is concluded from that. And what happens is written down before it happens.
+//
+// What nobody knows, such as the content of a file that cannot be read, is said and never guessed.
 import {
   closeSync,
   existsSync,
@@ -19,7 +22,7 @@ import {
 import { isAbsolute, join, relative, sep, toNamespacedPath } from 'node:path';
 import { setImmediate as breathe, setTimeout as sleep } from 'node:timers/promises';
 import { Problem } from '../messages/index.js';
-import { cannotTell, ignoredIn, isSameIndex, projectOf, whatIsLost } from './git.js';
+import { cannotTell, ignoredIn, isSameIndex, projectOf } from './git.js';
 import type { Secrets } from './secrets.js';
 import { Contents, fold, Folder, parentOf, shown, type Entry, type Path } from './tree.js';
 import { isJson, textOf, unreadable, writeWhole } from './whole-file.js';
@@ -28,7 +31,7 @@ import { isJson, textOf, unreadable, writeWhole } from './whole-file.js';
 export interface Rest {
   /** What is only known by its name, such as files that Git ignores. It stays as it is. */
   stays: string[];
-  /** Folders in which nobody looked. */
+  /** Where nobody could look, such as inside of a folder that Git ignores. */
   notLookedInto: string[];
 }
 
@@ -48,8 +51,6 @@ interface Before {
   /** What the system knows the folder by. A session can have put another one in its place. */
   id: string;
   entries: [Path, Entry][];
-  /** The stores of Git, each with the names of all files in it. */
-  stores: [Path, Path[]][];
 }
 
 /** What is put back, and if it is a folder. */
@@ -70,23 +71,8 @@ const nameOf = (path: Path) => path.slice(path.lastIndexOf('/') + 1);
 const isRule = (path: Path) => /(^|\/)(\.git|\.gitignore)$/.test(path);
 const isInGit = (path: Path) => /(^|\/)\.git\//.test(path);
 
-/** If a repository or a submodule keeps its own matters in this folder. A branch can have such a name too. */
-const isGitPlace = (path: Path, tree: Tree) =>
-  /(^|\/)\.git(\/modules\/.+)?$/.test(path) &&
-  !/\/(refs|logs)\//.test(`${path.slice(path.lastIndexOf('.git'))}/`) &&
-  tree.has(`${path}/HEAD`);
-
-/**
- * Of these, only the names are known. Git names the files in its store by their content and never changes
- * one, and those of Git LFS can be fetched again. There can be very many of both. That is only for the
- * repository of the project itself: one inside of the project can go away as a whole, and has to come back.
- * A lock is only there while some Git works, and must not come back.
- */
-const isNamedInGit = (path: Path, tree: Tree) =>
-  path.endsWith('.lock') ||
-  (path.startsWith('.git/') &&
-    /^(objects|lfs)$/.test(nameOf(path)) &&
-    isGitPlace(parentOf(path), tree));
+/** The names in the store of a repository or a submodule say nothing to a person, and there can be thousands. */
+const STORE = /^(.*\/)?\.git\/(modules\/((?!(refs|logs)\/)[^/]+\/)+)?(lfs\/)?objects(?=\/)/;
 
 const isSameContent = (a: Entry, b: Entry) => a.kind === b.kind && a.is === b.is;
 const isSame = (a?: Entry, b?: Entry) =>
@@ -95,8 +81,6 @@ const isSame = (a?: Entry, b?: Entry) =>
 /** One look at the files of a project. */
 class Look {
   readonly tree: Tree = new Map();
-  /** The stores of Git, each with the names of all files in it. Only for a look before a session. */
-  readonly stores = new Map<Path, Path[]>();
   readonly #project: string;
   readonly #folder: Folder;
   readonly #contents: Contents | undefined;
@@ -131,9 +115,10 @@ class Look {
 
   async #into(folder: Path, inGit: boolean, isNew: boolean): Promise<void> {
     const names = this.#folder.names(folder);
+    const within = (name: string) => (folder ? `${folder}/${name}` : name);
     // A new one is asked too. What it does not ignore goes away, and with it everything that it says.
     if (!inGit && names.includes('.git')) await this.#askGit(folder);
-    for (const name of names) await this.#one(folder ? `${folder}/${name}` : name, inGit, isNew);
+    for (const name of names) await this.#one(within(name), inGit, isNew);
   }
 
   async #one(path: Path, inGit: boolean, isNew: boolean): Promise<void> {
@@ -142,12 +127,7 @@ class Look {
     const entry = isNamed ? this.#folder.name(path) : this.#folder.describe(path, this.#contents);
     if (!entry) return;
     this.tree.set(path, entry);
-    if (entry.kind !== 'folder') return;
-    if (isNamed) {
-      if (!this.#before && inGit && nameOf(path) === 'objects')
-        this.stores.set(path, this.#folder.filesIn(path));
-      return;
-    }
+    if (entry.kind !== 'folder' || isNamed) return;
     // What stands in the place of a file has to go as a whole, whatever Git says about it.
     const was = this.#before?.get(path);
     const isInPlace = was !== undefined && was.kind !== 'folder';
@@ -161,7 +141,8 @@ class Look {
       if (was) return was.named === true;
       if (this.#named.has(fold(path))) return true;
       if (inGit || isNew) return false;
-    } else if (inGit) return isNamedInGit(path, this.tree);
+      // A lock is only there while some Git works, and must not come back.
+    } else if (inGit) return path.endsWith('.lock');
     // A rule that ignores itself would hide everything next to it.
     return !isRule(path) && this.#ignored.has(path);
   }
@@ -171,8 +152,9 @@ class Look {
       const names = await ignoredIn(join(this.#project, shown(repository)));
       for (const name of names) this.#ignored.add(repository ? `${repository}/${name}` : name);
     } catch (error) {
-      // A broken one inside of the project ignores nothing, so all of it is looked at.
-      if (repository === '') throw error;
+      // Without an answer, nothing is ignored. So all of it is looked at, and after a session everything new
+      // is kept in the other place. Putting back never depends on Git.
+      if (repository === '' && !this.#before) throw error;
     }
   }
 }
@@ -183,16 +165,29 @@ interface Change {
   now: Entry | undefined;
 }
 
-/** What has to be put back, and what stays because nobody has a copy of it. */
-function compare(before: Tree, now: Tree): { changes: Change[]; stays: Path[] } {
+interface Difference {
+  /** What has to be put back. */
+  changes: Change[];
+  /** What stays, because nobody has a copy of it. */
+  stays: Path[];
+  /** What nobody could read before or now, so nobody knows if it is different. */
+  unknown: Path[];
+}
+
+function compare(before: Tree, now: Tree): Difference {
   const holdsNamed = new Set<Path>();
   for (const [path, { named }] of now)
     if (named) for (let at = parentOf(path); at; at = parentOf(at)) holdsNamed.add(at);
   const changes: Change[] = [];
   const stays: Path[] = [];
+  const unknown: Path[] = [];
   for (const path of new Set([...before.keys(), ...now.keys()])) {
     const change: Change = { path, was: before.get(path), now: now.get(path) };
     const { was, now: is } = change;
+    if (was && is && (was.unread ?? is.unread)) {
+      unknown.push(path);
+      continue;
+    }
     if (isSame(was, is)) continue;
     // Rights can be put back without a copy.
     if (was && is && isSameContent(was, is)) changes.push(change);
@@ -201,7 +196,7 @@ function compare(before: Tree, now: Tree): { changes: Change[]; stays: Path[] } 
     // A new folder around something that stays has to stay too.
     else if (was || is?.kind !== 'folder' || !holdsNamed.has(path)) changes.push(change);
   }
-  return { changes, stays };
+  return { changes, stays, unknown };
 }
 
 /**
@@ -211,16 +206,25 @@ function compare(before: Tree, now: Tree): { changes: Change[]; stays: Path[] } 
 const isMadeAnew = ({ was, now }: Change) =>
   !(was && now && isSameContent(was, now) && (was.named ?? was.kind === 'folder'));
 
-/** The names of what changed, without the folders around it. */
+/**
+ * The names of what changed, without the folders around it. What a person works on comes first, and a store
+ * of Git has one name for everything in it.
+ */
 function namesOf(all: Iterable<[Path, boolean]>): string[] {
-  const list = [...all];
+  const list = new Map<Path, boolean>();
+  for (const [path, isFolder] of all) {
+    const [store] = STORE.exec(path) ?? [];
+    list.set(store ?? path, store === undefined ? isFolder : true);
+  }
   const around = new Set<Path>();
-  for (const [path] of list)
+  for (const path of list.keys())
     for (let at = parentOf(path); at && !around.has(at); at = parentOf(at)) around.add(at);
-  return list
-    .filter(([path]) => !around.has(path))
-    .map(([path, isFolder]) => (path === '' ? '.' : shown(path)) + (isFolder ? '/' : ''))
-    .sort();
+  const names = (ofGit: boolean) =>
+    [...list]
+      .filter(([path]) => !around.has(path) && isInGit(path) === ofGit)
+      .map(([path, isFolder]) => (path === '' ? '.' : shown(path)) + (isFolder ? '/' : ''))
+      .sort();
+  return [...names(false), ...names(true)];
 }
 
 /** If the first folder is the second one or in it, whatever names and links lead there. */
@@ -237,18 +241,24 @@ function readWhole(file: string): unknown {
   return JSON.parse(text);
 }
 
-/** The state of a project before a session. It is on the disk, so that it is also there after a crash. */
+/**
+ * The state of a project before a session. It is on the disk, so that it is also there after a crash. All of
+ * it is in one folder, and nothing of it stays when nobody needs it any more, because it can hold secrets.
+ */
 export class Picture {
   readonly #run: string;
+  readonly #folder: string;
+  /** Written last, so the picture is complete when this is there. */
   readonly #file: string;
   readonly #putting: string;
   readonly #contents: Contents;
 
   constructor(run: string) {
     this.#run = run;
-    this.#file = join(run, 'before.json');
-    this.#putting = join(run, 'before.changed.json');
-    this.#contents = new Contents(join(run, 'before.content'));
+    this.#folder = join(run, 'before');
+    this.#file = join(this.#folder, 'project.json');
+    this.#putting = join(this.#folder, 'changed.json');
+    this.#contents = new Contents(join(this.#folder, 'content'));
   }
 
   /** What the session was for, if nobody has compared its project yet. */
@@ -274,22 +284,25 @@ export class Picture {
       );
     this.forget();
     try {
+      mkdirSync(this.#folder, { mode: 0o700 });
       this.#contents.open();
       const place = new Folder(project);
       const { id } = place;
-      const { tree, stores } = await new Look(project, place, { contents: this.#contents }).all();
-      const before: Before = { purpose, project, id, entries: [...tree], stores: [...stores] };
+      const { tree } = await new Look(project, place, { contents: this.#contents }).all();
+      await place.askForLinks(tree);
+      this.#contents.close();
+      const before: Before = { purpose, project, id, entries: [...tree] };
       writeWhole(this.#file, JSON.stringify(before));
     } catch (error) {
-      throw error instanceof Problem ? error : cannotTell(project, error);
-    } finally {
       this.#contents.close();
+      this.forget();
+      throw error instanceof Problem ? error : cannotTell(project, error);
     }
   }
 
   /**
    * Makes the project as it was, and keeps what was different in a folder of the run, without secrets. The
-   * first of these names that is free is taken for it. The picture stays until \`forget\`, so that nothing is
+   * first of these names that is free is taken for it. The picture stays until `forget`, so that nothing is
    * lost before it is in the record.
    */
   async compare(
@@ -301,17 +314,24 @@ export class Picture {
     let number = 1;
     while (existsSync(join(this.#run, nameFor(number)))) number++;
     const putting = this.#read() ?? { folder: nameFor(number), changed: [] };
-    const without = `If you do not need this any more, delete ${this.#file}, and start the run again.`;
-    const work = new PuttingBack(before, putting, this.#contents, this.#run, secrets, (now) => {
-      writeWhole(this.#putting, JSON.stringify(now));
+    const work = new PuttingBack(before, putting, {
+      ...{ contents: this.#contents, secrets, aside: join(this.#run, putting.folder) },
+      copy: join(this.#folder, 'git'),
+      write: (now) => {
+        writeWhole(this.#putting, JSON.stringify(now));
+      },
     });
-    return work.done(without);
+    return work.done(
+      `If you do not need this any more, delete the folder ${this.#folder}, and start the run again.`,
+    );
   }
 
   /** In this order, because without the first one the others mean nothing. */
   forget(): void {
-    for (const file of [this.#file, this.#putting]) rmSync(file, { force: true });
-    this.#contents.remove();
+    // Something like a virus scanner can hold them for some seconds. Together this waits up to 20.
+    const patient = { recursive: true, force: true, maxRetries: 20, retryDelay: 100 };
+    rmSync(this.#file, patient);
+    rmSync(this.#folder, patient);
   }
 }
 
@@ -329,8 +349,9 @@ class Aside {
   keep(path: Path, size: number, read: (onPiece: (piece: Buffer) => void) => void): void {
     // With its own name, Git would take the folder for a repository.
     const name = path.replace(/^\.git(?=\/|$)/, 'of-git');
-    const cleaned = this.#secrets.cleanBytes(Buffer.from(name, 'latin1'));
-    const fd = this.#open(cleaned.toString('latin1'));
+    const cleaned = this.#secrets.cleanBytes(Buffer.from(name, 'latin1')).toString('latin1');
+    // The name of a secret can have signs that Windows does not allow in the name of a file.
+    const fd = this.#open(cleaned === name ? name : cleaned.replace(/[\\:*?"<>|]/g, '-'));
     const write = (piece: Buffer) => {
       for (let done = 0; done < piece.length;)
         done += writeSync(fd, piece, done, piece.length - done);
@@ -347,8 +368,11 @@ class Aside {
     }
   }
 
-  /** A name can be taken already, such as when a file is changed again in the meantime. */
-  #open(path: Path): number {
+  /**
+   * A name can be taken already, such as when a file is changed again in the meantime. And without its secret
+   * it can be too long for the system. Whatever is wrong with it, the file is kept under a plain name then.
+   */
+  #open(path: Path, isPlain = false): number {
     for (let tries = 1; ; tries++) {
       const parts = [...(tries === 1 ? [] : [`again-${tries}`]), ...path.split('/')].join(sep);
       const root = Buffer.from(toNamespacedPath(this.#folder) + sep);
@@ -359,54 +383,49 @@ class Aside {
         return openSync(file, 'wx', 0o600);
       } catch (error) {
         const { code = '' } = error as NodeJS.ErrnoException;
-        if (tries === 100 || !/^(EEXIST|ENOTDIR|EISDIR)$/.test(code)) throw error;
+        if (tries < 100 && /^(EEXIST|ENOTDIR|EISDIR)$/.test(code)) continue;
+        if (isPlain || !/^(ENOENT|EINVAL|ENAMETOOLONG|EILSEQ)$/.test(code)) throw error;
+        return this.#open(`other-name/${path.replace(/[^\w.-]+/g, '-').slice(-80)}`, true);
       }
     }
   }
+}
+
+/** What putting back needs from the picture. */
+interface Tools {
+  contents: Contents;
+  secrets: Pick<Secrets, 'cleanBytes'>;
+  /** Where the versions of the session are kept. */
+  aside: string;
+  /** Where Git can look at a repository as it was. */
+  copy: string;
+  write: (putting: Putting) => void;
 }
 
 /** Looks and puts back until a look finds nothing different any more. */
 class PuttingBack {
   readonly #project: string;
   readonly #before: Tree;
-  readonly #stores: Before['stores'];
-  readonly #contents: Contents;
-  readonly #run: string;
+  readonly #tools: Tools;
   readonly #folder: Folder;
-  readonly #asideFolder: string;
   readonly #aside: Aside;
   readonly #name: string;
   /** Everything that was different, and if it is a folder. */
   readonly #changed: Map<Path, boolean>;
-  readonly #write: (putting: Putting) => void;
   /** Which versions are kept already, because one that cannot go away is tried again. */
   readonly #kept = new Map<Path, string>();
-  #areStoresWhole = false;
-  /** Stores in which somebody has cleaned up. Nothing is missing there that a branch or a stash needs. */
-  readonly #cleaned = new Set<Path>();
   /** What is still different, and the first thing that did not work in this round. */
   #open: Change[] = [];
   #error: unknown;
 
-  constructor(
-    before: Before,
-    putting: Putting,
-    contents: Contents,
-    run: string,
-    secrets: Pick<Secrets, 'cleanBytes'>,
-    write: (putting: Putting) => void,
-  ) {
+  constructor(before: Before, putting: Putting, tools: Tools) {
     this.#project = before.project;
     this.#before = new Map(before.entries);
-    this.#stores = before.stores;
-    this.#contents = contents;
-    this.#run = run;
+    this.#tools = tools;
     this.#folder = new Folder(before.project, before.id);
     this.#name = putting.folder;
-    this.#asideFolder = join(run, putting.folder);
-    this.#aside = new Aside(this.#asideFolder, secrets);
+    this.#aside = new Aside(tools.aside, tools.secrets);
     this.#changed = new Map(putting.changed);
-    this.#write = write;
   }
 
   async done(without: string): Promise<Rest> {
@@ -429,7 +448,7 @@ class PuttingBack {
     const what = names.length
       ? `A session that may only read changed ${this.#project}, and this could not be put back: ${names.join(', ')}.`
       : `Nobody can tell if a session that may only read changed ${this.#project}.`;
-    const kept = this.#changed.size ? ` What the session wrote is in ${this.#asideFolder}.` : '';
+    const kept = this.#changed.size ? ` What the session wrote is in ${this.#tools.aside}.` : '';
     throw new Problem(
       `${what} ${this.#error instanceof Error ? this.#error.message : ''}`.trim(),
       `Look at the project with "git status". When no other program uses these files, start the run again.${kept} ${without}`,
@@ -443,9 +462,6 @@ class PuttingBack {
         `The folder of the project ${this.#project} is not there any more, or another one is in its place. So nobody can tell if a session that may only read changed something, and nothing was put back.`,
         'Put the folder from before back to this place, and start the run again.',
       );
-    if (!this.#areStoresWhole) await this.#checkStores();
-    this.#areStoresWhole = true;
-
     // The rules come first, because Git would say something else with the ones of the session.
     const roots = [...this.#before.keys()].filter(
       (path) => isRule(path) && !isInGit(path) && this.#folder.isInside(path),
@@ -460,96 +476,42 @@ class PuttingBack {
       return undefined;
     }
     const { tree } = await look().all();
-    const { changes, stays } = compare(this.#before, tree);
+    const { changes, stays, unknown } = compare(this.#before, tree);
     if (changes.length) {
       await this.#putBack(changes);
       return undefined;
     }
-    if (this.#changed.size) mkdirSync(this.#asideFolder, { recursive: true, mode: 0o700 });
+    if (this.#changed.size) mkdirSync(this.#tools.aside, { recursive: true, mode: 0o700 });
     const isFolder = (path: Path) => (tree.get(path) ?? this.#before.get(path))?.kind === 'folder';
-    const stores = new Set(this.#stores.map(([store]) => store));
     const hidden = [...this.#before, ...tree].filter(
-      ([path, { kind, named, toFolder }]) =>
-        toFolder ?? (named && kind === 'folder' && !stores.has(path)),
+      ([, { kind, named, toFolder }]) => toFolder ?? (named && kind === 'folder'),
     );
     return {
-      stays: namesOf(
-        [...new Set([...stays, ...this.#cleaned])].map((path) => [path, isFolder(path)]),
-      ),
-      notLookedInto: [...new Set(hidden.map(([path]) => shown(path)))].sort(),
+      stays: namesOf(stays.map((path) => [path, isFolder(path)])),
+      notLookedInto: [
+        ...new Set([...hidden.map(([path]) => path), ...unknown].map((path) => shown(path))),
+      ].sort(),
     };
-  }
-
-  /**
-   * Files of a store can only go away when somebody cleans it up. That is well as long as nothing is missing.
-   * Otherwise nothing at all is changed here, because the session can have moved what is missing.
-   */
-  async #checkStores(): Promise<void> {
-    for (const [store, names] of this.#stores) {
-      const isThere =
-        this.#folder.isInside(store) && this.#folder.describe(store)?.kind === 'folder';
-      const there = new Set(isThere ? this.#folder.filesIn(store) : []);
-      if (isThere && names.every((name) => there.has(name))) continue;
-      const lost = isThere
-        ? await this.#withCopy(parentOf(store), true, (copy) =>
-            whatIsLost(copy, join(this.#project, shown(store))),
-          )
-        : `${shown(store)} is not in its place.`;
-      if (lost === undefined) {
-        this.#cleaned.add(store);
-        continue;
-      }
-      throw new Problem(
-        `A session that may only read has removed something from the repository in ${this.#project} for good: ${lost} Nothing was put back, so that nothing else gets lost.`,
-        'Look at the project. If the session has moved it, move it back, and start the run again. Otherwise get it from a backup or from another copy of the repository, for example with "git fetch".',
-      );
-    }
-  }
-
-  /** Lets Git look at a repository as it was before the session. Without the store, because it stays. */
-  async #withCopy<Value>(
-    place: Path,
-    isWhole: boolean,
-    work: (copy: string) => Promise<Value>,
-  ): Promise<Value> {
-    const copy = join(this.#run, 'before.git');
-    const remove = () => {
-      rmSync(copy, { recursive: true, force: true });
-    };
-    remove();
-    try {
-      for (const name of ['objects', 'refs']) mkdirSync(join(copy, name), { recursive: true });
-      const folder = new Folder(copy);
-      for (const [path, entry] of this.#before) {
-        const name = path.startsWith(`${place}/`) ? path.slice(place.length + 1) : '';
-        const isWanted = isWhole ? !name.startsWith('modules') : !name.includes('/');
-        if (name && isWanted && !entry.named && (isWhole || entry.kind !== 'folder'))
-          folder.make(name, entry, this.#contents);
-      }
-      return await work(copy);
-    } finally {
-      remove();
-    }
   }
 
   async #putBack(changes: Change[]): Promise<void> {
     this.#open = changes;
     changes.sort((a, b) => (a.path < b.path ? -1 : 1));
-    const told: Change[] = [];
-    for (const change of changes) if (!(await this.#isSameIndex(change))) told.push(change);
+    const told = new Set<Change>();
+    for (const change of changes) if (!(await this.#isSameIndex(change))) told.add(change);
     for (const { path, was, now } of told) this.#changed.set(path, (now ?? was)?.kind === 'folder');
     // From here on, this program can end at any time, and the next start still knows all of it.
-    if (told.length) this.#write({ folder: this.#name, changed: [...this.#changed] });
+    if (told.size) this.#tools.write({ folder: this.#name, changed: [...this.#changed] });
 
     // What is inside comes before the folder around it, and for making them it is the other way around.
     const anew = changes.filter(isMadeAnew);
     for (const change of anew.toReversed())
       this.#trying(change, () => {
-        this.#takeAway(change, told.includes(change));
+        this.#takeAway(change, told.has(change));
       });
     for (const { path, was } of anew)
       this.#trying({ path }, () => {
-        if (was) this.#folder.make(path, was, this.#contents);
+        if (was) this.#folder.make(path, was, this.#tools.contents);
       });
     for (const { path, was } of changes.toReversed())
       if (was?.kind === 'file' || was?.kind === 'folder')
@@ -561,14 +523,20 @@ class PuttingBack {
         });
   }
 
-  /** If it is the index of a repository, and says the same as before. Then nobody has changed something. */
+  /** If it is the index of a repository and says the same as before. Then nobody has changed something. */
   async #isSameIndex({ path, was, now }: Change): Promise<boolean> {
     const place = parentOf(path);
-    if (nameOf(path) !== 'index' || !isGitPlace(place, this.#before)) return false;
-    if (was?.kind !== 'file' || now?.kind !== 'file') return false;
-    return this.#withCopy(place, false, (copy) =>
-      isSameIndex(copy, join(copy, 'index'), join(this.#project, shown(path))),
-    );
+    const isIndex = nameOf(path) === 'index' && isInGit(path);
+    if (!isIndex || was?.kind !== 'file' || now?.kind !== 'file') return false;
+    // Git only reads one in a repository. The files next to it are enough for that, such as the settings.
+    const { copy, contents } = this.#tools;
+    rmSync(copy, { recursive: true, force: true });
+    for (const name of ['objects', 'refs']) mkdirSync(join(copy, name), { recursive: true });
+    const folder = new Folder(copy);
+    for (const [name, entry] of this.#before)
+      if (parentOf(name) === place && entry.kind === 'file' && !entry.named)
+        folder.make(nameOf(name), entry, contents);
+    return isSameIndex(copy, join(copy, 'index'), join(this.#project, shown(path)));
   }
 
   #trying({ path }: Pick<Change, 'path'>, work: () => void): void {
@@ -585,7 +553,7 @@ class PuttingBack {
   /** Nothing goes away without a copy: of what was there before, and of what is there now. */
   #takeAway({ path, was, now }: Change, isTold: boolean): void {
     if (!now) return;
-    if (was?.kind === 'file') this.#contents.check(was);
+    if (was?.kind === 'file') this.#tools.contents.check(was);
     const isNew = isTold && !(was && isSameContent(was, now)) && this.#kept.get(path) !== now.is;
     if (isNew && now.kind === 'file')
       this.#aside.keep(path, now.size ?? 0, (onPiece) => {

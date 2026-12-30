@@ -116,6 +116,31 @@ public static class Programs {
       return text.ToString();
     } finally { foreach (IntPtr handle in held.Values) CloseHandle(handle); }
   }
+
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct Found {
+    public uint Attributes;
+    public System.Runtime.InteropServices.ComTypes.FILETIME Created, Read, Written;
+    public uint SizeHigh, SizeLow, Tag, Reserved;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Name;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string Short;
+  }
+  [DllImport("kernel32", CharSet = CharSet.Unicode)]
+  static extern IntPtr FindFirstFileW(string path, out Found found);
+  [DllImport("kernel32")]
+  static extern bool FindClose(IntPtr search);
+
+  // This looks at the link itself and never at what is behind it.
+  public static string LinkType(string path) {
+    Found found;
+    IntPtr search = FindFirstFileW(path, out found);
+    if (search == new IntPtr(-1)) return "unknown";
+    FindClose(search);
+    if ((found.Attributes & 0x400) == 0) return "unknown";
+    if (found.Tag == 0xA0000003) return "junction";
+    if (found.Tag != 0xA000000C) return "unknown";
+    return (found.Attributes & 0x10) == 0 ? "file" : "dir";
+  }
 }`;
 
 /**
@@ -123,6 +148,7 @@ public static class Programs {
  *   follow <mark> <number> <time> <time>   puts the program that was started between these times in a group
  *   forget <mark>
  *   look <mark> [<number> <start time>]... ends these programs, and lists all that are there then
+ *   links <path>...                        says what kind of link each is. The paths are in base64
  * Before it ends one, it takes hold of it and compares the start time. The time before the end is certain
  * too, for one that needs long.
  */
@@ -155,6 +181,12 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       for ($i = 2; $i + 1 -lt $words.Count; $i += 2) { Stop-One $words[$i] $words[$i + 1] }
       Write-Line "asked $(Get-Time ([DateTimeOffset]::UtcNow))"
       [Console]::Out.Write([Programs]::List($words[1]))
+    }
+    if ($words[0] -eq 'links') {
+      for ($i = 1; $i -lt $words.Count; $i++) {
+        $path = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($words[$i]))
+        Write-Line "link $([Programs]::LinkType($path))"
+      }
     }
     Write-Line 'done'
   } catch { Write-Line "failed $($_.Exception.Message -replace '\\s+', ' ')" }
@@ -257,6 +289,19 @@ function inTurn(question: string): Promise<string[]> {
   const answer = last.then(() => ask(question));
   last = answer.catch(() => undefined);
   return answer;
+}
+
+/** The kinds of links that Windows has, with the names that Node uses for them. */
+export type LinkType = 'junction' | 'dir' | 'file';
+
+/** The kind of each link, whatever it leads to, also when that is gone. Undefined for anything else. */
+export async function linksInWindows(paths: readonly string[]): Promise<(LinkType | undefined)[]> {
+  const words = paths.map((path) => Buffer.from(path, 'utf16le').toString('base64'));
+  const lines = await inTurn(`links ${words.join(' ')}`);
+  const kinds = lines.flatMap((line) => /^link (\w+)$/.exec(line)?.[1] ?? []);
+  if (kinds.length !== paths.length) throw new Error('Windows did not name the kind of each link.');
+  const known: readonly LinkType[] = ['junction', 'dir', 'file'];
+  return kinds.map((kind) => known.find((one) => one === kind));
 }
 
 /** A mark is only a name, but nothing else may get into a line. */

@@ -462,10 +462,13 @@ describe("The person's own sign-in is used", () => {
   });
 
   it('is only certain when Claude Code shows it, because its settings can name another account', async () => {
-    const unknown = claudeStandIn({ calls: readyCalls({}, { credential_expires_at: undefined }) });
-    expect((await checked(unknown)).pays).toBe(
-      'Your own sign-in in Claude Code pays. If the settings of Claude Code name a token or a cloud account, that one pays instead.',
-    );
+    // Another version could also say nothing at all about the source of a key.
+    for (const init of [{}, { apiKeySource: undefined }]) {
+      const calls = readyCalls(init, { credential_expires_at: undefined });
+      expect((await checked(claudeStandIn({ calls }))).pays).toBe(
+        'Your own sign-in in Claude Code pays. If the settings of Claude Code name a token or a cloud account, that one pays instead.',
+      );
+    }
     // The key is in the terminal, and something in the settings comes before it.
     const env = { ANTHROPIC_API_KEY: KEY };
     const other = claudeStandIn({ calls: readyCalls({ apiKeySource: 'none' }), env });

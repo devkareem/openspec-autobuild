@@ -15,6 +15,7 @@ import {
   renameSync,
   rmdirSync,
   rmSync,
+  statfsSync,
   statSync,
   symlinkSync,
   unlinkSync,
@@ -22,7 +23,8 @@ import {
   writeSync,
   type Stats,
 } from 'node:fs';
-import { isAbsolute, sep, toNamespacedPath } from 'node:path';
+import { dirname, sep, toNamespacedPath } from 'node:path';
+import { linksInWindows, type LinkType } from './windows.js';
 
 const windows = process.platform === 'win32';
 const linux = process.platform === 'linux';
@@ -46,8 +48,12 @@ export interface Entry {
   is: string;
   /** Only its name is known. Its content is kept nowhere, so nobody may ever change or remove it. */
   named?: true;
+  /** Nobody could read it, so nobody knows its content or its rights. That is never a difference. */
+  unread?: true;
   /** A link to a folder. */
   toFolder?: true;
+  /** What kind of link it is, on Windows. Where it leads does not tell that. */
+  type?: LinkType;
   /** Where its content is kept. */
   at?: number;
   size?: number;
@@ -83,11 +89,17 @@ function pieces(
   }
 }
 
+/** So much stays free on the disk, because a full one harms other programs too. */
+const FREE = 1024 ** 3;
+/** After so much it looks again how much is free. */
+const PORTION = 64 * 1024 ** 2;
+
 /** Keeps the content of many files in one. */
 export class Contents {
   readonly #file: string;
   #fd: number | undefined;
   #end = 0;
+  #portion = 0;
 
   constructor(file: string) {
     this.#file = file;
@@ -97,6 +109,13 @@ export class Contents {
   open(): void {
     this.#fd = openSync(this.#file, 'w', 0o600);
     this.#end = 0;
+    this.#portion = 0;
+  }
+
+  /** How many bytes are free on this disk. */
+  free(): number {
+    const { bavail, bsize } = statfsSync(dirname(this.#file));
+    return bavail * bsize;
   }
 
   close(): void {
@@ -110,6 +129,15 @@ export class Contents {
 
   add(piece: Buffer): void {
     if (this.#fd === undefined) throw new Error('Nothing can be kept now.');
+    this.#portion += piece.length;
+    if (this.#portion > PORTION) {
+      this.#portion = 0;
+      if (this.free() < FREE)
+        throw Object.assign(
+          new Error('A copy of all its files would leave less than 1 GB free on the disk.'),
+          { code: 'ENOSPC' },
+        );
+    }
     for (let done = 0; done < piece.length;)
       done += writeSync(this.#fd, piece, done, piece.length - done);
     this.#end += piece.length;
@@ -218,14 +246,6 @@ export class Folder {
     if ((about.mode & needed) !== needed) chmodSync(this.at(path), (about.mode & 0o7777) | needed);
   }
 
-  /** All files in this folder and in those inside of it. */
-  filesIn(folder: Path): Path[] {
-    return this.names(folder).flatMap((name) => {
-      const path = `${folder}/${name}`;
-      return this.#about(path)?.isDirectory() ? this.filesIn(path) : [path];
-    });
-  }
-
   /** What is there, with the fingerprint of its content. With `contents`, that is also kept. */
   describe(path: Path, contents?: Contents): Entry | undefined {
     return this.#opening(path, () => this.#described(path, contents));
@@ -238,7 +258,19 @@ export class Folder {
       return entry && { ...entry, named: true };
     } catch {
       // Another program can hold such a file, for example a database.
-      return { kind: 'file', mode: 0, is: 'cannot be read', named: true };
+      return { kind: 'file', mode: 0, is: '', named: true, unread: true };
+    }
+  }
+
+  /** Asks Windows for the kind of each link, because everything else that Node can see is only a guess. */
+  async askForLinks(entries: Iterable<[Path, Entry]>): Promise<void> {
+    if (!windows) return;
+    const links = [...entries].filter(([, { kind, named }]) => kind === 'link' && !named);
+    if (links.length === 0) return;
+    const types = await linksInWindows(links.map(([path]) => this.at(path).toString()));
+    for (const [i, [, entry]] of links.entries()) {
+      const type = types[i];
+      if (type) entry.type = type;
     }
   }
 
@@ -343,15 +375,10 @@ export class Folder {
     }
   }
 
-  #makeLink(path: Path, { is, toFolder }: Entry): void {
-    if (!windows) {
-      symlinkSync(Buffer.from(is, 'latin1'), this.at(path));
-      return;
-    }
-    // On Windows, everybody may make a junction, and other links only with special rights.
-    const target = shown(is);
-    const type = toFolder ? (isAbsolute(target) ? 'junction' : 'dir') : 'file';
-    symlinkSync(target, this.at(path).toString(), type);
+  #makeLink(path: Path, { is, type }: Entry): void {
+    if (!windows) symlinkSync(Buffer.from(is, 'latin1'), this.at(path));
+    else if (type) symlinkSync(shown(is), this.at(path).toString(), type);
+    else throw new Error('Nobody knows what kind of link this was.');
   }
 
   setMode(path: Path, mode: number): void {

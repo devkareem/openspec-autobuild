@@ -235,7 +235,7 @@ export function claudeCode({
       throw missing('continue a session', 'it did not remember what was said before.');
     const isCertain =
       !sentence.startsWith('Your own') ||
-      source !== 'none' ||
+      (source !== undefined && source !== 'none') ||
       outputs.some(({ signedInWithLogin }) => signedInWithLogin);
     return {
       ...{ name: NAME, version, pays: isCertain ? sentence : sentence + UNLESS },

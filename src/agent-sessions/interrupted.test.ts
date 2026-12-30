@@ -262,20 +262,20 @@ describe('Read-only sessions cannot edit', () => {
     const { project, folder, step, open } = setup;
     await interrupt(setup, isKnown(setup, 'server'));
     // Somebody moved the project away, and works somewhere else now.
-    const file = join(folder, 'before.json');
+    const file = join(folder, 'before/project.json');
     const before = JSON.parse(readFileSync(file, 'utf8')) as object;
     const gone = `${project}-gone`;
     writeFileSync(file, JSON.stringify({ ...before, project: gone }));
     const { message, next } = needsOf(await open().step(step), folder);
     expect(message).toContain(`${gone} is not there any more, or another one is in its place`);
     expect(next).toBe(
-      `Put the folder from before back to this place, and start the run again. If you do not need this any more, delete ${file}, and start the run again.`,
+      `Put the folder from before back to this place, and start the run again. If you do not need this any more, delete the folder ${join(folder, 'before')}, and start the run again.`,
     );
     // The same when something else is in its place.
     mkdirSync(gone);
     expect(needsOf(await open().step(step), folder).message).toBe(message);
     // The advice helps.
-    rmSync(file);
+    rmSync(join(folder, 'before'), { recursive: true });
     expect(await open().step(step)).toMatchObject({ outcome: 'done' });
   });
 

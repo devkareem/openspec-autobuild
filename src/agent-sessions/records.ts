@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { Problem } from '../messages/index.js';
 import type { AgentEvent, Failure, Result } from './contract.js';
 import { isPart } from './parts.js';
-import { clockTime, firstLine, sessionsAsText } from './text.js';
-import { textOf, writeWhole } from './whole-file.js';
+import { clockTime, firstLine, sentence, sessionsAsText } from './text.js';
+import { isJson, textOf, writeWhole } from './whole-file.js';
 
 /** What a person has to do before the run can go on. */
 export interface NeedsYou {
@@ -54,7 +54,7 @@ export interface SessionRecord {
   onlyRead?: {
     /** Files that Git ignores and that were changed. They stay as they are. */
     stays: string[];
-    /** Folders in which nobody looked, because Git ignores them or a link leads there. */
+    /** Folders that Git ignores, links to folders, and ignored files that could not be read. */
     notLookedInto: string[];
   };
 }
@@ -72,21 +72,37 @@ export interface RunRecord {
 export const RECORD = 'sessions.json';
 export const READABLE = 'sessions.txt';
 
+/** If everything is there that the program counts with. Somebody can have changed the file by hand. */
+const isRecord = (record: unknown): boolean =>
+  isPart(record) &&
+  record.version === 1 &&
+  isPart(record.state) &&
+  typeof record.saved === 'string' &&
+  typeof record.worked === 'number' &&
+  Array.isArray(record.sessions) &&
+  record.sessions.every(
+    (session) =>
+      isPart(session) &&
+      typeof session.number === 'number' &&
+      typeof session.log === 'string' &&
+      typeof session.steps === 'string' &&
+      Array.isArray(session.parts) &&
+      session.parts.every((part) => isPart(part) && typeof part.purpose === 'string'),
+  );
+
 function readRecord(folder: string, saved: string): RunRecord {
   const file = join(folder, RECORD);
   const text = textOf(file);
-  if (text === undefined)
+  // The readable one is written after it. So when only that is there, this is no new run.
+  if (text === undefined && textOf(join(folder, READABLE)) === undefined)
     return { version: 1, state: { is: 'resting' }, saved, worked: 0, sessions: [] };
-  try {
+  if (text !== undefined && isJson(text)) {
     const record: unknown = JSON.parse(text);
-    if (isPart(record) && record.version === 1 && Array.isArray(record.sessions))
-      return record as unknown as RunRecord;
-  } catch {
-    // The same message as for another form.
+    if (isRecord(record)) return record as RunRecord;
   }
   throw new Problem(
-    `The record of this run in ${file} cannot be read.`,
-    'Put back the file from a backup, or start a new run. The logs next to it are still complete.',
+    `The record of this run in ${file} ${text === undefined ? 'is not there any more' : 'cannot be read'}.`,
+    'Put back the file from a backup, or start a new run in another folder. The logs next to it are still complete.',
   );
 }
 
@@ -217,7 +233,7 @@ export class PartLog {
       case 'tool':
         return this.step(event.about ? `${event.name}: ${event.about}` : event.name, now);
       case 'waiting':
-        return this.step(`It waits, because ${event.reason}.`, now);
+        return this.step(sentence(`It waits, because ${event.reason}`), now);
       case 'working':
         return undefined;
     }

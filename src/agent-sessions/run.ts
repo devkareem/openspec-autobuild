@@ -16,7 +16,7 @@ import {
   type State,
 } from './records.js';
 import { Secrets, wordsOf } from './secrets.js';
-import { dollars, sentence, short } from './text.js';
+import { dollars, inHours, sentence, short } from './text.js';
 import { LONGEST_WAIT, watched } from './watch.js';
 
 /** After this many early ends in a row, a step has failed. */
@@ -125,14 +125,33 @@ export class Run {
   async step(asked: Step): Promise<StepResult> {
     if (this.#busy) throw new Error('A run does one step at a time.');
     this.#busy = true;
-    const step = this.#withoutSecrets(asked);
-    const came: Came = { session: undefined, setAside: [], stays: [] };
-    let isOurs = false;
     try {
       // For as long as the step lasts, also while it only waits, nobody else works on this run.
       const problem = await this.#interrupted.claim();
-      isOurs = true;
-      this.#records.goOn();
+      try {
+        // Nothing is written before the record was read. What is in the memory can be old, and would replace
+        // what others have written since.
+        this.#records.goOn();
+        return await this.#ours(this.#withoutSecrets(asked), problem);
+      } finally {
+        this.#interrupted.release();
+      }
+    } catch (error) {
+      const { message, next } = this.#whatToDo(error);
+      throw new Problem(message, next);
+    } finally {
+      this.#counted = undefined;
+      this.#busy = false;
+    }
+  }
+
+  /**
+   * The run is ours now, and its record is read. From here on, a step has only one way out. So whatever goes
+   * wrong, it is in the record and in the result, the person learns what to do, and no secret is in there.
+   */
+  async #ours(step: Step, problem: Problem | undefined): Promise<StepResult> {
+    const came: Came = { session: undefined, setAside: [], stays: [] };
+    try {
       if (problem) throw problem;
       // Without this, nobody could stop a session. It is better to learn that now than in the night.
       await allPrograms();
@@ -145,15 +164,9 @@ export class Run {
       if (outcome.outcome !== 'paused') this.#show({ is: 'resting' });
       return { ...came, ...outcome };
     } catch (error) {
-      // From the moment in which the run is ours, a step has only one way out. So whatever goes wrong, it is
-      // in the record and in the result, the person learns what to do, and no secret is in there.
       const needsYou = this.#whatToDo(error);
-      if (isOurs && this.#canPause(step, needsYou)) return { ...came, outcome: 'paused', needsYou };
+      if (this.#canPause(step, needsYou)) return { ...came, outcome: 'paused', needsYou };
       throw new Problem(needsYou.message, needsYou.next);
-    } finally {
-      if (isOurs) this.#interrupted.release();
-      this.#counted = undefined;
-      this.#busy = false;
     }
   }
 
@@ -168,7 +181,7 @@ export class Run {
     if (late !== undefined) {
       const session = this.#records.last((purpose) => this.#isSame(purpose, late));
       await this.#compare(session, this.#isSame(late, step.purpose) ? came : undefined);
-    }
+    } else this.#picture.forget();
     if (step.readOnly) await this.#picture.take(step.folder, step.purpose);
     this.#counted = this.#clock.now();
     let last: SessionRecord | undefined;
@@ -185,10 +198,11 @@ export class Run {
 
   #whatToDo(error: unknown): NeedsYou {
     const clean = (text: string) => this.#secrets.clean(text);
-    if (error instanceof Problem) return { message: clean(error.message), next: clean(error.next) };
+    if (error instanceof Problem)
+      return { message: sentence(clean(error.message)), next: clean(error.next) };
     const why = error instanceof Error ? error.message : String(error);
     return {
-      message: clean(`Something went wrong that nobody expected: ${why}`),
+      message: sentence(clean(`Something went wrong that nobody expected: ${why}`)),
       next: 'Repair it if you can, and start the run again. It goes on where it stopped.',
     };
   }
@@ -356,7 +370,7 @@ export class Run {
                 ? working
                 : {
                     ...waiting,
-                    reason: `${agent.name} waits by itself, because ${this.#secrets.clean(reason)}.`,
+                    reason: `${agent.name} waits by itself, because ${this.#secrets.clean(reason)}`,
                   },
             );
           });
@@ -491,7 +505,7 @@ export class Run {
         next,
       };
     if (hours !== undefined && this.#records.record.worked >= hours * HOUR)
-      return { message: `The run reached its limit of ${hours} hours.`, next };
+      return { message: `The run reached its limit of ${inHours(hours)}.`, next };
     return undefined;
   }
 
@@ -514,17 +528,20 @@ export class Run {
   #blocked({ failure, reason, next }: EndedEarly): NeedsYou {
     const { name } = this.#settings.agent;
     return {
-      message:
+      message: sentence(
         failure === 'no money'
           ? `${name} has nothing left to pay with: ${reason}`
           : `The service of ${name} does not let the run in: ${reason}`,
+      ),
       next: `${sentence(next ?? 'Repair this')} Then start the run again. It goes on where it stopped.`,
     };
   }
 
   #waitedTooLong({ reason }: EndedEarly): NeedsYou {
     return {
-      message: `${this.#settings.agent.name} could not go on for ${LONGEST_WAIT / HOUR} hours: ${reason}`,
+      message: sentence(
+        `${this.#settings.agent.name} could not go on for ${inHours(LONGEST_WAIT / HOUR)}: ${reason}`,
+      ),
       next: 'Start the run again when the service works for you. It goes on where it stopped.',
     };
   }

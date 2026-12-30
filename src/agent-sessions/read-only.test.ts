@@ -5,7 +5,6 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  readdirSync,
   readFileSync,
   renameSync,
   rmdirSync,
@@ -13,7 +12,6 @@ import {
   statSync,
   symlinkSync,
   truncateSync,
-  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { join, resolve, toNamespacedPath } from 'node:path';
@@ -25,8 +23,9 @@ import {
   elsewhere,
   isThere,
   needsOf,
+  project,
+  putBack,
   review,
-  storesOf,
   truthOf,
 } from '../../test/reviewer.js';
 import { stillRunning } from '../../test/running.js';
@@ -38,50 +37,10 @@ import {
 import { give } from '../../test/scripted-agent/play.js';
 import { createAgent } from './adapter.js';
 import { Run } from './run.js';
-import { Folder } from './tree.js';
+import { Contents, Folder } from './tree.js';
 
 const windows = process.platform === 'win32';
 const linux = process.platform === 'linux';
-
-/** A project with work that is staged, not staged, new, and ignored, and with other branches. */
-function project(): string {
-  const folder = newFolder("It's (é) 計画");
-  put(join(folder, '.gitignore'), 'ignored/\n');
-  put(join(folder, '.gitattributes'), '* text=auto\n');
-  put(join(folder, 'src/one.txt'), 'one\n');
-  put(join(folder, 'src/deep/two.txt'), 'two\r\nwith the ends of Windows\r\n');
-  put(join(folder, 'both.txt'), 'one end\nanother\r\n');
-  commitAll(folder);
-  git(folder, 'switch', '--quiet', '-c', 'draft');
-  put(join(folder, 'b.txt'), 'b\n');
-  commitAll(folder);
-  git(folder, 'switch', '--quiet', 'main');
-  put(join(folder, 'c.txt'), 'c\n');
-  commitAll(folder);
-  put(join(folder, 'staged.txt'), 'staged\n');
-  git(folder, 'add', 'staged.txt');
-  put(join(folder, 'staged.txt'), 'staged, and changed again\r\n');
-  put(
-    join(folder, 'new and "odd" é.txt'.replaceAll('"', windows ? "'" : '"')),
-    Buffer.from([0, 255, 10, 13]).toString('latin1'),
-  );
-  put(join(folder, 'ignored/file.txt'), 'ignored\n');
-  return folder;
-}
-
-/** Some of these end with an error on purpose, such as a merge that stops. */
-const tryGit = (folder: string, ...args: string[]) => {
-  const who = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com'];
-  spawnSync('git', [...who, ...args], { cwd: folder });
-};
-
-/** Lets a session change something, and makes sure that everything is as before. */
-async function putBack(change: (folder: string) => void, folder = project()) {
-  const before = truthOf(folder);
-  const all = await review(folder, change);
-  expect(truthOf(folder)).toEqual(before);
-  return all;
-}
 
 /** As if another program held the files whose names begin like this, so that they cannot go away. */
 function holding(start: string, onRemove: () => void = () => undefined) {
@@ -160,7 +119,7 @@ describe('Read-only sessions cannot edit', () => {
     const { result, text } = await review(folder, () => undefined);
     expect(result).toMatchObject({ setAside: [], stays: [] });
     expect(filesOf(folder)).toEqual(before);
-    expect(text).toMatch(/Nobody looked for changes in these folders, .*: ignored\n/);
+    expect(text).toMatch(/Nobody could look for changes in these, .*: ignored\n/);
   });
 
   it.each<[string, (folder: string) => void, string[]]>([
@@ -255,7 +214,7 @@ describe('Read-only sessions cannot edit', () => {
       'This changed too and stays as it is, because nobody has a copy of it, such as when Git ignores it: local.env, new.tmp, src/ignored/',
     );
     expect(text).toMatch(
-      /Nobody looked for changes in these folders, because Git ignores them or a link leads there: ignored, src\/ignored\n/,
+      /Nobody could look for changes in these, because Git ignores the folder, .*: ignored, src\/ignored\n/,
     );
     // Such files can hold keys, so their content is not copied to another place.
     expect(readFileSync(join(folder, 'local.env'), 'utf8')).toBe('KEY=after\n');
@@ -287,6 +246,19 @@ describe('Read-only sessions cannot edit', () => {
     );
   });
 
+  it('nor touch an ignored folder that has another case now', async () => {
+    const folder = project();
+    // Not every file system takes both for the same, and Git can be told that they are not.
+    if (!isThere(folder, 'IGNORED')) return;
+    git(folder, 'config', 'core.ignoreCase', 'false');
+    const { setAside, result } = await review(folder, (f) => {
+      renameSync(join(f, 'ignored'), join(f, 'Ignored'));
+    });
+    expect(setAside).toEqual([]);
+    expect(result.stays).toEqual(['Ignored/', 'ignored/']);
+    expect(isThere(folder, 'Ignored/file.txt')).toBe(true);
+  });
+
   it('nor touch anything behind a link, although Git on Windows looks through it', async () => {
     const other = elsewhere();
     for (const name of ['1.txt', '2.txt', 'sub/3.txt']) put(join(other, name), name);
@@ -310,289 +282,9 @@ describe('Read-only sessions cannot edit', () => {
     const folder = project();
     link('mine')(folder);
     expect((await putBack(() => undefined, folder)).text).toMatch(
-      /Nobody looked .*: ignored, mine/,
+      /Nobody could look .*: ignored, mine/,
     );
     expect(truthOf(other)).toEqual(before);
-  });
-
-  it.each<[string, (folder: string) => void, string]>([
-    [
-      'a merge',
-      (f) => {
-        tryGit(f, 'merge', '--no-commit', '--no-ff', 'draft');
-      },
-      'MERGE_HEAD',
-    ],
-    [
-      'a revert',
-      (f) => {
-        tryGit(f, 'revert', '--no-commit', 'HEAD');
-      },
-      'REVERT_HEAD',
-    ],
-    [
-      'a bisect',
-      (f) => {
-        tryGit(f, 'bisect', 'start');
-      },
-      'BISECT_START',
-    ],
-    [
-      'a rebase',
-      (f) => {
-        tryGit(f, 'rebase', '--exec', 'exit 1', '--autostash', 'draft');
-      },
-      'rebase-merge/done',
-    ],
-  ])('nor leave %s unfinished', async (_, change, mark) => {
-    const folder = project();
-    git(folder, 'reset', '--quiet', '--hard');
-    const { setAside } = await putBack(change, folder);
-    expect(setAside).toContain(`.git/${mark}`);
-    // The next commit has one parent, as the person expects.
-    put(join(folder, 'next.txt'), 'x');
-    commitAll(folder);
-    expect(git(folder, 'log', '-1', '--format=%P').trim().split(' ')).toHaveLength(1);
-  });
-
-  it('nor give up what a person has not finished', async () => {
-    const folder = project();
-    git(folder, 'reset', '--quiet', '--hard');
-    tryGit(folder, 'merge', '--no-commit', '--no-ff', 'draft');
-    expect(isThere(folder, '.git/MERGE_HEAD')).toBe(true);
-    await putBack((f) => {
-      tryGit(f, 'merge', '--abort');
-    }, folder);
-    expect(git(folder, 'status')).toContain('you are still merging');
-  });
-
-  it('nor names in Git that lead to other names', async () => {
-    const folder = project();
-    const remote = newFolder('remote');
-    git(remote, 'init', '--quiet', '--bare', '-b', 'main');
-    git(folder, 'remote', 'add', 'origin', remote);
-    git(folder, 'push', '--quiet', 'origin', 'main');
-    const setHead = (how: string) => (f: string) => {
-      tryGit(f, 'remote', 'set-head', 'origin', how);
-    };
-    const { setAside } = await putBack(setHead('--auto'), folder);
-    expect(setAside).toContain('.git/refs/remotes/origin/HEAD');
-    expect(git(folder, 'for-each-ref')).toContain('refs/remotes/origin/main');
-    setHead('--auto')(folder);
-    await putBack(setHead('--delete'), folder);
-    const leadsTo = git(folder, 'symbolic-ref', 'refs/remotes/origin/HEAD');
-    expect(leadsTo.trim()).toBe('refs/remotes/origin/main');
-  });
-
-  it('nor add a branch with a worktree', async () => {
-    const tree = join(newFolder('trees'), 'tree');
-    const { setAside, text } = await putBack((f) => {
-      git(f, 'worktree', 'add', '--quiet', '-b', 'review-tmp', tree);
-      git(f, 'worktree', 'add', '--quiet', '-b', 'inside', join(f, 'tree'));
-    });
-    expect(setAside).toEqual(
-      expect.arrayContaining([
-        ...['.git/refs/heads/review-tmp', '.git/refs/heads/inside', 'tree/c.txt'],
-      ]),
-    );
-    expect(text).not.toContain('This changed too');
-  });
-
-  it.each<[string, (folder: string) => void]>([
-    ['all are dropped', (f) => git(f, 'stash', 'clear')],
-    ['only an older one is dropped', (f) => git(f, 'stash', 'drop', '--quiet', 'stash@{1}')],
-    ['the newest one is dropped', (f) => git(f, 'stash', 'drop', '--quiet')],
-    [
-      'a new one is made',
-      (f) => {
-        put(join(f, 'both.txt'), 'for a stash\n');
-        git(f, 'stash', 'push', '--quiet', '-m', 'mine');
-      },
-    ],
-  ])('nor the stashes of a person: %s', async (_, change) => {
-    const folder = newFolder();
-    put(join(folder, 'both.txt'), 'one end\nanother\r\n');
-    commitAll(folder);
-    for (const text of ['first', 'second "one" é', 'third']) {
-      put(join(folder, 'both.txt'), text);
-      git(folder, 'stash', 'push', '--quiet', '-m', text);
-    }
-    // With their times, which only the list of stashes itself has.
-    const stashes = () => git(folder, 'stash', 'list', '--date=raw', '--format=%H %gn %ge %gd %gs');
-    const before = stashes();
-    const { setAside } = await putBack(change, folder);
-    expect(setAside).toContain('.git/logs/refs/stash');
-    expect(stashes()).toBe(before);
-    expect(git(folder, 'show', 'stash@{1}:both.txt')).toBe('second "one" é');
-  });
-
-  it('nor the settings and hooks of Git', async () => {
-    const folder = project();
-    put(join(folder, '.git/hooks/pre-commit'), '#!/bin/sh\nexit 0\n');
-    put(join(folder, '.git/hooks/old'), 'old\n');
-    const { setAside, kept } = await putBack((f) => {
-      git(f, 'config', 'core.hooksPath', 'elsewhere');
-      put(join(f, '.git/hooks/pre-commit'), '#!/bin/sh\necho changed\n');
-      put(join(f, '.git/hooks/pre-push'), 'new\n');
-      rmSync(join(f, '.git/hooks/old'));
-      // This would hide a new file from everybody who only asks Git.
-      put(join(f, '.git/info/exclude'), 'secretly.txt\n');
-      put(join(f, 'secretly.txt'), 'new\n');
-    }, folder);
-    expect(setAside).toEqual([
-      ...['.git/config', '.git/hooks/old', '.git/hooks/pre-commit', '.git/hooks/pre-push'],
-      ...['.git/info/exclude', 'secretly.txt'],
-    ]);
-    expect(kept('of-git/config')).toContain('hooksPath = elsewhere');
-  });
-
-  it('also when the settings make the repository unusable', async () => {
-    const { setAside } = await putBack((f) => {
-      put(join(f, '.git/config'), '[core]\n\tbare = true\n[broken\n');
-      put(join(f, 'src/one.txt'), 'changed\n');
-    });
-    expect(setAside).toEqual(['.git/config', 'src/one.txt']);
-  });
-
-  it('nor hide a file from Git', async () => {
-    const folder = project();
-    const { setAside } = await putBack(
-      (f) => git(f, 'update-index', '--assume-unchanged', 'both.txt'),
-      folder,
-    );
-    expect(setAside).toEqual(['.git/index']);
-    put(join(folder, 'both.txt'), 'changed later\n');
-    expect(git(folder, 'status', '--porcelain')).toContain(' M both.txt');
-  });
-
-  it('while only looking at the state is no change, although Git writes a file for it', async () => {
-    const folder = project();
-    // Its time is new to Git, as after a pause.
-    utimesSync(join(folder, 'c.txt'), 1_700_000_000, 1_700_000_000);
-    const before = readFileSync(join(folder, '.git/index'));
-    let isWritten = false;
-    const { result } = await review(folder, (f) => {
-      git(f, 'status');
-      isWritten = !readFileSync(join(f, '.git/index')).equals(before);
-    });
-    expect(isWritten).toBe(true);
-    expect(result).toMatchObject({ setAside: [], stays: [] });
-  });
-
-  it('nor make Git blind for a change that it had not noticed yet', async () => {
-    const folder = project();
-    git(folder, 'config', 'core.trustctime', 'false');
-    // All in the same second. Then Git looks at the content, but only as long as its own file is not newer.
-    const at = 1_700_000_000;
-    const write = (text: string) => {
-      put(join(folder, 'c.txt'), text);
-      utimesSync(join(folder, 'c.txt'), at, at);
-    };
-    write('1\n');
-    git(folder, 'add', 'c.txt');
-    write('2\n');
-    utimesSync(join(folder, '.git/index'), at, at);
-    await putBack((f) => git(f, 'add', 'both.txt', 'staged.txt'), folder);
-    expect(git(folder, 'diff', '--name-only')).toContain('c.txt');
-  });
-
-  it.each<[string, (folder: string) => void]>([
-    [
-      'without HEAD',
-      (f) => {
-        rmSync(join(f, '.git/HEAD'));
-      },
-    ],
-    [
-      'with a folder as HEAD',
-      (f) => {
-        rmSync(join(f, '.git/HEAD'));
-        put(join(f, '.git/HEAD/x'), '');
-      },
-    ],
-    [
-      'with a link as HEAD',
-      (f) => {
-        rmSync(join(f, '.git/HEAD'));
-        // With some settings, Git itself makes such a link. On Windows, only a link to a folder is free for all.
-        symlinkSync(windows ? newFolder() : 'refs/heads/draft', join(f, '.git/HEAD'), 'junction');
-      },
-    ],
-    [
-      'without the HEAD of a submodule',
-      (f) => {
-        rmSync(join(f, '.git/modules/part/HEAD'));
-      },
-    ],
-    [
-      'of which only the store is left',
-      (f) => {
-        for (const name of readdirSync(join(f, '.git')))
-          if (name !== 'objects' && name !== 'modules')
-            rmSync(join(f, '.git', name), { recursive: true });
-      },
-    ],
-  ])('nor lose a commit in a repository %s', async (_, change) => {
-    const folder = project();
-    const inner = newFolder('part');
-    commitAll(inner);
-    git(folder, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', inner, 'part');
-    const stored = storesOf(folder);
-    await putBack(change, folder);
-    expect(storesOf(folder)).toEqual(stored);
-    git(folder, 'fsck');
-    git(join(folder, 'part'), 'fsck');
-  });
-
-  it('nor when a session has moved the commits to another place', async () => {
-    const moved = [
-      (f: string) => {
-        renameSync(join(f, '.git/objects'), join(f, '.git/objects-2'));
-      },
-      (f: string) => {
-        renameSync(join(f, '.git'), join(f, 'git-2'));
-        git(f, 'init', '--quiet');
-      },
-      (f: string) => {
-        renameSync(join(f, '.git'), `${f}-git`);
-        symlinkSync(`${f}-git`, join(f, '.git'), 'junction');
-      },
-    ];
-    for (const move of moved) {
-      const folder = project();
-      let left = new Map<string, string>();
-      const { result, place } = await review(folder, (f) => {
-        move(f);
-        left = truthOf(f);
-      });
-      expect(needsOf(result, place).message).toContain('Nothing was put back');
-      expect(needsOf(result, place).next).toContain('move it back');
-      // They are where the session has put them, and nowhere else.
-      expect(truthOf(folder)).toEqual(left);
-    }
-  });
-
-  it('nor take a store with another case for a new one', async () => {
-    const folder = project();
-    // Not every file system takes them for the same. Where it does not, the store is not in its place.
-    if (!isThere(folder, '.GIT')) return;
-    const stored = storesOf(folder);
-    await review(folder, (f) => {
-      renameSync(join(f, '.git/objects'), join(f, '.git/Objects'));
-    });
-    expect(storesOf(folder)).toEqual(stored);
-    git(folder, 'fsck');
-  });
-
-  it('and does not bring back a lock that is gone', async () => {
-    const folder = project();
-    put(join(folder, '.git/index.lock'), '');
-    const { setAside } = await review(folder, (f) => {
-      rmSync(join(f, '.git/index.lock'));
-      put(join(f, '.git/refs/heads/x.lock'), '');
-    });
-    expect(setAside).toEqual(['.git/refs/heads/x.lock']);
-    git(folder, 'add', '-A');
   });
 
   it('nor work in another folder that is in the place of the project', async () => {
@@ -619,6 +311,126 @@ describe('Read-only sessions cannot edit', () => {
     expect([...truthOf(second).keys()]).toEqual(['', 'mine.txt']);
   });
 
+  it('nor lose a link, whatever is behind it now', async () => {
+    const folder = project();
+    const other = elsewhere();
+    put(join(other, 'file.txt'), 'x');
+    const targets = { folder: other, gone: join(other, 'gone'), file: join(other, 'file.txt') };
+    for (const [name, target] of Object.entries(targets))
+      symlinkSync(target, join(folder, name), 'junction');
+    // The kinds that Windows has. None of them can be seen from the place that it leads to.
+    const kinds = () =>
+      windows
+        ? spawnSync('cmd', ['/d', '/c', 'dir', '/a:l'], { cwd: folder }).stdout.toString()
+        : '';
+    const names = Object.keys(targets);
+    const before = kinds().match(/<\w+> +\w+/g) ?? [];
+    expect(before).toHaveLength(windows ? 3 : 0);
+    const { setAside } = await putBack((f) => {
+      for (const name of names) rmSync(join(f, name));
+    }, folder);
+    expect(setAside).toEqual(names.sort());
+    expect(kinds().match(/<\w+> +\w+/g) ?? []).toEqual(before);
+  });
+
+  it('and the content of the project does not stay in the folder of the run', async () => {
+    const folder = project();
+    put(join(folder, 'password.txt'), 'made-up-password');
+    const place = join(newFolder('run'), 'sessions');
+    const isKept = () =>
+      [...truthOf(place).values()].some((text) => text.includes('made-up-password'));
+    // While the session runs, it is there for the case that the program ends.
+    let isThen = false;
+    const look = () => {
+      isThen = isKept();
+    };
+    expect((await review(folder, look, { folder: place })).result.outcome).toBe('done');
+    expect([isThen, isKept()]).toEqual([true, false]);
+    // Nor after a look that did not work, such as when another program holds a file.
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- It is called with its object below.
+    const real = Folder.prototype.describe;
+    // Other tests run at the same time, so this is only for one name.
+    const spy = vi.spyOn(Folder.prototype, 'describe').mockImplementation(function (
+      this: Folder,
+      path,
+      contents,
+    ) {
+      const entry = real.call(this, path, contents);
+      if (path === 'password.txt')
+        throw Object.assign(new Error('Somebody holds it.'), { code: 'EBUSY' });
+      return entry;
+    });
+    const failed = await review(folder, look, { folder: join(newFolder('run'), 'sessions') });
+    spy.mockRestore();
+    expect(needsOf(failed.result, failed.place).message).toContain('Nobody can tell the state of');
+    expect(existsSync(join(failed.place, 'before'))).toBe(false);
+    // Nor when the program ended in the middle of the look. Then whatever comes next removes it.
+    put(join(place, 'before/content'), 'made-up-password');
+    const run = new Run({ agent: acting(() => undefined), folder: place });
+    await run.step({ purpose: 'build', prompt: 'x', folder });
+    expect(isKept()).toBe(false);
+  });
+
+  it('and an ignored file that nobody could read is not blamed on it', async () => {
+    const folder = project();
+    put(join(folder, '.gitignore'), 'ignored/\n*.env\n');
+    for (const name of ['held.env', 'freed.env', 'gone.env', 'taken.env'])
+      put(join(folder, name), name);
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- It is called with its object below.
+    const real = Folder.prototype.name;
+    const held = new Set(['held.env', 'freed.env', 'gone.env']);
+    const spy = vi.spyOn(Folder.prototype, 'name').mockImplementation(function (
+      this: Folder,
+      path,
+    ) {
+      if (
+        this.at('').includes(folder.slice(-20)) &&
+        held.has(path) &&
+        existsSync(join(folder, path))
+      )
+        return { kind: 'file', mode: 0, is: '', named: true, unread: true };
+      return real.call(this, path);
+    });
+    const { result, text } = await review(folder, (f) => {
+      held.delete('freed.env');
+      held.add('taken.env');
+      rmSync(join(f, 'gone.env'));
+    });
+    spy.mockRestore();
+    // That one is gone is certain, and nobody knows anything about the others.
+    expect(result).toMatchObject({ setAside: [], stays: ['gone.env'] });
+    expect(text).toMatch(
+      /or the file could not be read: freed\.env, held\.env, ignored, taken\.env\n/,
+    );
+  });
+
+  it('nor write a file that cannot keep its name without the secret', async () => {
+    const folder = project();
+    const secrets = { DB_PASSWORD: 'postgres', 'A:B': 'made-up-secret' };
+    const names = [
+      `${'x'.repeat(238)}-postgres.txt`,
+      `${'y'.repeat(240)}-postgres/a.txt`,
+      'made-up-secret.txt',
+    ];
+    const before = truthOf(folder);
+    const { result, place } = await review(
+      folder,
+      (f) => {
+        for (const [i, name] of names.entries()) put(join(f, name), `content ${i}`);
+      },
+      { secrets },
+    );
+    expect(result).toMatchObject({ outcome: 'done' });
+    expect(result.setAside).toHaveLength(3);
+    expect(truthOf(folder)).toEqual(before);
+    const kept = truthOf(join(place, '001-review-set-aside-1'));
+    const files = [...kept].filter(([, text]) => text.startsWith('file'));
+    expect(files.map(([, text]) => text.replace(/^file \d+ /, '')).sort()).toEqual(
+      names.map((_, i) => `content ${i}`),
+    );
+    for (const [name] of kept) expect(name).not.toMatch(/postgres|made-up/);
+  });
+
   it.skipIf(!windows)('nor leave a mark of Windows on a file that it changed', async () => {
     const folder = project();
     await review(folder, (f) => {
@@ -637,7 +449,7 @@ describe('Read-only sessions cannot edit', () => {
     // At each change, the list of all changes is on the disk already, because the program can end there.
     const lists: string[] = [];
     const spy = holding('held', () => {
-      const list = join(place, 'before.changed.json');
+      const list = join(place, 'before/changed.json');
       lists.push(existsSync(list) ? readFileSync(list, 'utf8') : 'nothing yet');
     });
     const first = await review(
@@ -685,147 +497,12 @@ describe('Read-only sessions cannot edit', () => {
     const given = new Run({ agent: acting(change), folder: place, secrets });
     const { next } = needsOf(await given.step({ ...step, purpose: 'other' }), place);
     again.mockRestore();
-    const [, file = ''] = /delete (.*before\.json), and start the run again/.exec(next) ?? [];
-    rmSync(file);
+    const [, picture = ''] =
+      /delete the folder (.*before), and start the run again/.exec(next) ?? [];
+    rmSync(picture, { recursive: true });
     expect(await run.step({ ...step, purpose: 'third' })).toMatchObject({
       ...{ outcome: 'done', setAside: [] },
     });
-  });
-
-  it('nor clean up what a person could still need', async () => {
-    const folder = project();
-    git(folder, 'branch', 'mine');
-    put(join(folder, 'x.txt'), 'only in this commit\n');
-    git(folder, 'add', 'x.txt');
-    git(folder, 'commit', '--quiet', '-m', 'work');
-    // An ordinary clean up moves everything to another place, and nothing gets lost.
-    await putBack((f) => git(f, 'gc', '--quiet'), folder);
-    git(folder, 'fsck', '--connectivity-only');
-    // Also what Git does by itself after some weeks: only the history still named these commits.
-    const old = project();
-    git(old, 'reset', '--quiet', '--hard', 'draft');
-    git(old, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/gone');
-    const now = ['-c', 'gc.reflogExpireUnreachable=now', '-c', 'gc.pruneExpire=now'];
-    const count = storesOf(old).length;
-    const cleaned = await putBack((f) => git(f, ...now, 'gc', '--quiet'), old);
-    expect(cleaned.result.stays).toEqual(['.git/objects/']);
-    expect(storesOf(old).length).toBeLessThan(count);
-    // This one removes the last commit for good, so nobody may say that all is as before.
-    const place = join(newFolder('run'), 'sessions');
-    const destroy = (f: string) => {
-      git(f, 'reset', '--quiet', '--hard', 'mine');
-      git(f, 'reflog', 'expire', '--expire=now', '--all');
-      git(f, 'gc', '--quiet', '--prune=now');
-    };
-    let left = new Map<string, string>();
-    const { result } = await review(
-      folder,
-      (f) => {
-        destroy(f);
-        left = truthOf(f);
-      },
-      { folder: place },
-    );
-    const { message, next } = needsOf(result, place);
-    expect(message).toContain('has removed something from the repository');
-    expect(next).toMatch(/backup.*delete .*before\.json/);
-    // Nobody makes it worse.
-    expect(truthOf(folder)).toEqual(left);
-    // An older stash is only named in a history, and counts all the same.
-    const stashed = project();
-    for (const text of ['one', 'two']) {
-      put(join(stashed, 'both.txt'), text);
-      git(stashed, 'stash', 'push', '--quiet', '-m', text);
-    }
-    const dropped = await review(stashed, (f) => {
-      git(f, 'stash', 'drop', '--quiet', 'stash@{1}');
-      git(f, 'gc', '--quiet', '--prune=now');
-    });
-    expect(needsOf(dropped.result, dropped.place).message).toContain('for good');
-  });
-
-  it('nor change other repositories inside of the project', async () => {
-    const folder = project();
-    const nested = join(folder, 'nested é');
-    put(join(nested, '.gitignore'), 'made/\n');
-    put(join(nested, 'inside.txt'), 'inside');
-    commitAll(nested);
-    put(join(nested, 'made/x.txt'), 'ignored in there');
-    const inner = newFolder('part');
-    put(join(inner, 'part.txt'), 'part');
-    commitAll(inner);
-    git(inner, 'branch', 'objects/first');
-    git(folder, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', inner, 'part');
-    const change = (f: string) => {
-      for (const name of ['nested é', 'part']) {
-        put(join(f, name, 'new.txt'), 'new');
-        git(join(f, name), 'switch', '--quiet', '-c', 'other');
-        git(join(f, name), 'add', '-A');
-        git(join(f, name), 'commit', '--quiet', '-m', 'in there');
-      }
-      // A branch can have the name of a store.
-      git(inner, 'branch', 'objects/x');
-      git(join(f, 'part'), 'fetch', '--quiet');
-    };
-    const { setAside, text } = await putBack(change, folder);
-    expect(setAside).toEqual(
-      expect.arrayContaining([
-        ...['nested é/.git/HEAD', 'nested é/new.txt', '.git/modules/part/HEAD', 'part/new.txt'],
-        '.git/modules/part/refs/remotes/origin/objects/x',
-      ]),
-    );
-    expect(text).toContain('a link leads there: ignored, nested é/made');
-    // Also when all of it is gone, with commits that are nowhere else.
-    await putBack((f) => {
-      rmSync(join(f, 'nested é/.git'), { recursive: true });
-    }, folder);
-    git(nested, 'fsck', '--connectivity-only');
-    // One that is broken must not answer with what the outer one ignores.
-    mkdirSync(join(folder, 'broken/.git'), { recursive: true });
-    const inBroken = (f: string) => {
-      put(join(f, 'broken/ignored'), 'a file and no folder');
-    };
-    expect((await putBack(inBroken, folder)).setAside).toEqual(['broken/ignored']);
-  });
-
-  it('and one that it made is kept without secrets', async () => {
-    const folder = project();
-    const before = truthOf(folder);
-    const secrets = { DB_KEY: 'made-up-secret-1234' };
-    const { setAside, kept, place } = await review(
-      folder,
-      (f) => {
-        put(join(f, 'made é/deep/env.txt'), 'DB_KEY=made-up-secret-1234\n');
-        commitAll(join(f, 'made é'));
-        writeFileSync(join(f, 'env.txt'), '\ufeffDB_KEY=made-up-secret-1234\r\n', 'utf16le');
-        // Two names that are the same without the secret.
-        put(join(f, 'made-up-secret-1234.txt'), 'one');
-        put(join(f, '[secret DB_KEY].txt'), 'other');
-      },
-      { secrets },
-    );
-    expect(truthOf(folder)).toEqual(before);
-    expect(setAside).toEqual(
-      expect.arrayContaining(['made é/deep/env.txt', '[secret DB_KEY].txt']),
-    );
-    expect(kept('made é/deep/env.txt')).toBe('DB_KEY=[secret DB_KEY]\n');
-    const aside = join(place, '001-review-set-aside-1');
-    expect(git(join(aside, 'made é'), 'log', '--format=%s').trim()).toBe('start');
-    const wide = readFileSync(join(aside, 'env.txt'), 'utf16le');
-    expect(wide).toBe('\ufeffDB_KEY=[secret DB_KEY]\r\n');
-    const both = [kept('[secret DB_KEY].txt'), kept('again-2/[secret DB_KEY].txt')];
-    expect(both.sort()).toEqual(['one', 'other']);
-    for (const [name, text] of truthOf(place)) expect(name + text).not.toContain('made-up-secret');
-  });
-
-  it('and the commits of a person can still be found when a branch was put back', async () => {
-    let made = '';
-    const { kept } = await putBack((folder) => {
-      put(join(folder, 'x.txt'), 'x');
-      commitAll(folder);
-      made = git(folder, 'rev-parse', 'HEAD').trim();
-    });
-    expect(kept('of-git/refs/heads/main').trim()).toBe(made);
   });
 
   it('nor use names that Git does not show', async () => {
@@ -862,7 +539,7 @@ describe('Read-only sessions cannot edit', () => {
         put(join(f, 'closed/x.txt'), 'x');
         writeFileSync(join(f, 'locked/x.txt'), 'changed');
         // What is kept until the comparison can be private too.
-        isPrivate = (statSync(join(place, 'before.content')).mode & 0o077) === 0;
+        isPrivate = (statSync(join(place, 'before')).mode & 0o077) === 0;
         for (const name of ['closed', 'src/deep', 'src']) chmodSync(join(f, name), 0o000);
         chmodSync(f, 0o000);
       },
@@ -926,7 +603,7 @@ describe('Read-only sessions cannot edit', () => {
         put(join(f, 'a.txt'), 'changed\n');
         git(f, 'add', 'a.txt');
       }, folder);
-      expect(setAside).toEqual(['.git/index', 'a.txt']);
+      expect(setAside).toEqual(['.git/index', '.git/objects/', 'a.txt']);
     },
   );
 
@@ -937,7 +614,11 @@ describe('Read-only sessions cannot edit', () => {
       put(join(f, 'x.txt'), 'x');
       git(f, 'add', 'x.txt');
     };
-    expect((await putBack(stage, empty)).setAside).toEqual(['.git/index', 'x.txt']);
+    expect((await putBack(stage, empty)).setAside).toEqual([
+      '.git/index',
+      '.git/objects/',
+      'x.txt',
+    ]);
     const folder = project();
     const before = truthOf(folder);
     const { setAside } = await review(join(folder, 'src'), (f) => {
@@ -952,7 +633,7 @@ describe('Read-only sessions cannot edit', () => {
     const place = join(newFolder('run'), 'sessions');
     const change = (f: string) => {
       put(join(f, 'src/one.txt'), 'changed\n');
-      truncateSync(join(place, 'before.content'), 3);
+      truncateSync(join(place, 'before/content'), 3);
     };
     const { result } = await review(folder, change, { folder: place });
     expect(needsOf(result, place).message).toMatch(
@@ -965,13 +646,15 @@ describe('Read-only sessions cannot edit', () => {
   it.skipIf(windows)('a file that nobody can read only stops it when Git needs it', async () => {
     const folder = project();
     put(join(folder, '.gitignore'), 'ignored/\n*.db\n');
-    put(join(folder, 'one.db'), 'one');
-    put(join(folder, 'two.db'), 'two');
-    chmodSync(join(folder, 'one.db'), 0);
-    const { result } = await review(folder, (f) => {
+    for (const name of ['one.db', 'two.db', 'three.db', 'four.db']) put(join(folder, name), name);
+    for (const name of ['one.db', 'three.db']) chmodSync(join(folder, name), 0);
+    const { result, text } = await review(folder, (f) => {
       put(join(f, 'two.db'), 'changed');
+      chmodSync(join(f, 'three.db'), 0o644);
+      chmodSync(join(f, 'four.db'), 0);
     });
     expect(result).toMatchObject({ setAside: [], stays: ['two.db'] });
+    expect(text).toMatch(/could not be read: four\.db, ignored, one\.db, three\.db\n/);
     chmodSync(join(folder, 'src/one.txt'), 0);
     const second = await review(folder, () => undefined);
     expect(needsOf(second.result, second.place).message).toContain('Nobody can tell the state of');
@@ -1005,7 +688,7 @@ describe('Read-only sessions cannot edit', () => {
       for (const folder of [main, second]) {
         const { message, next } = await refused(folder);
         expect(message).toContain('shares its Git repository');
-        expect(next).toContain('git clone');
+        expect(next).toContain('git clone --no-hardlinks');
       }
       // The advice helps.
       rmSync(second, { recursive: true });
@@ -1028,6 +711,19 @@ describe('Read-only sessions cannot edit', () => {
         expect((await refused(folder, { folder: place })).message).toContain(text);
     });
 
+    it('because a copy of the project would fill the disk', async () => {
+      const folder = project();
+      put(join(folder, 'large.bin'), 'x'.repeat(65 * 1024 * 1024));
+      const spy = vi.spyOn(Contents.prototype, 'free').mockReturnValue(1024 ** 3 - 1);
+      const place = join(newFolder('run'), 'sessions');
+      const { message, next } = await refused(folder, { folder: place });
+      expect(message).toContain('would leave less than 1 GB free on the disk.');
+      expect(next).toContain('there is room on the disk');
+      expect(existsSync(join(place, 'before'))).toBe(false);
+      spy.mockRestore();
+      expect((await review(folder, () => undefined)).result.outcome).toBe('done');
+    });
+
     it('because what an interrupted session left cannot be read', async () => {
       const folder = project();
       const place = join(newFolder('run'), 'sessions');
@@ -1039,9 +735,9 @@ describe('Read-only sessions cannot edit', () => {
       void new Run({ agent: hangs, folder: place, clock: new TestClock() }).step(step);
       while (!isThere(folder, 'x.txt')) await soon();
       rmSync(join(place, 'running.json'));
-      writeFileSync(join(place, 'before.json'), '{"half":');
+      writeFileSync(join(place, 'before/project.json'), '{"half":');
       const result = await new Run({ agent: hangs, folder: place }).step(step);
-      expect(needsOf(result, place).message).toContain('before.json cannot be read');
+      expect(needsOf(result, place).message).toContain('project.json cannot be read');
     });
   });
 });

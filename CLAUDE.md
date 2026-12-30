@@ -13,6 +13,8 @@ A program that builds, tests and reviews all planned OpenSpec changes of a proje
 
 The tests never start a real coding agent. They use the scripted agent in `test/scripted-agent`, or a stand-in that plays the recordings of Claude Code in `test/recordings`. Every adapter has to pass `test/agent-contract.ts`. Everything special about Claude Code is in the files `claude-*`.
 
+The tests called `*.random.test.ts` play random lives, and print the seed of a failure. `SEED` repeats one, and `LIVES` plays more of them.
+
 Each capability has a folder in `src`. Others import only its `index.ts`, and lint checks that. Every text that stops the program is a `Problem`: one plain sentence, and what to do next.
 
 This repository will become public. Never write the name of a private project, a person or a path of somebody's computer into it, and never add a picture of a private project. Do not publish or push anything unless the owner asks.

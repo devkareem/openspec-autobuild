@@ -26,13 +26,15 @@ export const firstLine = (text: string) =>
   short(text.split('\n').find((part) => part.trim()) ?? '', 160);
 
 /** So that another sentence can follow. */
-export const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
+export const sentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
 
 export const minutes = (ms: number) => {
   const count = Math.round(ms / 60_000);
   if (count === 0) return 'less than a minute';
   return count === 1 ? '1 minute' : `${count} minutes`;
 };
+
+export const inHours = (count: number) => (count === 1 ? '1 hour' : `${count} hours`);
 
 export const dollars = (amount: number) =>
   amount > 0 && amount < 0.01 ? 'less than 0.01 dollars' : `${amount.toFixed(2)} dollars`;
@@ -47,7 +49,7 @@ export function stateAsText(state: State): string {
     case 'waiting': {
       const again =
         state.until === undefined ? '' : ` It tries again at ${dayAndTime(state.until)}.`;
-      return `Waiting since ${dayAndTime(state.since)}: ${oneLine(state.reason)}${again} It goes on by itself.`;
+      return `Waiting since ${dayAndTime(state.since)}: ${sentence(oneLine(state.reason))}${again} It goes on by itself.`;
     }
     case 'paused':
       return [
@@ -97,7 +99,7 @@ function describe(session: SessionRecord): string[] {
       : []),
     ...(onlyRead?.notLookedInto.length
       ? [
-          `   Nobody looked for changes in these folders, because Git ignores them or a link leads there: ${some(onlyRead.notLookedInto)}`,
+          `   Nobody could look for changes in these, because Git ignores the folder, a link leads there, or the file could not be read: ${some(onlyRead.notLookedInto)}`,
         ]
       : []),
     `   Full log: ${log}`,

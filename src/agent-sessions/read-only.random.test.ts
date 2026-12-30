@@ -18,7 +18,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { soon, TestClock } from '../../test/clock.js';
 import { commitAll, copy, git, newFolder, put } from '../../test/helpers.js';
 import { random } from '../../test/random.js';
-import { acting, elsewhere, needsOf, storesOf, truthOf } from '../../test/reviewer.js';
+import { acting, elsewhere, needsOf, truthOf } from '../../test/reviewer.js';
 import { Run, type StepResult } from './run.js';
 import { Folder } from './tree.js';
 
@@ -76,6 +76,11 @@ const DEEDS: Record<string, (world: World, r: ReturnType<typeof random>) => void
     if (r.whole(2)) rmSync(link, { recursive: true, force: true });
     mkdirSync(dirname(link), { recursive: true });
     symlinkSync(other, link, 'junction');
+  },
+  'link to nothing': ({ project, elsewhere: other }, r) => {
+    const link = join(project, r.pick([...NAMES, 'shared']));
+    rmSync(link, { recursive: true, force: true });
+    symlinkSync(join(other, `gone-${r.whole(2)}`), link, 'junction');
   },
   'other link': ({ project }, r) => {
     if (!windows) symlinkSync(r.pick(['a.txt', 'src', '../gone', 'x.tmp']), join(project, 'link'));
@@ -208,6 +213,19 @@ const DEEDS: Record<string, (world: World, r: ReturnType<typeof random>) => void
     const files = filesIn(join(project, '.git/objects'));
     rmSync(join(project, '.git/objects', r.pick(files)), { force: true });
   },
+  'damage something': ({ project }, r) => {
+    const store = join(project, '.git/objects');
+    const file = join(store, r.pick(filesIn(store)));
+    chmodSync(file, 0o644);
+    writeFileSync(file, 'x', { flag: r.pick(['w', 'a']) });
+  },
+  'look elsewhere for commits': ({ project, elsewhere: other }, r) => {
+    put(join(project, '.git/objects/info/alternates'), `${r.pick([other, 'gone'])}\n`);
+  },
+  'forget everything': ({ project }) => {
+    tryGit(project, 'reflog', 'expire', '--expire=now', '--all');
+    tryGit(project, 'gc', '--quiet', '--prune=now');
+  },
   'rights of the project': ({ project }) => {
     chmodSync(project, 0o700);
   },
@@ -236,7 +254,7 @@ const DEEDS: Record<string, (world: World, r: ReturnType<typeof random>) => void
 const NOT_BEFORE = new Set([
   ...['worktree', 'broken settings', 'settings', 'rules', 'rules of Git', 'another project'],
   ...['a file of Git goes', 'a folder of Git goes', 'something else in Git', 'a new repository'],
-  ...['move the store', 'lose something'],
+  ...['move the store', 'lose something', 'damage something', 'look elsewhere for commits'],
 ]);
 
 const filesIn = (folder: string): string[] =>
@@ -367,15 +385,12 @@ async function live(seed: number): Promise<void> {
   const outside = () =>
     [world.elsewhere, world.remote, world.trees, ...(existsSync(old) ? [old] : [])].map(truthOf);
   const before = truthOf(project);
-  const storedBefore = storesOf(project);
-  let storedAfter: string[] = [];
   let after: Truth = new Map();
   const isIgnored = rulesOf(world, before, () => after);
   let around: Truth[] = [];
   const session = () => {
     act(1 + r.whole(7), () => true);
     after = truthOf(project);
-    storedAfter = storesOf(project);
     around = outside();
   };
 
@@ -411,16 +426,11 @@ async function live(seed: number): Promise<void> {
     }
     holds.delete(isHeld);
 
-    // What the session has destroyed for good, nobody can put back. Then nothing at all is touched.
+    // Only another folder in its place is a reason to stop. Then nothing at all is touched.
     if (result.outcome === 'paused') {
-      const { message } = needsOf(result, folder);
-      expect(message, about()).toMatch(/for good|another one is in its place/);
-      const isLost = message.includes('for good')
-        ? storedBefore.some((name) => !storedAfter.includes(name))
-        : deeds.includes('another project');
-      expect(isLost, about()).toBe(true);
+      expect(needsOf(result, folder).message, about()).toContain('another one is in its place');
+      expect(deeds, about()).toContain('another project');
       expect(truthOf(project), about()).toEqual(after);
-      expect(storesOf(project), about()).toEqual(storedAfter);
       expect(outside(), about()).toEqual(around);
       return;
     }
@@ -429,8 +439,6 @@ async function live(seed: number): Promise<void> {
     expect(first?.setAside?.[0]?.isOpen, about()).toBeUndefined();
     const setAside = first?.setAside?.[0]?.what ?? [];
 
-    // The stores are never touched, whatever the session has made of the rest of the repository.
-    expect(storesOf(project), about()).toEqual(storedAfter);
     const final = truthOf(project);
     const mine = (truth: Truth) =>
       new Map([...truth].filter(([path]) => before.has(path) && !isIgnored(path)));
@@ -450,9 +458,14 @@ async function live(seed: number): Promise<void> {
 
     const kept = allKept(join(folder, '001-review-set-aside-1'));
     const told = new Set(setAside.map((name) => name.replace(/^\.?\/$|\/$/, '')));
-    for (const path of new Set([...before.keys(), ...after.keys()])) {
-      if (before.get(path) === after.get(path)) continue;
-      const isTold = told.has(shown(path)) || isAround(shown(path), told);
+    const different = [...new Set([...before.keys(), ...after.keys()])].filter(
+      (path) => before.get(path) !== after.get(path),
+    );
+    // A store of Git has one name for everything in it.
+    const storeOf = (path: string) => /^(.*\/objects)\//.exec(shown(path))?.[1] ?? '';
+    for (const path of different) {
+      const isTold =
+        told.has(shown(path)) || isAround(shown(path), told) || told.has(storeOf(path));
       const text = after.get(path);
       // New files in a place that Git ignores can go or stay. If they go, they are kept too.
       const isSame = isIgnored(path)
@@ -467,17 +480,13 @@ async function live(seed: number): Promise<void> {
     }
     for (const name of told) {
       const path = Buffer.from(name).toString('latin1');
-      // A name with other bytes cannot be read back from the result, and the test does not know the stores.
-      if (name.includes('\ufffd') || name.includes('.git/objects/')) continue;
-      expect(before.get(path) !== after.get(path), `${about()} blamed ${name}`).toBe(true);
+      // A name with other bytes cannot be read back from the result.
+      if (name.includes('\ufffd')) continue;
+      const isDifferent = different.some((one) => one === path || storeOf(one) === name);
+      expect(isDifferent, `${about()} blamed ${name}`).toBe(true);
     }
     expect(readdirSync(folder).filter((name) => /^(before|running)/.test(name))).toEqual([]);
-    // What only a history still named can be gone for good, but the record says that something is.
     git(project, 'fsck', '--connectivity-only', '--no-reflogs');
-    const isCleaned = storedBefore.some((name) => !storedAfter.includes(name));
-    // One that only has another case now is told too, where the system takes both for the same.
-    if (!deeds.includes('move the store'))
-      expect(first?.onlyRead?.stays.includes('.git/objects/'), about()).toBe(isCleaned);
     git(project, 'log', '--all');
     const again = await new Run({ agent: acting(() => undefined), folder }).step({
       ...step,

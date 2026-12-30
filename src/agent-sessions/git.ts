@@ -4,17 +4,28 @@ import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Problem } from '../messages/index.js';
 import { findOnPath } from '../programs/index.js';
-import { textOf } from './whole-file.js';
 
 /** With these, somebody who starts this program from a hook of Git would point it to another repository. */
 const OF_ANOTHER =
   /^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE|PREFIX)$/i;
 
-/** Git with exact bytes in both directions. */
+interface Question {
+  env?: Record<string, string>;
+  /** What Git gets to read. */
+  input?: string;
+  /** Another exit code than zero that is an ordinary answer. */
+  alsoFine?: number;
+}
+
+/**
+ * Asks Git, with exact bytes in both directions. No question may change something or start a program that a
+ * repository names. So nothing here lets Git compare the content of files, because it starts filters for
+ * that and writes its index. And it does not download what a partial clone has left out.
+ */
 export function git(
   folder: string,
   args: string[],
-  env: Record<string, string> = {},
+  { env = {}, input = '', alsoFine = 0 }: Question = {},
 ): Promise<Buffer> {
   const file = findOnPath('git');
   if (file === undefined)
@@ -26,19 +37,22 @@ export function git(
     Object.entries(process.env).filter(([name]) => !OF_ANOTHER.test(name)),
   );
   return new Promise((resolve, reject) => {
-    execFile(
+    const { stdin } = execFile(
       file,
-      args,
+      ['-c', 'core.fsmonitor=false', ...args],
       {
         ...{ cwd: folder, encoding: 'buffer', maxBuffer: 1 << 30, windowsHide: true },
-        // Without this, looking at the state would write the file with what is staged.
-        env: { ...own, GIT_OPTIONAL_LOCKS: '0', ...env },
+        env: { ...own, GIT_NO_LAZY_FETCH: '1', ...env },
       },
       (error, out, err) => {
-        if (error) reject(new Error(err.toString().trim() || error.message));
+        if (error && error.code !== alsoFine)
+          reject(new Error(err.toString().trim() || error.message));
         else resolve(out);
       },
-    ).stdin?.end();
+    );
+    // It can end before it has read everything. How it ended says if that was a failure.
+    stdin?.on('error', () => undefined);
+    stdin?.end(input, 'latin1');
   });
 }
 
@@ -74,7 +88,7 @@ export async function projectOf(folder: string): Promise<string> {
   if (!isAlone)
     throw new Problem(
       `The project ${project} shares its Git repository with another folder, such as a worktree. A session that may only read could change what belongs to the other one, and nobody could tell who did it.`,
-      'Use a copy with a repository of its own, which "git clone" makes. "git worktree list" shows the other folders, and "git worktree prune" forgets those that are gone.',
+      'Use a copy with a repository of its own, which "git clone --no-hardlinks" makes. "git worktree list" shows the other folders, and "git worktree prune" forgets those that are gone.',
     );
   return project;
 }
@@ -91,25 +105,24 @@ export function cannotTell(project: string, error: unknown): Problem {
   );
 }
 
+const namesFrom = (text: Buffer) => text.toString('latin1').split('\0').filter(Boolean);
+
 /**
  * What Git ignores in the repository in this folder, with each byte of a name as one letter. A folder
  * that is ignored as a whole stands for everything in it.
  */
 export async function ignoredIn(repository: string): Promise<string[]> {
-  const text = await git(
-    repository,
-    [
-      ...['-c', 'core.fsmonitor=false', 'status', '--porcelain', '-z', '--no-renames'],
-      ...['--ignored=matching', '--untracked-files=all', '--ignore-submodules=all'],
-    ],
-    // A broken repository inside of another one must not answer with the names of the outer one.
-    { GIT_CEILING_DIRECTORIES: dirname(repository) },
-  );
-  return text
-    .toString('latin1')
-    .split('\0')
-    .filter((line) => line.startsWith('!! '))
-    .map((line) => line.slice(3).replace(/\/$/, ''));
+  const list = ['--others', '--ignored', '--exclude-standard', '--directory'];
+  const names = namesFrom(await git(repository, ['ls-files', '-z', ...list]));
+  // It also names folders in which everything is ignored, although no rule ignores the folder itself. With
+  // the "/" at their end, the rules inside of a folder would decide about the folder too.
+  const [folders, files] = [true, false].map((isFolder) =>
+    names.filter((name) => name.endsWith('/') === isFolder).map((name) => name.replace(/\/$/, '')),
+  ) as [string[], string[]];
+  if (folders.length === 0) return files;
+  const byRule = ['check-ignore', '-z', '--stdin', '--no-index'];
+  const input = folders.join('\0');
+  return [...files, ...namesFrom(await git(repository, byRule, { input, alsoFine: 1 }))];
 }
 
 /**
@@ -119,7 +132,7 @@ export async function ignoredIn(repository: string): Promise<string[]> {
 export async function isSameIndex(place: string, one: string, other: string): Promise<boolean> {
   const read = (file: string) =>
     git(place, ['ls-files', '--stage', '-v', '-z'], {
-      ...{ GIT_DIR: place, GIT_WORK_TREE: place, GIT_INDEX_FILE: file },
+      env: { GIT_DIR: place, GIT_WORK_TREE: place, GIT_INDEX_FILE: file },
     });
   try {
     const [a, b] = await Promise.all([read(one), read(other)]);
@@ -127,20 +140,4 @@ export async function isSameIndex(place: string, one: string, other: string): Pr
   } catch {
     return false;
   }
-}
-
-/**
- * Why something is not in this store that branches, tags, stashes or the index of a repository need, if so.
- * What only the history of a branch still names does not count, because Git itself removes that after some
- * weeks. The same history has the stashes, and those count.
- */
-export function whatIsLost(place: string, store: string): Promise<string | undefined> {
-  const history = textOf(join(place, 'logs/refs/stash')) ?? '';
-  const stashes = [...history.matchAll(/^\S+ (\S+) /gm)].map(([, commit = '']) => commit);
-  const args = ['rev-list', '--objects', '--quiet', '--all', '--indexed-objects', ...stashes];
-  const env = { GIT_DIR: place, GIT_WORK_TREE: place, GIT_OBJECT_DIRECTORY: store };
-  return git(place, args, env).then(
-    () => undefined,
-    (error: unknown) => (error instanceof Error ? error.message : String(error)),
-  );
 }
