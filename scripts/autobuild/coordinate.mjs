@@ -14,7 +14,14 @@ import {
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pause, restUntil, stamp, STOP, Stopped, Stuck, worker } from './change.mjs';
-import { command, git, NAMES, privateNames, runChecks as realChecks } from './checks.mjs';
+import {
+  command,
+  git,
+  NAMES,
+  openTasks,
+  privateNames,
+  runChecks as realChecks,
+} from './checks.mjs';
 import { session as realSession } from './claude.mjs';
 import { branch, branchOf, HOME } from './config.mjs';
 import { watchDocker } from './docker.mjs';
@@ -52,7 +59,7 @@ async function openLane(change, known, prepare) {
     const isThere = Boolean(git('branch', '--list', own));
     if (isThere && !known?.status)
       throw new Error(`The branch ${own} exists already, and this run did not make it.`);
-    const goesOn = isThere && known.status === 'building';
+    const goesOn = isThere && ['building', 'owner'].includes(known.status);
     git('worktree', 'add', '--force', ...(goesOn ? [folder, own] : ['-B', own, folder, 'HEAD']));
   }
   mkdirSync(join(folder, HOME), { recursive: true });
@@ -226,9 +233,13 @@ export async function coordinate({
 
   const inPlan = (name) => plan.changes.find((c) => c.name === name);
   try {
-    // What was being built goes on first. One of them can have the turn.
+    // What was being built goes on first. One of them can have the turn. What waited for the owner goes
+    // on when the owner has ticked the task in its folder.
+    const goesOn = (name) =>
+      status(name) === 'building' ||
+      (status(name) === 'owner' && !openTasks(name, laneFolder(name)).owners.length);
     const begun = plan.changes.filter(
-      (c) => status(c.name) === 'building' && !finishedChanges().includes(c.name),
+      (c) => goesOn(c.name) && !finishedChanges().includes(c.name),
     );
     openAll(begun);
     if (retry)
@@ -241,7 +252,10 @@ export async function coordinate({
       else {
         const out = plan.changes
           .map((c) => c.name)
-          .filter((name) => status(name) === 'stuck' && !state.changes[name].again);
+          .filter(
+            (name) =>
+              status(name) === 'owner' || (status(name) === 'stuck' && !state.changes[name].again),
+          );
         const running = [...new Set([...lanes.keys(), ...opening])];
         const now = { done: finishedChanges(), out, running };
         openAll(startable(plan.changes, now));
@@ -255,7 +269,7 @@ export async function coordinate({
     const finished = finishedChanges();
     const left = state.order.filter((name) => !finished.includes(name));
     for (const name of left)
-      if (status(name) !== 'stuck')
+      if (!['stuck', 'owner'].includes(status(name)))
         state.changes[name] = {
           status: inPlan(name).questions.some((q) => !q.answer.trim()) ? 'asks' : 'waiting',
         };

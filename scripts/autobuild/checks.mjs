@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { HOME } from './config.mjs';
 import { runInLinux } from './linux.mjs';
 import { stopFamily } from './processes.mjs';
+import { readOr, section } from './report.mjs';
 import { isTest, untested } from './scenarios.mjs';
 
 export const git = (...args) => {
@@ -91,6 +92,24 @@ function findPrivate() {
   ];
 }
 
+/**
+ * The open tasks of a change. A session cannot do what needs a person or was refused to it. It names such
+ * a task under "Needs the owner", and the change is reviewed without it and then waits for the owner.
+ */
+export function openTasks(change, folder = '.') {
+  const dir = join(folder, 'openspec/changes', change);
+  const asked = section(readOr(`${dir}/evidence.md`), 'Needs the owner');
+  const open = readOr(`${dir}/tasks.md`)
+    .replace(/\r/g, '')
+    .split('\n')
+    .filter((l) => /^- \[ \]/.test(l));
+  const isOwners = (line) => {
+    const id = /^- \[ \] (\d+(?:\.\d+)*)/.exec(line)?.[1].replaceAll('.', '\\.');
+    return Boolean(id) && new RegExp(`\\btasks?\\b.*(?<![\\d.])${id}(?!\\.?\\d)`, 'i').test(asked);
+  };
+  return { owners: open.filter(isOwners), left: open.filter((l) => !isOwners(l)) };
+}
+
 const MAIL = /[\w.+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,}\b/gi;
 const FREE_MAIL =
   /@(?:[\w.-]+\.)?(?:example\.(?:com|org|net)|example|test|invalid|localhost)$|@users\.noreply\.github\.com$|^(?:noreply@anthropic\.com|git@github\.com)$/i;
@@ -106,9 +125,9 @@ export function honest(change, base) {
     const tasks = readFileSync(`${dir}/tasks.md`, 'utf8');
     if (words(tasks) !== words(git('show', `${base}:${dir}/tasks.md`)))
       problems.push('tasks.md: the wording of a task changed. Only ticks may change.');
-    const open = tasks.split('\n').filter((l) => /^- \[ \]/.test(l));
-    if (open.length)
-      problems.push(`tasks.md: ${open.length} tasks are not ticked:\n${open.join('\n')}`);
+    const { left } = openTasks(change);
+    if (left.length)
+      problems.push(`tasks.md: ${left.length} tasks are not ticked:\n${left.join('\n')}`);
     const evidence = `${dir}/evidence.md`;
     if (!existsSync(evidence) || !/## Checked live\s+[^\s#]/.test(readFileSync(evidence, 'utf8')))
       problems.push(`${evidence}: say under "Checked live" what you did with the running program.`);

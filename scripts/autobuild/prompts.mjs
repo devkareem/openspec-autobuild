@@ -38,11 +38,11 @@ What you chose where the documents left room, one line each, with the reason.
 ## Checked live
 What you did with the running program, with which input, and what you saw.
 ## Needs the owner
-Only what truly needs a person, an account or money, each thing once, with when it can be done. Leave it empty when there is nothing.`;
+Only what truly needs a person, an account or money, or what was refused to you, each thing once, with when it can be done. Leave it empty when there is nothing. When a whole task depends on it, do everything else of that task, leave it open in tasks.md, and begin its line here with its number, such as "Task 4.1:", then what the owner has to do and how to see that it worked. The change is reviewed without it and then waits for the owner. A task that is only hard, slow or unclear is yours.`;
 
 const finished = (
   change,
-) => `- Every task in tasks.md is really done and ticked. Points under "Workflow follow-up" are for the owner and not for you.
+) => `- Every task in tasks.md is really done and ticked, except one that stands under "Needs the owner" in evidence.md. Points under "Workflow follow-up" are for the owner and not for you.
 - Every scenario in its specs works and has a test that fails when the behavior breaks. "pnpm autobuild:scenarios ${change}" finds none missing: one test file holds the names of the requirement and of the scenario, for example as describe and it.
 - "pnpm install --frozen-lockfile", "pnpm format:check", "pnpm specs" and "pnpm check" pass here, and "pnpm check" passes on Linux. The script runs all of them after you.
 - No test is skipped, repeats itself after a failure or passes only sometimes. A test with random data prints what is needed to repeat a failed try.
@@ -211,7 +211,11 @@ const reviewer = (change, base) => `You did not build it. Your job is to find wh
 
 The folder you are in is a copy of your own. It is thrown away after your answer, so you may break things in it. Read CLAUDE.md, docs/PRODUCT.md, openspec/config.yaml, the change in openspec/changes/${change} with its evidence.md, and the work itself: ${work(base)}.
 
-Install, format, specs, lint, types and all tests have just passed for exactly this state, so do not run them all again. Run single test files, and above all the program itself. Start with what would hurt most. Keep each command under five minutes, and run what does not depend on each other at the same time. About half an hour is a good length for this review.`;
+Install, format, specs, lint, types and all tests have just passed for exactly this state, so do not run them all again. Run single test files, and above all the program itself. Start with what would hurt most.
+
+A task may be open only when it stands under "Needs the owner" in evidence.md. The change is not finished before the owner has done it, so do not report that it is open. Report it as "must" when a session could have done it, or could have done more of it.
+
+Keep each command under five minutes, and run what does not depend on each other at the same time. About half an hour is a good length for this review.`;
 
 /** The first round. `look` is one of the parts above, and others do the rest at the same time. */
 export const review = (

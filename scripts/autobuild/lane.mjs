@@ -2,7 +2,7 @@
 // The coordinator starts one such program for each change that is built at the same time.
 import { appendFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { command, git, privateNames, runChecks as realChecks } from './checks.mjs';
+import { command, git, openTasks, privateNames, runChecks as realChecks } from './checks.mjs';
 import { nobodyElse, restUntil, stamp, STOP, Stopped, Stuck, worker } from './change.mjs';
 import { session as realSession } from './claude.mjs';
 import { branchOf, HOME, limits } from './config.mjs';
@@ -54,6 +54,7 @@ export async function runLane({
     while (state.changes[name]?.status !== 'done') {
       stopIfAsked();
       const s = state.changes[name];
+      if (s?.status === 'owner' && openTasks(name).owners.length) break;
       if (s?.status === 'stuck') {
         if (s.tries >= limits.tries) break;
         const { why, kept, tries, started, problems, costs, talks } = s;

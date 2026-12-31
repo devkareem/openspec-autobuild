@@ -7,6 +7,7 @@ export const notes = {
 - A recording becomes a public file. Before you save it in the repository, replace every path, session id, account detail, and the names of servers, plugins, skills, agents and commands from this computer with made-up ones. Read the cleaned file from start to end yourself.
 - Never sign in or out, and never open, copy or print a sign-in file such as .credentials.json. For the answer "not signed in", start Claude Code with CLAUDE_CONFIG_DIR set to an empty temporary folder.
 - Stopping a session with all its children is the dangerous part of this change. Another build and other Claude Code sessions are running on this computer. Windows gives process numbers out again, so a stranger can look like a child. The code must only stop a child that started after its parent, by its own number, and never use "taskkill /T", a name or a port. scripts/autobuild/processes.mjs shows one way. Tests may only stop programs that the same test started.`,
+  'add-codex-sessions': `- Auto mode refused three times that a session of this build starts a whole run with both real agents, as task 4.1 asks. The owner decides about that. Do not try it, also not in another way, in smaller steps or as part of a review. Judge the rest of the task with the recorded output and the stand-ins.`,
 };
 
 /**

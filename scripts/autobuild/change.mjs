@@ -1,8 +1,8 @@
 // Builds one change: a session builds it, this script checks it, and new sessions review it until no
 // serious problem is left. Then it is brought together with what others finished, archived and committed.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { git } from './checks.mjs';
+import { join, resolve } from 'node:path';
+import { git, openTasks } from './checks.mjs';
 import { HOME, limits } from './config.mjs';
 import { makeCopy, removeCopy } from './copy.mjs';
 import * as ask from './prompts.mjs';
@@ -165,6 +165,7 @@ export function worker({
 
   /** Checks and sends failures back until all pass. `what` is null for the last look at everything. */
   async function checksUntilGood(what, name, s) {
+    let before = '';
     for (let round = 0; ; round++) {
       stopIfAsked();
       doing('checks');
@@ -177,6 +178,13 @@ export function worker({
         throw new Stuck(
           `These checks still fail after ${round} rounds of fixing:\n\n${report.slice(0, 3000)}`,
         );
+      git('add', '-A');
+      const now = git('write-tree');
+      if (now === before)
+        throw new Stuck(
+          `These checks fail again, and the last session changed nothing:\n\n${report.slice(0, 3000)}`,
+        );
+      before = now;
       await talk(name, s, `fix-checks-${round + 1}`, ask.fixChecks(name, report));
     }
   }
@@ -413,6 +421,7 @@ export function worker({
       s.problems ??= [];
     }
     s.status = 'building';
+    delete s.ended;
     save();
     if (!existsSync(dir)) {
       // It ended after the archive was committed, so only the word is missing that it is finished.
@@ -439,15 +448,17 @@ export function worker({
       s.problems.filter((p) => p.state === 'open').forEach((p) => (p.state = 'worked'));
       s.back.done = true;
       save();
-    } else if (/^- \[ \]/m.test(readFileSync(`${dir}/tasks.md`, 'utf8'))) {
+    } else if (openTasks(name).left.length) {
       const prompt = ask.implement(name);
       const next = s.session ? `${ask.goOn}\n\nThe task was:\n\n${prompt}` : prompt;
       await talk(name, s, 'build', next);
     }
 
     if (s.join) await bringTogether(name, s);
-    do await reviewUntilGood(name, s);
-    while (!(await bringTogether(name, s, await myTurn())));
+    do {
+      await reviewUntilGood(name, s);
+      if (openTasks(name).owners.length) return waitForOwner(name, s);
+    } while (!(await bringTogether(name, s, await myTurn())) || openTasks(name).owners.length);
 
     const evidence = readOr(`${dir}/evidence.md`);
     const tasks = readFileSync(`${dir}/tasks.md`, 'utf8');
@@ -463,6 +474,16 @@ export function worker({
     await archive(name);
     commit(`${name}: done`);
     finish(name, s);
+  }
+
+  /** Everything else is done and reviewed. What the owner adds is checked and reviewed afterward. */
+  function waitForOwner(name, s) {
+    const dir = `openspec/changes/${name}`;
+    const { owners } = openTasks(name);
+    const why = `Everything else is built, checked and reviewed. These tasks need you:\n${owners.join('\n')}\n\n${section(readOr(`${dir}/evidence.md`), 'Needs the owner')}\n\nWhen a task is done, tick it in ${resolve(dir, 'tasks.md')} and write under "Checked live" in evidence.md what you saw. Then "pnpm autobuild:start" goes on.`;
+    Object.assign(s, { status: 'owner', why, reviewed: false, ended: Date.now() });
+    save();
+    say(`waits for the owner, after ${s.reviews} reviews: ${owners.join(' ').slice(0, 300)}`);
   }
 
   function finish(name, s) {

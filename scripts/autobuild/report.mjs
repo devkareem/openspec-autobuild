@@ -38,6 +38,7 @@ export const word = {
   stuck: 'stuck',
   waiting: 'waits for another change',
   asks: 'waits for your answer',
+  owner: 'waits for a task that only you can do',
   building: 'in progress',
   pending: 'not started',
 };
@@ -61,6 +62,8 @@ export function writeReport(state) {
   const list = (items) => items.map((i) => `- ${i}`).join('\n');
   const finished = having('done');
   const stuck = having('stuck');
+  const waits = having('owner').map(({ name }) => `### ${name}\n\n${of(name).why}`);
+  const now = [list([state.needs, state.alarm].filter(Boolean)), ...waits].filter(Boolean);
   const problems = (s, kind) => {
     const some = (s.problems ?? []).filter((p) => p.state === kind);
     if (!some.length) return '';
@@ -89,7 +92,7 @@ ${changes
   .join('\n')}
 
 The cost is what Claude Code reports. With a subscription it is a measure and not a bill.
-${state.needs || state.alarm ? `\n## Needs you now\n\n${list([state.needs, state.alarm].filter(Boolean))}\n` : ''}${
+${now.length ? `\n## Needs you now\n\n${now.join('\n\n')}\n` : ''}${
     stuck.length
       ? `\n## Stuck\n\n${stuck
           .map(
