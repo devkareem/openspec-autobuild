@@ -2,7 +2,7 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { newFolder, root } from '../../test/helpers.js';
-import { stillRunning } from '../../test/running.js';
+import { spokeAs, stillRunning } from '../../test/running.js';
 import { give, waitFor } from '../../test/scripted-agent/play.js';
 import { allPrograms, endPrograms, ProgramTree, thisSystem, withMark } from './programs.js';
 
@@ -69,6 +69,51 @@ describe('Programs are ended by their own number', () => {
     await tree.forget();
     give(folder, 'stranger may end');
   });
+
+  it.skipIf(process.platform !== 'win32')(
+    'and the agent is known on Windows, also when the clock of Node is behind',
+    async () => {
+      const { folder, found } = await helpers('agent');
+      const { pid = 0, started = 0 } = found[0] ?? {};
+      // As on a computer of GitHub: for Node, the start was over two milliseconds before it began.
+      const first = { pid, startedAfter: started - 5, startedBefore: started - 2 };
+      const tree = new ProgramTree([], 'the-mark-of-an-agent', () => true, {
+        ...{ ...first, heldUntil: Date.now() },
+      });
+      expect(await tree.follow()).toBe(true);
+      // The time of Windows counts from then on.
+      expect(tree.traces.first).toMatchObject({
+        pid,
+        startedAfter: started,
+        startedBefore: started,
+      });
+      expect((await tree.look()).map((program) => program.pid)).toContain(pid);
+      await tree.forget();
+      give(folder, 'agent may end');
+    },
+  );
+
+  it.skipIf(process.platform !== 'win32')(
+    'and nobody else is, who was started at the same time',
+    async () => {
+      const folder = newFolder('signs');
+      // Somebody else starts it.
+      const helper = join(root, 'test/scripted-agent/helper.ts');
+      spawn(process.execPath, [helper, folder, 'stranger', 'parent'], {
+        ...{ stdio: 'ignore', windowsHide: true },
+      });
+      const { pid } = await spokeAs(folder, 'stranger');
+      const { list } = await allPrograms();
+      const started = list.find((program) => program.pid === pid)?.started ?? 0;
+      expect(started).toBeGreaterThan(0);
+      const first = { pid, startedAfter: started, startedBefore: started, heldUntil: started };
+      const tree = new ProgramTree([], 'the-mark-of-nobody', () => false, first);
+      expect(await tree.follow()).toBe(false);
+      const { list: marked } = await allPrograms('the-mark-of-nobody');
+      expect(marked.filter((program) => program.marked)).toEqual([]);
+      for (const name of ['the parent of stranger', 'stranger']) give(folder, `${name} may end`);
+    },
+  );
 
   it('and a mark is only its own, and no mark is nobody', async () => {
     const folder = newFolder('signs');

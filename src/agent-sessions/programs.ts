@@ -256,7 +256,11 @@ export class ProgramTree {
   async follow(): Promise<boolean> {
     if (!windows || !this.#first) return true;
     const { pid, startedAfter, startedBefore } = this.#first;
-    return followInWindows(this.#mark, pid, startedAfter, startedBefore);
+    const started = await followInWindows(this.#mark, pid, startedAfter, startedBefore);
+    if (started === undefined) return false;
+    // From now on nobody has to compare two clocks.
+    this.#first = { ...this.#first, startedAfter: started, startedBefore: started };
+    return true;
   }
 
   async forget(): Promise<void> {

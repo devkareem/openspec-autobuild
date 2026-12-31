@@ -59,18 +59,19 @@ public static class Programs {
   // A group in which Windows itself puts everything that this program starts. It has no limits and ends
   // nobody. It only tells later who belongs to it.
   static readonly Dictionary<string, IntPtr> groups = new Dictionary<string, IntPtr>();
-  public static bool Follow(string mark, uint id, long after, long before) {
+  // Gives back when it was started, or -1.
+  public static long Follow(string mark, uint id, uint parent, long after, long before) {
     IntPtr handle = OpenProcess(0x1101, false, id);
-    if (handle == IntPtr.Zero) return false;
+    if (handle == IntPtr.Zero) return -1;
     try {
       long time = TimeOf(handle);
-      if (time < after || time > before) return false;
+      if (time < after || time > before) return -1;
+      if (!Snapshot().Exists(entry => entry.Id == id && entry.Parent == parent)) return -1;
       IntPtr job = CreateJobObjectW(IntPtr.Zero, null);
-      if (job == IntPtr.Zero) return false;
-      bool isIn = AssignProcessToJobObject(job, handle);
-      if (isIn) groups[mark] = job;
-      else CloseHandle(job);
-      return isIn;
+      if (job == IntPtr.Zero) return -1;
+      if (AssignProcessToJobObject(job, handle)) { groups[mark] = job; return time; }
+      CloseHandle(job);
+      return -1;
     } finally { CloseHandle(handle); }
   }
 
@@ -145,7 +146,9 @@ public static class Programs {
 
 /**
  * It reads one line for each question:
- *   follow <mark> <number> <time> <time>   puts the program that was started between these times in a group
+ *   follow <mark> <number> <parent> <time> <time>
+ *                                          puts the program in a group that this parent has started between
+ *                                          these times, and says when that was
  *   forget <mark>
  *   look <mark> [<number> <start time>]... ends these programs, and lists all that are there then
  *   links <path>...                        says what kind of link each is. The paths are in base64
@@ -174,7 +177,8 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
   try {
     $words = @($line -split ' ' | Where-Object { $_ })
     if ($words[0] -eq 'follow') {
-      if ([Programs]::Follow($words[1], $words[2], $words[3], $words[4])) { Write-Line 'followed' }
+      $time = [Programs]::Follow($words[1], $words[2], $words[3], $words[4], $words[5])
+      if ($time -ge 0) { Write-Line "followed $time" }
     }
     if ($words[0] -eq 'forget') { [Programs]::Forget($words[1]) }
     if ($words[0] -eq 'look') {
@@ -307,12 +311,26 @@ export async function linksInWindows(paths: readonly string[]): Promise<(LinkTyp
 /** A mark is only a name, but nothing else may get into a line. */
 const nameOf = (mark?: string) => (mark && /^[\w-]+$/.test(mark) ? mark : '-');
 
+/** So far the clock of Node may be from that of Windows. It was up to two milliseconds behind. */
+const APART = 1000;
+
 /**
- * Lets Windows remember everything that this program starts, which was started between these times. False
- * when that is not possible, such as when it has ended already.
+ * Lets Windows remember everything that this program starts, which we have started between these times. Gives
+ * back when that was, in the time of Windows. Undefined when it is not possible, such as when it has ended
+ * already. Windows is asked who has started it too, because the times alone are not exact enough to know
+ * that it is not a stranger who got the same number.
  */
-export const followInWindows = async (mark: string, pid: number, after: number, before: number) =>
-  (await inTurn(`follow ${nameOf(mark)} ${pid} ${after} ${before}`)).includes('followed');
+export async function followInWindows(
+  mark: string,
+  pid: number,
+  after: number,
+  before: number,
+): Promise<number | undefined> {
+  const times = `${after - APART} ${before + APART}`;
+  const lines = await inTurn(`follow ${nameOf(mark)} ${pid} ${process.pid} ${times}`);
+  const [, started] = lines.map((line) => /^followed (\d+)$/.exec(line)).find(Boolean) ?? [];
+  return started === undefined ? undefined : Number(started);
+}
 
 export const forgetInWindows = (mark: string) => inTurn(`forget ${nameOf(mark)}`);
 
