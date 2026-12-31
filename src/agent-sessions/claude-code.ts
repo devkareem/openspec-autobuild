@@ -14,7 +14,6 @@ import {
   versionOf,
   type Product,
 } from './product.js';
-import { secretsIn } from './secrets.js';
 
 const NAME = 'Claude Code';
 
@@ -53,10 +52,6 @@ const OTHER_SIGN_INS = ['ANTHROPIC_PROFILE', 'ANTHROPIC_FEDERATION_RULE_ID'];
 /** Only the settings of Claude Code itself know this, and nobody else reads them. */
 const UNLESS = ` If the settings of ${NAME} name a token or a cloud account, that one pays instead.`;
 
-/** Claude Code gives these to the programs it starts. With them, a session would look like a nested one. */
-const OUTER_SESSION =
-  /^(CLAUDECODE|AI_AGENT|CLAUDE_(PID|EFFORT|JOB_DIR|AGENT_SDK_VERSION)|CLAUDE_CODE_(CHILD_SESSION|CHILD_NOTES_DIR|SESSION_ID|SESSION_ATTENDED|ENTRYPOINT|EXECPATH|MESSAGING_SOCKET|MESSAGING_TOKEN|BRIDGE_SESSION_ID|REMOTE|REMOTE_SESSION_ID|SSE_PORT|STARTER_READS_FOLDER_SETTINGS))$/i;
-
 export interface ClaudeCodeSettings {
   /** The variables of the terminal. */
   env?: NodeJS.ProcessEnv;
@@ -69,12 +64,10 @@ export interface ClaudeCodeSettings {
   clock?: Clock;
 }
 
-/** The variables for a session: no outer session, and a key only when it should pay. */
-function cleaned(env: NodeJS.ProcessEnv, pays: Payer): NodeJS.ProcessEnv {
+/** A key goes to a session only when it should pay, because it comes before the person's sign-in. */
+function forPayer(env: NodeJS.ProcessEnv, pays: Payer): NodeJS.ProcessEnv {
   const keys = pays === 'key' ? [] : setIn(env, KEYS);
-  return Object.fromEntries(
-    Object.entries(env).filter(([name]) => !OUTER_SESSION.test(name) && !keys.includes(name)),
-  );
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !keys.includes(name)));
 }
 
 /** Says before a start who pays, and stops when the key that should pay is not there. */
@@ -131,7 +124,7 @@ export function claudeCode({
     return {
       command: {
         ...{ file: found.file, args, folder: task.folder, input: task.prompt },
-        env: cleaned(env, pays),
+        env: forPayer(env, pays),
       },
       reader: new ClaudeOutput(task, pays, id),
     };
@@ -139,7 +132,7 @@ export function claudeCode({
 
   async function check(folder: string): Promise<Ready> {
     // First of all it has to be here. Who pays does not matter before that.
-    const version = await ableVersionOf(CLAUDE_CODE, cleaned(env, pays), folder);
+    const version = await ableVersionOf(CLAUDE_CODE, forPayer(env, pays), folder);
     const sentence = whoPays(env, pays);
     // A small model is enough to prove this, and the person's own servers are not needed.
     const tiny = [
@@ -152,13 +145,10 @@ export function claudeCode({
     const cost = await proveWithTinySession(
       CLAUDE_CODE,
       version,
-      {
-        secrets: adapter.secrets,
-        open: (task, id) => {
-          const opened = open(task, id, tiny);
-          outputs.push(opened.reader);
-          return opened;
-        },
+      (task, id) => {
+        const opened = open(task, id, tiny);
+        outputs.push(opened.reader);
+        return opened;
       },
       {
         ...{ folder, clock },
@@ -201,8 +191,8 @@ export function claudeCode({
 
   const adapter: Adapter = {
     name: NAME,
-    secrets: secretsIn(env),
-    version: (folder) => versionOf(CLAUDE_CODE, cleaned(env, pays), folder),
+    env,
+    version: (folder) => versionOf(CLAUDE_CODE, forPayer(env, pays), folder),
     check,
     open,
   };

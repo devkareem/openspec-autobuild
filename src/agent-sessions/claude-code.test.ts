@@ -55,6 +55,8 @@ describe('Claude Code is started', () => {
       ...{ CLAUDECODE: '1', CLAUDE_CODE_CHILD_SESSION: '1', CLAUDE_CODE_SESSION_ID: 'outer' },
       ...{ CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CODE_MESSAGING_TOKEN: 'x', CLAUDE_PID: '1' },
       ...{ AI_AGENT: 'claude', CLAUDE_EFFORT: 'max', CLAUDE_CODE_EXECPATH: 'x' },
+      // Another agent can have started this program too.
+      ...{ CODEX_THREAD_ID: 'outer', CODEX_CI: '1' },
     };
     const own = {
       ...{ CLAUDE_CODE_OAUTH_TOKEN: 'made-up-token', CLAUDE_CONFIG_DIR: newFolder('config') },

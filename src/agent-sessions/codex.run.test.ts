@@ -219,6 +219,8 @@ describe('A key of any agent in the terminal is never written down', () => {
     ...{ ANTHROPIC_API_KEY: 'made-up-1-anthropic', CLAUDE_CODE_OAUTH_TOKEN: 'made-up-2-claude' },
     ...{ CODEX_API_KEY: 'made-up-3-codex', OPENAI_API_KEY: 'made-up-4-openai' },
     ...{ CODEX_CONNECTORS_TOKEN: 'made-up-5-connectors', AWS_SESSION_TOKEN: 'made-up-6-aws' },
+    // Claude Code gives this one to every program that it starts, so also to this one.
+    CLAUDE_CODE_MESSAGING_TOKEN: 'made-up-7-messages',
   };
   it('because every agent in the list knows all of them', () => {
     for (const agent of builders({ env: { ...KEYS, HOME: 'x' } }))

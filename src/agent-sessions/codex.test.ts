@@ -61,6 +61,8 @@ describe('Codex is started', () => {
       ...{ AI_AGENT: 'codex', CODEX_CI: '1', CODEX_THREAD_ID: 'outer', CODEX_SESSION_ID: 'outer' },
       ...{ CODEX_SANDBOX: 'x', CODEX_SANDBOX_NETWORK_DISABLED: '1', CODEX_VERSION: '0.1.0' },
       ...{ CODEX_TOOL_CALL_ID: 'x', CODEX_MANAGED_BY_NPM: '1', CODEX_MANAGED_PACKAGE_ROOT: 'x' },
+      // Another agent can have started this program too.
+      ...{ CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'outer', CLAUDE_CODE_MESSAGING_TOKEN: 'x' },
     };
     const own = { CODEX_HOME: newFolder('home'), CODEX_CA_CERTIFICATE: 'x', MY_OWN: 'y' };
     const stand = codexStandIn({ calls: [well()], env: { ...outer, ...own } });

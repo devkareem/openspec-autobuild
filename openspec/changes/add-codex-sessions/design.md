@@ -26,6 +26,7 @@ This was the first part of `add-codex-builder`. It needs only `add-agent-session
   - A call may need a file, such as for a schema. It is made outside of the project and removed afterward.
   - The check before use says what an agent cannot do, and what its maker advises.
 - **What the check does is the same for both agents** and in `product.ts`: find the program, compare its version and options, and run the tiny session. Each adapter adds only what is special.
+- **What the variables of the terminal mean is the same for every agent** and in `terminal.ts`: which are secret, and which belong to an outer session. A session gets all variables, so an adapter that knows only its own would be wrong.
 - **Another model of OpenAI decides what is allowed** (`auto-review`), like the auto mode of Claude Code. The sandbox stays as the person has set it, because the protection levels come later. A session that may only read gets the sandbox `read-only`. Where Codex has no sandbox, such as on Windows without a setting for it, that model can still allow a command that writes. So the comparison after the session is needed here too.
 
 ## Risks / Trade-offs

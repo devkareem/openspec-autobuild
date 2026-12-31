@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Problem } from '../messages/index.js';
-import { run } from '../programs/index.js';
 import { createAgent, type Adapter, type Opened } from './adapter.js';
 import { realClock, type Clock } from './clock.js';
 import { CodexOutput } from './codex-output.js';
@@ -11,13 +10,13 @@ import type { Agent, Payer, Ready, Task } from './contract.js';
 import { isPart, type Part } from './parts.js';
 import {
   ableVersionOf,
+  ask,
   programOf,
   proveWithTinySession,
   setIn,
   versionOf,
   type Product,
 } from './product.js';
-import { secretsIn } from './secrets.js';
 import { minutes } from './text.js';
 import { SILENT } from './watch.js';
 
@@ -47,10 +46,6 @@ const OTHER_KEY = 'OPENAI_API_KEY';
 /** Other ways to sign in that come before the login of the person. */
 const OTHER_SIGN_INS = ['OPENAI_FEDERATION_RULE_ID', 'CODEX_ACCESS_TOKEN'];
 
-/** Codex gives these to the programs that it starts. With them, a session would look like a nested one. */
-const OUTER_SESSION =
-  /^(AI_AGENT|CODEX_(CI|VERSION|SESSION_ID|THREAD_ID|TOOL_CALL_ID|SANDBOX|SANDBOX_NETWORK_DISABLED|PERMISSION_PROFILE|MANAGED_BY_NPM|MANAGED_PACKAGE_ROOT|APPLY_PATCH_PRESERVE_LINE_ENDINGS))$/i;
-
 const CANNOT = [
   'It does not report what a session costs. So a limit on money has no effect, and only one on time does.',
   `It says nothing while a command runs. So a session whose command takes longer than the limit on silence, which is ${minutes(SILENT)} unless you set another one, is stopped as if it hangs.`,
@@ -77,12 +72,10 @@ export interface CodexSettings {
   clock?: Clock;
 }
 
-/** The variables for a session: no outer session, and a key only when it should pay. */
-const cleaned = (env: NodeJS.ProcessEnv, pays: Payer): NodeJS.ProcessEnv =>
+/** The key goes to a session only when it should pay, because it comes before the person's sign-in. */
+const forPayer = (env: NodeJS.ProcessEnv, pays: Payer): NodeJS.ProcessEnv =>
   Object.fromEntries(
-    Object.entries(env).filter(
-      ([name]) => !OUTER_SESSION.test(name) && (pays === 'key' || name.toUpperCase() !== KEY),
-    ),
+    Object.entries(env).filter(([name]) => pays === 'key' || name.toUpperCase() !== KEY),
   );
 
 /**
@@ -152,7 +145,7 @@ export function codex({
     return {
       command: {
         ...{ file: found.file, args, folder: task.folder, input: task.prompt },
-        env: cleaned(env, pays),
+        env: forPayer(env, pays),
       },
       reader: new CodexOutput(task, pays, clock.now, sessionId),
       ...(place
@@ -167,27 +160,22 @@ export function codex({
 
   /** Asks Codex how the person signed in. It never shows the sign-in itself, only a part of a key. */
   async function isWithChatGPT(folder: string): Promise<boolean> {
-    const { file, args } = programOf(CODEX, env);
-    const asked = { cwd: folder, env: cleaned(env, pays) };
-    const { out, err } = await run(file, [...args, 'login', 'status'], asked);
+    const { out, err } = await ask(CODEX, forPayer(env, pays), folder, ['login', 'status']);
     return /logged in using chatgpt/i.test(`${out}\n${err}`);
   }
 
   async function check(folder: string): Promise<Ready> {
     // First of all it has to be here. Who pays does not matter before that.
-    const version = await ableVersionOf(CODEX, cleaned(env, pays), folder);
+    const version = await ableVersionOf(CODEX, forPayer(env, pays), folder);
     const sentence = whoPays(env, pays);
     const outputs: CodexOutput[] = [];
     const cost = await proveWithTinySession(
       CODEX,
       version,
-      {
-        secrets: adapter.secrets,
-        open: (task, id) => {
-          const opened = open(task, id);
-          outputs.push(opened.reader);
-          return opened;
-        },
+      (task, id) => {
+        const opened = open(task, id);
+        outputs.push(opened.reader);
+        return opened;
       },
       {
         ...{ folder, clock },
@@ -209,8 +197,8 @@ export function codex({
 
   const adapter: Adapter = {
     name: NAME,
-    secrets: secretsIn(env),
-    version: (folder) => versionOf(CODEX, cleaned(env, pays), folder),
+    env,
+    version: (folder) => versionOf(CODEX, forPayer(env, pays), folder),
     check,
     open,
   };

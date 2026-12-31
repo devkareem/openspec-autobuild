@@ -2,13 +2,20 @@
 // its options, and prove the rest with one tiny session.
 import { randomInt } from 'node:crypto';
 import { Problem } from '../messages/index.js';
-import { behindBatchFile, findOnPath, isOlder, run, whyItFailed } from '../programs/index.js';
+import {
+  behindBatchFile,
+  findOnPath,
+  isOlder,
+  run,
+  whyItFailed,
+  type Answer,
+} from '../programs/index.js';
 import { startSession, type Adapter } from './adapter.js';
 import { MINUTE, type Clock } from './clock.js';
 import type { EndedEarly, Task } from './contract.js';
 import { isPart, textIn } from './parts.js';
 import { notEnded } from './programs.js';
-import { Secrets } from './secrets.js';
+import { withoutOuterSession } from './terminal.js';
 import { sentence } from './text.js';
 import { watched } from './watch.js';
 
@@ -60,14 +67,23 @@ export function programOf(
   return direct;
 }
 
-/** Asks the program itself, which starts no session. */
+/** Asks the program something that starts no session, such as its version. */
+export async function ask(
+  product: Product,
+  env: NodeJS.ProcessEnv,
+  folder: string,
+  question: readonly string[],
+): Promise<Answer> {
+  const { file, args } = programOf(product, env);
+  return run(file, [...args, ...question], { cwd: folder, env: withoutOuterSession(env) });
+}
+
 export async function versionOf(
   product: Product,
   env: NodeJS.ProcessEnv,
   folder: string,
 ): Promise<string> {
-  const { file, args } = programOf(product, env);
-  const answer = await run(file, [...args, '--version'], { cwd: folder, env });
+  const answer = await ask(product, env, folder, ['--version']);
   const version = /(?:^|\s)(\d+\.\d+\.\d+)\b/.exec(answer.out)?.[1];
   if (version !== undefined) return version;
   throw new Problem(
@@ -84,8 +100,7 @@ export async function ableVersionOf(
 ): Promise<string> {
   const { name, needed, oldest, before, tested, update } = product;
   const version = await versionOf(product, env, folder);
-  const { file, args } = programOf(product, env);
-  const help = (await run(file, [...args, ...product.help], { cwd: folder, env })).out;
+  const help = (await ask(product, env, folder, product.help)).out;
   const missing = Object.entries(needed)
     .filter(([, option]) => !new RegExp(`(?<![\\w-])${option}(?![\\w-])`).test(help))
     .map(([ability]) => ability);
@@ -105,12 +120,7 @@ export async function ableVersionOf(
 }
 
 /** Why the tiny session did not work, and what a person can do about it. */
-function notReady(
-  { name, tryIt }: Product,
-  secrets: Secrets,
-  { failure, reason: words, next, until }: EndedEarly,
-): Problem {
-  const reason = secrets.clean(words);
+function notReady({ name, tryIt }: Product, { failure, reason, next, until }: EndedEarly): Problem {
   const again = `${sentence(next ?? 'Repair this')} Then try again.`;
   switch (failure) {
     case 'refused':
@@ -141,7 +151,7 @@ function notReady(
 export async function proveWithTinySession(
   product: Product,
   version: string,
-  { open, secrets }: Pick<Adapter, 'open' | 'secrets'>,
+  open: Adapter['open'],
   {
     folder,
     clock,
@@ -149,7 +159,7 @@ export async function proveWithTinySession(
   }: { folder: string; clock: Clock; /** Looks at more, and throws. */ afterFirst: () => void },
 ): Promise<number | undefined> {
   const word = `harbor-${randomInt(100, 1000)}`;
-  const ask = async (task: Omit<Task, 'folder' | 'budget'>, sessionId?: string) => {
+  const call = async (task: Omit<Task, 'folder' | 'budget'>, sessionId?: string) => {
     const { session } = watched(
       (listener) => startSession({ open }, { ...task, folder, budget: 1 }, sessionId, listener),
       {},
@@ -160,15 +170,14 @@ export async function proveWithTinySession(
     if (result.unsure !== undefined) throw notEnded(result.unsure);
     return { id: session.id, result };
   };
-  const problem = (result: EndedEarly) => notReady(product, new Secrets(secrets), result);
 
-  const first = await ask({
+  const first = await call({
     prompt: `Remember this word: ${word}. Answer only with: ok`,
     name: 'Is it ready?',
   });
-  if (!first.result.ok) throw problem(first.result);
+  if (!first.result.ok) throw notReady(product, first.result);
   afterFirst();
-  const second = await ask(
+  const second = await call(
     {
       prompt: 'Which word did I ask you to remember?',
       schema: {
@@ -192,7 +201,7 @@ export async function proveWithTinySession(
       throw missing('continue a session', second.result.reason);
     if (second.result.reason.includes('no structured answer'))
       throw missing('give a structured answer', second.result.reason);
-    throw problem(second.result);
+    throw notReady(product, second.result);
   }
   const answer = isPart(second.result.data) ? textIn(second.result.data, 'word') : undefined;
   if (answer?.includes(word) !== true)

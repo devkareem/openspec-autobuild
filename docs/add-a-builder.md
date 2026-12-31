@@ -40,7 +40,7 @@ It is one object with these parts. `src/agent-sessions/adapter.ts` has their typ
 | Part | What it does |
 |---|---|
 | `name` | How people call the agent |
-| `secrets` | The keys in the terminal, so that they are replaced in every log. Add the names of its keys to the list in `src/agent-sessions/secrets.ts`. All agents share it, because a session can print the key of another agent too |
+| `env` | The variables of the terminal. Nothing else is needed so that keys are replaced in every log: `src/agent-sessions/terminal.ts` knows them by their names, for every agent |
 | `version` | Asks the installed program for its version. Each record names it |
 | `check` | Proves before a run that the agent is ready |
 | `open` | Says how to start or continue a session, and gives a reader for its output |
