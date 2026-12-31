@@ -5,7 +5,7 @@ import { LONGEST } from '../../site/checks/browser.ts';
 import { checkPages } from '../../site/checks/pages.ts';
 import { findOnPath, run } from '../../src/programs/index.js';
 import { put, root } from '../helpers.js';
-import { build, command, dist, edit, read, start, website } from './website.js';
+import { build, command, dist, edit, PATH, read, start, website } from './website.js';
 
 /** The smallest picture there is: one white point. */
 function putPicture(folder: string, name: string): void {
@@ -124,19 +124,21 @@ describe('A build', () => {
       .map((name) => `${name} ${statSync(join(packages, name)).mtimeMs}`);
   };
 
-  it('works below the path that GitHub Pages has, and leaves the packages alone', async () => {
-    const folder = website();
-    edit(folder, 'site/astro.config.ts', "base: '/'", "base: '/some-name/'");
-    const before = written();
-    const { code, err } = await build(folder);
-    expect(err).toBe('');
-    expect(code).toBe(0);
-    // Several builds share the packages, such as the tests that run at the same time.
-    expect(written()).toEqual(before);
-    expect(read(folder, 'index.html')).toContain('href="/some-name/docs/"');
-    expect(checkPages(dist(folder), '/some-name/')).toEqual([]);
-    expect(checkPages(dist(folder), '/')).not.toEqual([]);
-  });
+  it.each([PATH, '/another-name/'])(
+    'works below %s, and leaves the packages alone',
+    async (path) => {
+      const folder = website(path);
+      const before = written();
+      const { code, err } = await build(folder);
+      expect(err).toBe('');
+      expect(code).toBe(0);
+      // Several builds share the packages, such as the tests that run at the same time.
+      expect(written()).toEqual(before);
+      expect(read(folder, 'index.html')).toContain(`href="${path}docs/"`);
+      expect(checkPages(dist(folder), path)).toEqual([]);
+      expect(checkPages(dist(folder), '/')).not.toEqual([]);
+    },
+  );
 });
 
 describe('Each step names what it shows', () => {

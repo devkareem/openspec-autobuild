@@ -44,7 +44,7 @@ describe('the form of the workflows', () => {
     expect(await mistakesOf('checks.yml', text.replace('failure()', 'failed()'))).not.toEqual([]);
   });
 
-  it('has only pinned steps of GitHub itself, and only the right to read', () => {
+  it('has only pinned steps of GitHub itself, and only one job may do more than read', () => {
     for (const name of all) {
       const { permissions, jobs, on } = read(name);
       expect(permissions).toEqual({ contents: 'read' });
@@ -53,8 +53,13 @@ describe('the form of the workflows', () => {
         expect.arrayContaining([expect.stringMatching(/_target|workflow_run/)]),
       );
       expect(textOf(name)).not.toMatch(/secrets|github\.token|GITHUB_TOKEN/);
-      for (const job of Object.values(jobs)) {
-        expect(job).not.toHaveProperty('permissions');
+      for (const [id, job] of Object.entries(jobs)) {
+        if (id === 'publish') {
+          // It may change the website, so nothing of ours runs in it, and no package.
+          expect(job).toMatchObject({ permissions: { pages: 'write', 'id-token': 'write' } });
+          const used = (job.steps ?? []).flatMap(({ uses }) => uses?.replace(/@.*/, '') ?? []);
+          expect(used).toEqual(['actions/deploy-pages']);
+        } else expect(job).not.toHaveProperty('permissions');
         for (const { uses } of [...(job.steps ?? []), { uses: job.uses }])
           if (uses)
             expect(uses).toMatch(
@@ -63,8 +68,10 @@ describe('the form of the workflows', () => {
       }
     }
     expect([
-      ...textOf('checks.yml').matchAll(/uses: .+@[0-9a-f]{40} # v\d+\.\d+\.\d+\n/g),
-    ]).toHaveLength(10);
+      ...(textOf('checks.yml') + textOf('push.yml')).matchAll(
+        /uses: .+@[0-9a-f]{40} # v\d+\.\d+\.\d+\n/g,
+      ),
+    ]).toHaveLength(12);
   });
 
   it('never leaves the sign-in of GitHub in the folder with the code', () => {
@@ -110,6 +117,34 @@ it('the workflows say exactly this', () => {
           '${{ github.event.repository.private && \'["Linux"]\' || \'["Windows", "macOS", "Linux"]\' }}',
         since: "${{ github.ref == 'refs/heads/main' && github.event.before || '' }}",
       }),
+      publish: {
+        name: 'Publish the website',
+        needs: 'push',
+        if: "${{ github.ref == 'refs/heads/main' && !github.event.repository.fork }}",
+        'runs-on': 'ubuntu-latest',
+        'timeout-minutes': 15,
+        permissions: { pages: 'write', 'id-token': 'write' },
+        environment: { name: 'github-pages', url: '${{ steps.publish.outputs.page_url }}' },
+        concurrency: { group: 'website' },
+        defaults: { run: { shell: 'bash' } },
+        steps: [
+          {
+            name: 'See if this is still the newest state',
+            id: 'newest',
+            run: [
+              'newest=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF" | cut -f1)',
+              'if [ "$newest" = "$GITHUB_SHA" ]; then echo "is=yes"; else echo "is=no"; fi | tee -a "$GITHUB_OUTPUT"',
+              '',
+            ].join('\n'),
+          },
+          {
+            name: 'Publish the pages that were checked',
+            id: 'publish',
+            if: "${{ steps.newest.outputs.is == 'yes' }}",
+            uses: 'actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346',
+          },
+        ],
+      },
     },
   });
   expect(read('checks.yml')).toEqual({
@@ -239,6 +274,11 @@ it('the workflows say exactly this', () => {
               'if-no-files-found': 'error',
               'retention-days': 14,
             },
+          },
+          {
+            name: 'Keep the finished pages for publishing',
+            uses: 'actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf',
+            with: { path: 'site/dist' },
           },
         ],
       },
@@ -419,6 +459,26 @@ describe('Every change is checked on three systems', () => {
     expect(code).toBe(1);
     expect(err).toContain('more/log.txt, line 1: a key (ghp_…)');
     expect(err).toContain('not kept as a download');
+  });
+
+  it('publishes the website only from the main branch, and only what has passed', () => {
+    const { push, publish } = read('push.yml').jobs;
+    expect(publish).toMatchObject({ needs: 'push' });
+    const publishes = (ref: string, fork: boolean, failed = false) =>
+      evaluate(publish?.if ?? '', { github: { ref, event: { repository: { fork } } } }, failed);
+    expect(publishes('refs/heads/main', false)).toBe('true');
+    expect(publishes('refs/heads/work', false)).toBe('false');
+    expect(publishes('refs/heads/main', true)).toBe('false');
+    // Without such a word in the condition, GitHub leaves a job out when one that it needs has failed.
+    expect(publish?.if).not.toMatch(/always|failure|cancelled/);
+    // The pages come out of the checks, and nothing else gives any.
+    expect(push?.uses).toBe('./.github/workflows/checks.yml');
+    const names = (website?.steps ?? []).map(({ name }) => name);
+    expect(names.slice(-3)).toEqual([
+      'Search the finished pages for private things',
+      'Keep the finished pages',
+      'Keep the finished pages for publishing',
+    ]);
   });
 
   it('starts every search with the whole history', () => {

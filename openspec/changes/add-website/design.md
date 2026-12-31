@@ -12,8 +12,6 @@ See proposal.md. The website itself, its pages for the documents and the scenes 
 
 - **Words come from the program.** The names of states and steps in a scene are read from the same list as in the dashboard, and no longer from the examples. Numbers in a scene come from a recorded run of the trial project.
 - **Each step of a scene is compared with the finished program** before the site is published, because it was drawn from the plan.
-- **GitHub Pages with a workflow.** It is published only from the main branch. Pages needs a public repository on the free plan, so the site goes live together with `prepare-first-release`.
-- **The address is one setting.** At first it has the name of the repository in its path, which breaks links that start with a slash. A test follows every link with and without that part.
 - **Pictures** come from the chosen pictures of a real run of the trial project. The build of the site compares their version with the version of the program.
 
 ## Risks / Trade-offs

@@ -17,3 +17,34 @@ jobs:
     with:
       systems: ${{ github.event.repository.private && '["Linux"]' || '["Windows", "macOS", "Linux"]' }}
       since: ${{ github.ref == 'refs/heads/main' && github.event.before || '' }}
+
+  # Only for the main branch, and only when everything above has passed. Otherwise the website stays as it is.
+  publish:
+    name: Publish the website
+    needs: push
+    if: ${{ github.ref == 'refs/heads/main' && !github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The only job that may change something, and only the website. So it runs none of our files or packages.
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    concurrency:
+      group: website
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The checks of an older state can end later than those of a newer one.
+      - name: See if this is still the newest state
+        id: newest
+        run: |
+          newest=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF" | cut -f1)
+          if [ "$newest" = "$GITHUB_SHA" ]; then echo "is=yes"; else echo "is=no"; fi | tee -a "$GITHUB_OUTPUT"
+      - name: Publish the pages that were checked
+        id: publish
+        if: ${{ steps.newest.outputs.is == 'yes' }}
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
