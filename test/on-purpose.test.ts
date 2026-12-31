@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
 
-test('fails on purpose, only on Windows', () => {
-  expect(process.platform).not.toBe('win32');
+test('fails on purpose, only on macOS', () => {
+  expect(process.platform).not.toBe('darwin');
 });
