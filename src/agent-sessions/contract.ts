@@ -8,9 +8,12 @@ export interface Task {
   folder: string;
   /** Shown in the agent's own list of sessions. */
   name?: string;
-  /** The session gets no tool that edits files. Commands could still change some, so look afterward. */
+  /** The session is not meant to edit files. Commands could still change some, so look afterward. */
   readOnly?: boolean;
-  /** A JSON schema. With it, the result has `data` of this form. */
+  /**
+   * A JSON schema for an object. With it, the result has `data` of this form. Some agents fill in every
+   * part, also one that is not required. So let a part be null when there can be nothing to say.
+   */
   schema?: object;
   /** The most that this call may cost in dollars, if the agent can keep that itself. */
   budget?: number;
@@ -35,7 +38,7 @@ export type Failure =
   | 'limit'
   /** Nothing is left to pay with. */
   | 'no money'
-  /** The agent does not know the session that should be continued. */
+  /** The session cannot be continued: the agent does not know it, or its context is full. */
   | 'lost session'
   /** The service does not let this person in, such as when nobody is signed in. Trying again does not help. */
   | 'refused'
@@ -103,13 +106,20 @@ export interface Ready {
   version: string;
   /** One sentence that says who pays. */
   pays: string;
+  /** What the tiny session cost, when the agent says that. */
   cost: number | undefined;
+  /** What a run has to do without when it uses this agent, in one or two sentences each. */
+  cannot: string[];
+  /** What the maker of the agent says against this way of signing in, and where. The person decides. */
+  advice?: { text: string; source: string };
 }
 
 export interface Agent {
   readonly name: string;
   /** Values that may never be shown or written down, by name. */
   readonly secrets: Readonly<Record<string, string>>;
+  /** The version that is installed now. It rejects when nobody can tell. */
+  version: (folder: string) => Promise<string>;
   /** Proves with one tiny session that the agent can do what a run needs. A `Problem` says what is missing. */
   check: (folder: string) => Promise<Ready>;
   start: (task: Task, listener?: Listener) => Session;

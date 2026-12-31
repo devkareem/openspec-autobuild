@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { claudeCode, readyAsText, type Payer } from '../agent-sessions/index.js';
-import { oneLine, Problem } from '../messages/index.js';
+import { builderAsText, builders, checkEach, type Payer } from '../agent-sessions/index.js';
+import { asProblem, oneLine, Problem } from '../messages/index.js';
 import { asText, scan } from '../project-scan/index.js';
 
 const HELP = `Builds, tests and reviews all planned OpenSpec changes, one after another, while you are away.
@@ -13,19 +13,21 @@ Usage: openspec-autobuild [command] [options]
 Commands:
   scan           List every change that is not finished, its state, and what stops it.
                  This is also what happens without a command. It changes nothing.
-  builder        Prove with one tiny session that Claude Code is here, signed in, and able to
-                 work without you. This uses a little of your plan or key.
+  builder        Prove with one tiny session each that Claude Code and Codex are here, signed
+                 in, and able to work without you. One of them is enough. This uses a little of
+                 your plans or keys.
 
 Options:
   --json         Give the answer as JSON, for agents and scripts
-  --pays <who>   For "builder": "sign-in" for your own sign-in in Claude Code, which is what
-                 happens without this option, or "key" for the API key in this terminal
+  --pays <who>   For "builder": "sign-in" for your own sign-in in each agent, which is what
+                 happens without this option, or "key" for the API keys in this terminal:
+                 ANTHROPIC_API_KEY for Claude Code, and CODEX_API_KEY for Codex
   -h, --help     Show this help
   -v, --version  Show the version of this program
 
 Exit codes:
   0              It worked, also when nothing is left to build
-  1              It did not work. The message says why and what to do next
+  1              It did not work, or no agent is ready. The message says why and what to do next
   2              The command was not understood`;
 
 /** The command was typed in a way that the program does not know. */
@@ -63,7 +65,7 @@ function read(args: string[]) {
 
 const isPayer = (text: string): text is Payer => text === 'sign-in' || text === 'key';
 
-async function answer(args: string[]): Promise<string> {
+async function answer(args: string[]): Promise<string | undefined> {
   const { values, positionals } = read(args);
   if (values.help) return HELP;
   if (values.version) return version();
@@ -78,10 +80,18 @@ async function answer(args: string[]): Promise<string> {
   if (command === 'builder') {
     if (pays !== undefined && !isPayer(pays))
       throw new WrongUse(`"--pays" takes "sign-in" or "key", and not "${pays}".`);
-    const ready = await claudeCode(pays === undefined ? {} : { pays }).check(process.cwd());
-    return values.json
-      ? JSON.stringify({ version: 1, builder: ready }, null, 2)
-      : readyAsText(ready);
+    let between = '';
+    const states = await checkEach(
+      builders(pays === undefined ? {} : { pays }),
+      process.cwd(),
+      (state) => {
+        if (values.json) return;
+        console.log(between + builderAsText(state));
+        between = '\n';
+      },
+    );
+    if (!states.some(({ ready }) => ready)) process.exitCode = 1;
+    return values.json ? JSON.stringify({ version: 1, builders: states }, null, 2) : undefined;
   }
   const result = await scan(process.cwd());
   return values.json ? JSON.stringify(result, null, 2) : asText(result);
@@ -89,13 +99,7 @@ async function answer(args: string[]): Promise<string> {
 
 /** A program that reads JSON gets JSON also when something is wrong. */
 function explain(error: unknown, json: boolean): void {
-  const { message, next } =
-    error instanceof Problem
-      ? error
-      : {
-          message: `Something went wrong that this program did not expect: ${error instanceof Error ? error.message : String(error)}`,
-          next: 'Try again. If it stays, report it with this message and what you did.',
-        };
+  const { message, next } = asProblem(error);
   if (json) console.log(JSON.stringify({ version: 1, error: { message, next } }, null, 2));
   else console.error(`${oneLine(message)}\nNext: ${oneLine(next)}`);
   process.exitCode = error instanceof WrongUse ? 2 : 1;
@@ -108,7 +112,8 @@ process.stdout.on('error', (error: NodeJS.ErrnoException) => {
 
 const args = process.argv.slice(2);
 try {
-  console.log(await answer(args));
+  const text = await answer(args);
+  if (text !== undefined) console.log(text);
 } catch (error) {
   explain(error, args.includes('--json'));
 }

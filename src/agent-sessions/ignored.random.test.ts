@@ -1,6 +1,6 @@
 // What a rule ignores decides what a session may leave behind. "git status" names exactly that, but it also
 // starts the filters of a repository. So the program asks in another way, and here both have to agree.
-import { mkdirSync, symlinkSync } from 'node:fs';
+import { mkdirSync, realpathSync, symlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, newFolder, put } from '../../test/helpers.js';
@@ -70,6 +70,10 @@ async function compareOnce(seed: number): Promise<void> {
         'link',
         () => {
           mkdirSync(dirname(file), { recursive: true });
+          // In the linked folder, it would lead into itself. Git for Windows then goes in until the path is too
+          // long, and its commands do not agree about where that is.
+          if (realpathSync(dirname(file)).startsWith(realpathSync(elsewhere)))
+            throw new Error('This would never end.');
           symlinkSync(elsewhere, file, 'junction');
         },
       ],

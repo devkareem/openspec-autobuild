@@ -37,6 +37,7 @@ const noteError = (error: unknown) => {
 const agent: Agent = {
   name: 'Contender',
   secrets: {},
+  version: () => Promise.resolve('1.0.0'),
   check: () => Promise.reject(new Error('Nobody checks this one.')),
   start: () => {
     const id = `${process.pid}-${r.whole(1e9)}`;

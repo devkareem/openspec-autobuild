@@ -24,6 +24,7 @@ export function acting(act: Act): Agent {
   return {
     name: 'Acting agent',
     secrets: {},
+    version: () => Promise.resolve('1.0.0'),
     check: () => Promise.reject(new Error('Nobody checks this one.')),
     start: ({ folder }) => open(folder),
     continue: (_, { folder }) => open(folder),

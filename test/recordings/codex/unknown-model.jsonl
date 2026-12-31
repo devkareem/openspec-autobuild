@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"00000000-0000-4000-8000-000000000027"}
+{"type":"turn.started"}
+{"type":"error","message":"The model `made-up` does not exist or you do not have access to it."}
+{"type":"turn.failed","error":{"message":"The model `made-up` does not exist or you do not have access to it."}}

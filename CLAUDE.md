@@ -1,17 +1,18 @@
 # OpenSpec Autobuild
 
-A program that builds, tests and reviews all planned OpenSpec changes of a project while the person is away. So far it can list the changes that are left (`src/project-scan`), and keep sessions of a coding agent alive through limits and crashes (`src/agent-sessions`). The command `builder` tries the agent, and nothing else uses these sessions yet. The rest is planned.
+A program that builds, tests and reviews all planned OpenSpec changes of a project while the person is away. So far it can list the changes that are left (`src/project-scan`), and keep sessions of a coding agent alive through limits and crashes (`src/agent-sessions`). The command `builder` tries each agent, and nothing else uses these sessions yet. The rest is planned.
 
 - `docs/PRODUCT.md`: scope, words, decisions, build order. The source of truth.
 - `docs/LESSONS.md`: what our first unattended build taught us.
 - `docs/FACTS.md`: what we know about OpenSpec and the agents. Check a fact again before you build on it.
+- `docs/add-a-builder.md`: how to add another agent, and what each part of an adapter does.
 - `openspec/changes`: the planned work. `openspec/config.yaml`: constraints for every change.
 
 `scripts/repository` is for the repository and not part of the program: the search for private things before a push (`pnpm search:private`, `pnpm hook:on`, `pnpm one-commit`), and the settings on GitHub (`pnpm github`). Only `judge.ts` decides what is private in commits. Node starts these files without a build, so their imports end in `.ts`.
 
 `pnpm check` runs lint, types and tests. `pnpm format` formats, and `pnpm specs` validates OpenSpec. The tests compile the program and start it with real OpenSpec and Git in temporary folders.
 
-The tests never start a real coding agent. They use the scripted agent in `test/scripted-agent`, or a stand-in that plays the recordings of Claude Code in `test/recordings`. Every adapter has to pass `test/agent-contract.ts`. Everything special about Claude Code is in the files `claude-*`.
+The tests never start a real coding agent. They use the scripted agent in `test/scripted-agent`, or a stand-in that plays the recordings of Claude Code or Codex in `test/recordings`. Every adapter has to pass `test/agent-contract.ts`. Everything special about an agent is in its own files, `claude-*` and `codex*`, and the list of all agents is in `builders.ts`. What the variables of the terminal mean is the same for all, and only in `terminal.ts`: which are secret, and which belong to an outer session.
 
 The tests called `*.random.test.ts` play random lives, and print the seed of a failure. `SEED` repeats one, and `LIVES` plays more of them.
 

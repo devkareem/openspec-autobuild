@@ -3,7 +3,7 @@
 // same computer that answered as the documents of the API say. Names, paths, numbers and times in all
 // of them are made up. The end of the login has only a made-up day, and the real one is a full time.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { delimiter, join } from 'node:path';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Part } from '../src/agent-sessions/parts.js';
 import { newFolder, programFolder, root } from './helpers.js';
@@ -89,6 +89,10 @@ export interface ReceivedByClaude extends ReceivedCall {
   env: Record<string, string>;
 }
 
+/** The variables of the test, without the way to other programs. */
+export const withoutPath = () =>
+  Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() !== 'PATH'));
+
 /** Puts a program called "claude" into a folder for PATH. */
 export function claudeStandIn({
   version = '2.1.358 (Claude Code)',
@@ -125,14 +129,11 @@ else {
 }
 `,
   );
-  // Nothing else can be found, so a test never starts the real one.
-  const path = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => name.toUpperCase() !== 'PATH'),
-  );
   return {
     folder,
     programs,
-    env: { ...path, ...env, PATH: [programs].join(delimiter) } as NodeJS.ProcessEnv,
+    // Nothing else can be found, so a test never starts the real one.
+    env: { ...withoutPath(), ...env, PATH: programs } as NodeJS.ProcessEnv,
     received: () => receivedIn(folder) as ReceivedByClaude[],
   };
 }

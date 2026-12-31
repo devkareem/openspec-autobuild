@@ -51,10 +51,15 @@ export interface PartOfSession {
 export interface SessionRecord {
   number: number;
   agent: string;
+  /** Its version when it worked on this last. Missing when the agent did not tell it. */
+  agentVersion?: string;
   /** The agent's own name for it. */
   id?: string;
-  /** In dollars, as the agent reported it last for the whole session. It is an estimate and not a bill. */
-  cost?: number;
+  /**
+   * In dollars, as the agent reported it last for the whole session. It is an estimate and not a bill.
+   * Null when nobody knows it, because some agents never report it.
+   */
+  cost: number | null;
   /** A part ended without telling its cost, so the real cost is higher. */
   costIsIncomplete?: true;
   /** The files with the complete output of the agent. More than one only when somebody held the first. */
@@ -198,7 +203,14 @@ export class Records {
   }
 
   /** Begins a session, or the next part of one. */
-  begin(purpose: string, agent: string, now: number, session = this.#new(purpose, agent)): PartLog {
+  begin(
+    purpose: string,
+    { name, version }: { name: string; version: string | undefined },
+    now: number,
+    session = this.#new(purpose, name),
+  ): PartLog {
+    // A run can go on with another agent, which does not know this session.
+    if (version !== undefined && session.agent === name) session.agentVersion = version;
     return new PartLog(this, session, purpose, now);
   }
 
@@ -206,7 +218,7 @@ export class Records {
     const number = (this.record.sessions.at(-1)?.number ?? 0) + 1;
     const name = fileName(number, purpose);
     const [logs, steps] = [[`${name}.log`], [`${name}.txt`]];
-    const session = { number, agent, logs, steps, parts: [] };
+    const session: SessionRecord = { number, agent, cost: null, logs, steps, parts: [] };
     this.record.sessions.push(session);
     return session;
   }

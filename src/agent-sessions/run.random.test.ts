@@ -84,6 +84,7 @@ async function live(seed: number): Promise<void> {
   const agent: Agent = {
     name: 'Random agent',
     secrets: {},
+    version: () => Promise.resolve('1.0.0'),
     check: () => Promise.reject(new Error('Nobody checks this one.')),
     start: (task, listener) => open(`s-${truth.sessions.size + 1}`, task, listener),
     continue: (id, task, listener) => open(id, task, listener),
@@ -119,7 +120,7 @@ async function live(seed: number): Promise<void> {
     expect(truth.mostAtOnce, about()).toBeLessThanOrEqual(1);
     if (backup !== undefined || truth.calls === 0) return;
     const record = await kept();
-    const told = record.sessions.map(({ id, cost = 0, parts }) => [id, cost, parts.length]);
+    const told = record.sessions.map(({ id, cost, parts }) => [id, cost ?? 0, parts.length]);
     const real = [...truth.sessions].map(([id, { cost, calls }]) => [id, cost, calls]);
     expect(told, about()).toEqual(real);
     expect(record.sessions.map(({ number }) => number)).toEqual(real.map((_, i) => i + 1));

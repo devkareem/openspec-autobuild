@@ -99,10 +99,12 @@ function reader(task: Task) {
 /** How the program starts the scripted agent. `folder` holds the script and what was received. */
 export const scriptedAdapter = (folder: string, more: Partial<Adapter> = {}): Adapter => ({
   name: 'Scripted agent',
-  secrets: {},
+  env: process.env,
+  version: () => Promise.resolve('1.0.0'),
   check: () =>
     Promise.resolve({
       ...{ name: 'Scripted agent', version: '1.0.0', pays: 'Nobody pays.', cost: undefined },
+      cannot: [],
     }),
   open: ({ folder: cwd, ...task }, sessionId) => ({
     command: {

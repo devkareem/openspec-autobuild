@@ -1,5 +1,6 @@
 import { claude, claudeStandIn, recording } from '../../test/claude-code.js';
 import { itKeepsTheContract, type Scene } from '../../test/agent-contract.js';
+import { codexComplaint, codexPlays, codexRecording, codexStandIn } from '../../test/codex.js';
 import { newFolder } from '../../test/helpers.js';
 import {
   receivedIn,
@@ -10,6 +11,7 @@ import {
 import type { Play } from '../../test/scripted-agent/play.js';
 import { createAgent } from './adapter.js';
 import { claudeCode } from './claude-code.js';
+import { codex } from './codex.js';
 
 const scripted = ({ first = [], says, uses, waits, then = [], end }: Scene): ScriptedCall => [
   ...first,
@@ -64,3 +66,36 @@ itKeepsTheContract('Claude Code', (scenes) => {
   });
   return { agent: claudeCode({ env: stand.env }), ...stand };
 });
+
+const codexFailures = {
+  limit: codexRecording('usage-limit-no-time', 1),
+  'no money': codexRecording('out-of-credits', 1),
+  'lost session': codexComplaint('unknown-session'),
+  refused: codexComplaint('not-signed-in'),
+};
+
+function endOfCodex(end: Scene['end']): Play[] {
+  if (!end) return [];
+  if ('failure' in end)
+    return end.until === undefined ? codexFailures[end.failure] : codexPlays.limit(end.until);
+  return codexPlays.ends(end.data === undefined ? end.text : JSON.stringify(end.data));
+}
+
+itKeepsTheContract(
+  'Codex',
+  (scenes) => {
+    const stand = codexStandIn({
+      calls: scenes.map(({ first = [], says, uses, waits, then = [], end }) => [
+        ...first,
+        ...codexPlays.begins(),
+        ...(waits ? codexPlays.reconnects() : []),
+        ...(says === undefined ? [] : codexPlays.says(says)),
+        ...(uses ? codexPlays.runs(uses.about) : []),
+        ...then,
+        ...endOfCodex(end),
+      ]),
+    });
+    return { agent: codex({ env: stand.env }), ...stand };
+  },
+  { cost: false, wait: false },
+);

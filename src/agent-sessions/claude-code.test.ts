@@ -55,6 +55,8 @@ describe('Claude Code is started', () => {
       ...{ CLAUDECODE: '1', CLAUDE_CODE_CHILD_SESSION: '1', CLAUDE_CODE_SESSION_ID: 'outer' },
       ...{ CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CODE_MESSAGING_TOKEN: 'x', CLAUDE_PID: '1' },
       ...{ AI_AGENT: 'claude', CLAUDE_EFFORT: 'max', CLAUDE_CODE_EXECPATH: 'x' },
+      // Another agent can have started this program too.
+      ...{ CODEX_THREAD_ID: 'outer', CODEX_CI: '1' },
     };
     const own = {
       ...{ CLAUDE_CODE_OAUTH_TOKEN: 'made-up-token', CLAUDE_CONFIG_DIR: newFolder('config') },
@@ -229,7 +231,7 @@ describe('Every way to end early has its kind', () => {
       'limit',
       claude.fails('unknown', 'Oops', { api_error_status: 503 }),
     ],
-    ['a long conversation', 'other', built('invalid_request', 'Prompt is too long')],
+    ['a full context', 'lost session', built('invalid_request', 'Prompt is too long')],
     [
       'its own limit of steps',
       'other',
@@ -308,7 +310,7 @@ describe('The builder is checked before use', () => {
   it('Everything works', async () => {
     const stand = claudeStandIn({ calls: readyCalls() });
     expect(await checked(stand)).toEqual({
-      ...{ name: 'Claude Code', version: '2.1.358', cost: 0.015 },
+      ...{ name: 'Claude Code', version: '2.1.358', cost: 0.015, cannot: [] },
       pays: 'Your own sign-in in Claude Code pays.',
     });
     // One session in two calls, with the smallest model, a limit, and none of the servers of the person.
