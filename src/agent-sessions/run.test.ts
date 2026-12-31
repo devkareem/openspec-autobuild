@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
@@ -22,6 +22,7 @@ import { HOUR, MINUTE } from './clock.js';
 import type { Agent } from './contract.js';
 import { Records } from './records.js';
 import { Run, type RunSettings, type State, stateAsText } from './index.js';
+import { Store } from './store.js';
 
 const done = (cost = 1): ScriptedStep => ({ end: { text: 'Done.', cost } });
 const crash: ScriptedStep[] = [{ complain: 'Error: it broke\n' }, { exit: 1 }];
@@ -50,10 +51,6 @@ function setUp(calls: ScriptedCall[], settings: Partial<RunSettings> = {}, agent
     file: (name: string) => readFileSync(join(all.folder, name), 'utf8'),
   };
 }
-
-const writeBroken = (folder: string, text: string) => {
-  writeFileSync(join(folder, 'sessions.json'), text);
-};
 
 /** Time passes in large steps here, because each one waits for a real look at all programs. */
 const HALF = HOUR / 2;
@@ -229,10 +226,10 @@ describe('A broken session is continued', () => {
     const { message, next } = needsOf(await run.step(review), settings.folder);
     expect(message).toContain('could not be stopped: x (7)');
     expect(next).toContain('again');
-    const running = JSON.parse(
-      readFileSync(join(settings.folder, 'running.json'), 'utf8'),
-    ) as object;
-    expect(running).toEqual({ traces: { system: '', mark: '', programs: [] } });
+    const store = new Store(settings.folder);
+    await store.open();
+    expect(store.read('traces')).toEqual({ system: '', mark: '', programs: [] });
+    store.close();
     expect(readFileSync(join(project, 'a.txt'), 'utf8')).toBe('changed\n');
 
     // The next start makes sure that nothing is left, and compares then.
@@ -264,7 +261,6 @@ describe('A broken session is continued', () => {
       expect(out).toMatch(/^The programs of this computer cannot be listed.*PowerShell/);
       expect(readFileSync(join(folder, 'sessions.txt'), 'utf8')).toMatch(/^Paused .*\nNeeds you:/);
       expect(out).not.toContain('started');
-      expect(existsSync(join(folder, 'running.json'))).toBe(false);
     },
   );
 
@@ -294,6 +290,13 @@ describe('A broken session is continued', () => {
     const run = new Run({ ...settings, agent: broken, secrets: { KEY: 'made-up-key' } });
     const { message } = needsOf(await run.step(step), settings.folder);
     expect(message).toContain('nobody expected: [secret KEY] is not a function');
+    // It does not blame the session, nor say that the program has ended.
+    expect(run.record.sessions[0]).toMatchObject({
+      costIsIncomplete: true,
+      parts: [
+        { outcome: 'other', reason: expect.stringMatching(/^Something else went/) as string },
+      ],
+    });
     // The run is free again.
     expect(await new Run(settings).step(step)).toMatchObject({ outcome: 'done' });
   });
@@ -416,9 +419,9 @@ describe('Every session is recorded', () => {
           number: 1,
           cost: 0.52,
           id: 'session-1',
-          log: '001-build-add-greeting.log',
+          logs: ['001-build-add-greeting.log'],
         },
-        { number: 2, log: '002-review-add-greeting-more.log' },
+        { number: 2, logs: ['002-review-add-greeting-more.log'] },
       ],
     });
     expect(new Run(settings).cost).toBeCloseTo(2.02);
@@ -576,67 +579,41 @@ describe('Every session is recorded', () => {
     expect(received()[1]).toMatchObject({ sessionId: 'session-1' });
   });
 
-  it('or the session stops, and the person learns why', async () => {
-    const { run, step, settings } = setUp([[{ say: 'x' }, { waitFor: 'never' }]]);
-    // As if the disk was full: nobody can write to a folder.
-    mkdirSync(join(settings.folder, '001-build-add-greeting.log'));
-    expect(needsOf(await run.step(step), settings.folder).message).toContain('cannot be written');
-  });
-
-  it('and a broken record is not written over', () => {
-    const { settings } = setUp([]);
-    const part = { purpose: 'x' };
-    const right = {
-      ...{ version: 1, state: { is: 'resting' }, saved: '', worked: 0 },
-      sessions: [{ number: 1, log: 'x', steps: 'x', parts: [part] }],
-    };
-    const [session] = right.sessions;
-    const wrong = [
-      ...['{"version":1,', '[]', 'null'],
-      // Nothing of this may be missing, and nothing may be in another form.
-      ...Object.keys(right).map((key) => JSON.stringify({ ...right, [key]: undefined })),
-      ...[
-        ...Object.keys(session ?? {}).map((key) => ({ ...session, [key]: undefined })),
-        ...[null, { ...session, parts: [{}] }],
-      ].map((one) => JSON.stringify({ ...right, sessions: [one] })),
-    ];
-    const whole = newFolder();
-    writeBroken(whole, JSON.stringify(right));
-    expect(new Run({ ...settings, folder: whole }).record.sessions).toHaveLength(1);
-    for (const text of wrong) {
-      const folder = newFolder();
-      writeBroken(folder, text);
-      expect(() => new Run({ ...settings, folder })).toThrow('cannot be read');
-      expect(readFileSync(join(folder, 'sessions.json'), 'utf8')).toBe(text);
-    }
-  });
-
-  it('nor by a run that was opened before it broke', async () => {
+  it('and nobody goes on when it is broken, gone, or from another version', async () => {
     const { run, settings, step, received, file } = setUp([[done()], [done()], [done()]]);
     await run.step({ ...step, purpose: 'one' });
     // Another program goes on with the run, and the first one knows nothing of that.
     await new Run(settings).step({ ...step, purpose: 'two' });
-    const whole = file('sessions.json');
-    const place = join(settings.folder, 'sessions.json');
+    const place = join(settings.folder, 'run.db');
+    const whole = readFileSync(place);
     const readable = file('sessions.txt');
     const next = { ...step, purpose: 'three' };
-    for (const text of [whole.replace(',', ''), whole.slice(0, 200), '', undefined]) {
-      if (text === undefined) rmSync(place);
-      else writeFileSync(place, text);
+    const wrong: [Buffer | undefined, RegExp][] = [
+      [Buffer.from('something else'.repeat(100)), /cannot be read/],
+      [whole.subarray(0, 5000), /cannot be read|is not there any more/],
+      [Buffer.alloc(0), /is not there any more/],
+      [undefined, /is not there any more/],
+    ];
+    for (const [content, why] of wrong) {
+      if (content === undefined) rmSync(place);
+      else writeFileSync(place, content);
       await expect(run.step(next)).rejects.toMatchObject({
         name: 'Problem',
-        message: `The record of this run in ${place} ${text === undefined ? 'is not there any more' : 'cannot be read'}.`,
+        message: expect.stringMatching(why) as string,
         next: expect.stringContaining('Put back the file from a backup') as string,
       });
-      expect(existsSync(place) ? file('sessions.json') : undefined).toBe(text);
       expect(file('sessions.txt')).toBe(readable);
-      expect(existsSync(join(settings.folder, 'running.json'))).toBe(false);
     }
     expect(received()).toHaveLength(2);
     // The advice helps, and nothing is lost.
     writeFileSync(place, whole);
     expect(await run.step(next)).toMatchObject({ outcome: 'done', session: 3 });
     expect(run.cost).toBe(3);
+    const store = new Store(settings.folder);
+    await store.open();
+    store.write('record', { ...run.record, version: 2 });
+    store.close();
+    await expect(run.step(next)).rejects.toThrow('another version of this program');
   });
 });
 
@@ -653,8 +630,7 @@ describe('What is finished is not lost', () => {
     const spy = vi.spyOn(Records.prototype, 'save').mockImplementation(function (this: Records) {
       real.call(this);
       if (this.folder !== settings.folder || left) return;
-      const text = readFileSync(join(settings.folder, 'sessions.json'), 'utf8');
-      if (text.includes('"answer"')) left = asAfterACrash(settings.folder);
+      if (JSON.stringify(this.record).includes('"answer"')) left = asAfterACrash(settings.folder);
     });
     const schema = { properties: { word: { enum: ['must'] }, text: {} } };
     const asked = { ...step, schema };
@@ -814,9 +790,7 @@ describe('Limits on time and money are kept', () => {
     await waitFor(script, 'agent 2 runs');
     await clock.passUntil(HALF, () => run.record.worked >= 5 * HOUR);
     // What is on the disk now is all that is left when the program ends in this moment.
-    const left = newFolder('left');
-    for (const name of ['sessions.json', 'sessions.txt'])
-      copyFileSync(join(settings.folder, name), join(left, name));
+    const left = asAfterACrash(settings.folder);
     const later = new Run({ ...settings, folder: left });
     expect(later.record.worked).toBeGreaterThan(4.9 * HOUR);
     expect(await later.step({ ...step, purpose: 'another' })).toMatchObject({ outcome: 'failed' });

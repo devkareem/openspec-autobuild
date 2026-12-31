@@ -73,7 +73,7 @@ const some = (names: readonly string[]) =>
     : names.join(', ');
 
 function describe(session: SessionRecord): string[] {
-  const { number, agent, parts, log, steps, setAside = [], onlyRead } = session;
+  const { number, agent, parts, logs, steps, setAside = [], onlyRead } = session;
   const purposes = [...new Set(parts.map(({ purpose }) => purpose))];
   const from = parts[0] ? dayAndTime(parts[0].started) : '';
   const ended = parts.at(-1)?.ended;
@@ -102,16 +102,19 @@ function describe(session: SessionRecord): string[] {
           `   Nobody could look for changes in these, because Git ignores the folder, a link leads there, or the file could not be read: ${some(onlyRead.notLookedInto)}`,
         ]
       : []),
-    `   Full log: ${log}`,
-    `   Each step: ${steps}`,
+    `   Full log: ${logs.join(', ')}`,
+    `   Each step: ${steps.join(', ')}`,
   ];
 }
 
 /** Every session with its purpose, times, cost and log. */
-export function sessionsAsText({ state, sessions }: RunRecord): string {
+export function sessionsAsText({ state, sessions, program }: RunRecord): string {
   const total = sessions.reduce((sum, { cost }) => sum + (cost ?? 0), 0);
   return [
     ...stateAsText(state).split('\n'),
+    ...(program === undefined
+      ? []
+      : [`The program with the number ${program} works on this run now.`]),
     `The agents reported ${dollars(total)} so far. That is their own estimate and not a bill.`,
     ...sessions.flatMap((session) => ['', ...describe(session)]),
   ]

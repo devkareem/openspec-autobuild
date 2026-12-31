@@ -79,18 +79,28 @@ export function copy(from: string, to: string): void {
   }
 }
 
+/** In a program of its own, see below. */
+const COPY = `
+  const { copyFileSync, mkdirSync, readdirSync } = require('node:fs');
+  const { join } = require('node:path');
+  const copy = (from, to) => {
+    mkdirSync(to, { recursive: true });
+    for (const entry of readdirSync(from, { withFileTypes: true })) {
+      const [source, target] = [join(from, entry.name), join(to, entry.name)];
+      if (entry.isDirectory()) copy(source, target);
+      else copyFileSync(source, target);
+    }
+  };
+  copy(process.argv[1], process.argv[2]);`;
+
 /**
  * What is on the disk when the program that works on a run ends in this moment. It is a copy, because the
  * system does not let go of the real one as long as that program is there, and here it is the test itself.
+ * Another program makes it: on Linux, a program loses the lock of a file when it closes that file once more.
  */
 export function asAfterACrash(run: string): string {
   const left = join(newFolder('run'), 'sessions');
-  mkdirSync(left);
-  for (const entry of readdirSync(run, { withFileTypes: true })) {
-    const [from, to] = [join(run, entry.name), join(left, entry.name)];
-    if (entry.isDirectory()) copy(from, to);
-    else if (entry.name !== 'run.lock') copyFileSync(from, to);
-  }
+  execFileSync(process.execPath, ['-e', COPY, run, left], { stdio: 'inherit' });
   return left;
 }
 

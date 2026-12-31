@@ -1,5 +1,6 @@
 import { spawn, type SpawnOptions } from 'node:child_process';
 import { Problem } from '../messages/index.ts';
+import { behindBatchFile } from './find.ts';
 
 export interface Answer {
   code: number | null;
@@ -17,7 +18,8 @@ const FILE = 'OPENSPEC_AUTOBUILD_FILE';
 
 /**
  * Starts a program, waits until it has ended, and gives back what it printed.
- * It gets `input` to read, or nothing at all. One that hangs is stopped after a while.
+ * It gets `input` to read, or nothing at all. One that hangs is stopped after a while. Of a batch file that this
+ * program does not know, only the file itself can be stopped.
  * Windows starts batch files only through its command line, which gives characters such as & and %
  * a meaning of their own. So the path goes there as a variable, and only plain arguments are allowed.
  */
@@ -37,8 +39,10 @@ export async function run(
     windowsHide: true,
     stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
   };
-  const batch = /\.(cmd|bat)$/i.test(file);
-  if (batch) {
+  // What npm and pnpm install is started without the batch file. Otherwise only that one could be stopped, and
+  // not the program behind it.
+  const direct = behindBatchFile(file);
+  if (!direct) {
     const special = args.find((arg) => !/^[\w./:=-]+$/.test(arg));
     if (special !== undefined) throw new Error(`"${special}" cannot be given to a batch file.`);
     if (cwd.startsWith('\\\\'))
@@ -48,13 +52,13 @@ export async function run(
       );
   }
   return new Promise((resolve, reject) => {
-    const child = batch
+    const child = !direct
       ? spawn(`"%${FILE}%" ${args.join(' ')}`, {
           ...options,
           env: { ...env, [FILE]: file },
           shell: true,
         })
-      : spawn(file, args, options);
+      : spawn(direct.file, [...direct.args, ...args], options);
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     child.stdout?.on('data', (chunk: Buffer) => out.push(chunk));

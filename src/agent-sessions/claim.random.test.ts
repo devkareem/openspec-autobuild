@@ -8,6 +8,7 @@ import { soon } from '../../test/clock.js';
 import { newFolder, root } from '../../test/helpers.js';
 import { random } from '../../test/random.js';
 import type { RunRecord } from './records.js';
+import { Store } from './store.js';
 
 /** For longer runs by hand: how many, and where to begin. */
 const COUNT = Number(process.env.LIVES ?? 2);
@@ -76,6 +77,12 @@ describe('Every session is recorded', () => {
   });
 
   it('and nobody ever gets a run that another program has', async () => {
-    for (let i = 0; i < COUNT; i++) await contest('claims', FIRST + i, 60);
+    for (let i = 0; i < COUNT; i++) {
+      const { run, had, about } = await contest('claims', FIRST + i, 60);
+      const store = new Store(run);
+      await store.open();
+      expect(store.read('count'), about).toBe(had.length);
+      store.close();
+    }
   });
 });

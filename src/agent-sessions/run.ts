@@ -9,15 +9,18 @@ import { Interrupted } from './interrupted.js';
 import { allPrograms, notEnded } from './programs.js';
 import { Picture } from './read-only.js';
 import {
+  READABLE,
   Records,
   type Answer,
   type NeedsYou,
+  type PartLog,
   type PartOfSession,
   type RunRecord,
   type SessionRecord,
   type State,
 } from './records.js';
 import { Secrets, wordsOf } from './secrets.js';
+import { Store } from './store.js';
 import { dollars, inHours, sentence, short } from './text.js';
 import { LONGEST_WAIT, watched } from './watch.js';
 
@@ -83,6 +86,15 @@ type Outcome =
   | { outcome: 'failed'; reason: string }
   | { outcome: 'paused'; needsYou: NeedsYou };
 
+/** How one call of the agent ended. */
+interface Called {
+  result: Result;
+  session: SessionRecord;
+  continued: boolean;
+  worked: boolean;
+  waitedTooLong: boolean;
+}
+
 const LOOK_FIRST =
   'Look at the state of the work first, keep what is good, and go on until all of it is done.';
 const goOn = (prompt: string) =>
@@ -95,6 +107,7 @@ export class Run {
   readonly #clock: Clock;
   readonly #secrets: Secrets;
   readonly #records: Records;
+  readonly #store: Store;
   readonly #interrupted: Interrupted;
   readonly #picture: Picture;
   #busy = false;
@@ -106,8 +119,9 @@ export class Run {
     this.#settings = settings;
     this.#clock = settings.clock ?? realClock;
     this.#secrets = new Secrets({ ...settings.agent.secrets, ...settings.secrets });
-    this.#records = new Records(settings.folder, () => this.#clock.now());
-    this.#interrupted = new Interrupted(settings.folder);
+    this.#store = new Store(settings.folder);
+    this.#records = new Records(settings.folder, this.#store, () => this.#clock.now());
+    this.#interrupted = new Interrupted(this.#store);
     this.#picture = new Picture(settings.folder);
   }
 
@@ -129,14 +143,21 @@ export class Run {
     this.#busy = true;
     try {
       // For as long as the step lasts, also while it only waits, nobody else works on this run.
-      await this.#interrupted.claim();
+      if (!(await this.#store.open()))
+        throw new Problem(
+          'This run is already going on in another program.',
+          `Wait until it is done, or end that program first. Its number is in ${join(this.#settings.folder, READABLE)}.`,
+        );
       try {
-        // Nothing is written before the record was read. What is in the memory can be old, and would replace
-        // what others have written since.
-        this.#records.goOn();
-        return await this.#ours(this.#withoutSecrets(asked));
+        // What is in the memory can be old, and would replace what others have written since.
+        this.#records.load();
+        const result = await this.#ours(this.#withoutSecrets(asked));
+        // The last state should not stay unseen because somebody was just reading.
+        for (let tries = 0; tries < 20 && !this.#records.show(); tries++)
+          await this.#clock.sleep(SECOND / 4);
+        return result;
       } finally {
-        this.#interrupted.release();
+        this.#store.close();
       }
     } catch (error) {
       const { message, next } = this.#whatToDo(error);
@@ -163,8 +184,7 @@ export class Run {
           'Name the folder of the project.',
         );
       const outcome = await this.#step(step, came);
-      if (outcome.outcome === 'done') delete this.#lastPart(step.purpose)?.answer;
-      if (outcome.outcome !== 'paused') this.#show({ is: 'resting' });
+      if (outcome.outcome !== 'paused') this.#rest(step);
       return { ...came, ...outcome };
     } catch (error) {
       const needsYou = this.#whatToDo(error);
@@ -173,11 +193,27 @@ export class Run {
     }
   }
 
+  /**
+   * The step is over. Its answer goes out of the record in the same moment, because now somebody gets it. If
+   * that cannot be written, it stays there.
+   */
+  #rest(step: Step): void {
+    const part = this.#lastPart(step.purpose);
+    const { answer } = part ?? {};
+    delete part?.answer;
+    try {
+      this.#show({ is: 'resting' });
+    } catch (error) {
+      if (part && answer) part.answer = answer;
+      throw error;
+    }
+  }
+
   async #step(step: Step, came: Came): Promise<Outcome> {
     if (step.session !== undefined && !this.#sessionOf(step.session))
       throw new Problem(
         `This run has no session with the number ${step.session}, so it cannot go on with this step.`,
-        `The sessions of this run are in ${join(this.#settings.folder, 'sessions.txt')}.`,
+        `The sessions of this run are in ${join(this.#settings.folder, READABLE)}.`,
       );
     // What an interrupted session changed comes first, because it changes what is there.
     const late = this.#picture.purpose;
@@ -321,26 +357,25 @@ export class Run {
   }
 
   /** Starts a session or continues one, and follows it to its end. */
-  async #call(
-    step: Step,
-    earlier: SessionRecord | undefined,
-  ): Promise<{
-    result: Result;
-    session: SessionRecord;
-    continued: boolean;
-    worked: boolean;
-    waitedTooLong: boolean;
-  }> {
+  async #call(step: Step, earlier: SessionRecord | undefined): Promise<Called> {
+    const log = this.#begin(step, earlier);
+    try {
+      return await this.#follow(step, earlier?.id, log);
+    } finally {
+      log.close(this.#clock.now());
+    }
+  }
+
+  async #follow(step: Step, id: string | undefined, log: PartLog): Promise<Called> {
     const { agent, limits = {}, onStep } = this.#settings;
     const now = () => this.#clock.now();
     const working: State = { is: 'working', since: iso(now()), purpose: step.purpose };
-    const log = this.#records.begin(step.purpose, agent.name, now(), earlier);
     this.#show(working);
 
     const running: { session?: Session } = {};
     let worked = false;
     let notWritten: unknown;
-    /** A full disk must not end the program in the middle of a session. */
+    /** Nobody can hold these files, so this only fails when the disk is full or gone. */
     const write = (work: () => void) => {
       if (notWritten !== undefined) return;
       try {
@@ -366,7 +401,6 @@ export class Run {
       },
     };
     const budget = limits.dollars === undefined ? {} : { budget: limits.dollars - this.cost };
-    const { id } = earlier ?? {};
     const watchedSession = watched(
       (all) => {
         const task: Task = { ...step, ...budget };
@@ -381,6 +415,7 @@ export class Run {
           write(() => {
             this.#interrupted.runs(session.traces);
             this.#saveNowAndThen(SAVE_WHILE_WORKING);
+            this.#records.show();
           });
           return this.#limitReached() && 'The time limit of the run was reached.';
         },
@@ -406,24 +441,39 @@ export class Run {
       this.#interrupted.runs(session.traces);
     });
     const result = this.#shownResult(await session.result, step.schema);
+    this.#count();
+    log.knownAs(session.id);
+    log.end(result, now());
+    // Only when everything of the session has ended, its programs do not matter any more.
+    if (result.unsure === undefined) this.#interrupted.ended();
+    else this.#interrupted.leaves(session.traces);
     write(() => {
-      // Only when everything of the session has ended, its programs do not matter any more.
-      if (result.unsure === undefined) this.#interrupted.runs();
-      else this.#interrupted.leaves(session.traces);
-      this.#count();
-      log.knownAs(session.id);
-      log.end(result, now());
+      log.lastSteps(result, now());
     });
     if (result.unsure !== undefined) throw notEnded(result.unsure);
-    if (notWritten !== undefined)
-      throw new Problem(
-        `The record of this run in ${this.#settings.folder} cannot be written: ${notWritten instanceof Error ? notWritten.message : 'unknown error'}`,
-        'Make sure that there is room on the disk, and start the run again. It goes on where it stopped.',
-      );
+    if (notWritten !== undefined) throw this.#cannotWrite(notWritten);
     return {
       ...{ result, session: log.session, continued: id !== undefined, worked },
       waitedTooLong: watchedSession.waitedTooLong(),
     };
+  }
+
+  #begin(step: Step, earlier: SessionRecord | undefined): PartLog {
+    try {
+      const { name } = this.#settings.agent;
+      return this.#records.begin(step.purpose, name, this.#clock.now(), earlier);
+    } catch (error) {
+      throw this.#cannotWrite(error);
+    }
+  }
+
+  #cannotWrite(error: unknown): Problem {
+    if (error instanceof Problem) return error;
+    const why = error instanceof Error ? error.message : String(error);
+    return new Problem(
+      `The logs of this run in ${this.#settings.folder} cannot be written: ${why}`,
+      'Make sure that there is room on the disk, and that this program may write into that folder. Then start the run again. It goes on where it stopped.',
+    );
   }
 
   #shownEvent(event: AgentEvent): AgentEvent {
@@ -464,7 +514,7 @@ export class Run {
   ): Promise<void> {
     const session = this.#last(purpose);
     const clean = (names: string[]) => names.map((name) => this.#secrets.clean(name));
-    const start = session?.log.replace(/\.log$/, '') ?? 'session';
+    const start = session?.logs[0]?.replace(/\.log$/, '') ?? 'session';
     let isWhole = false;
     try {
       const rest = await this.#picture.compare(
@@ -513,7 +563,9 @@ export class Run {
 
   #show(state: State): void {
     this.#count();
-    this.#records.record.state = state;
+    const { record } = this.#records;
+    record.state = state;
+    if (state.is === 'resting' || state.is === 'paused') delete record.program;
     this.#records.save();
     this.#settings.onState?.(state);
   }
@@ -540,6 +592,7 @@ export class Run {
       const left = time - this.#clock.now();
       if (left <= 0) return true;
       this.#saveNowAndThen(SAVE_WHILE_WAITING);
+      this.#records.show();
       await this.#clock.sleep(Math.min(left, MINUTE));
     }
   }

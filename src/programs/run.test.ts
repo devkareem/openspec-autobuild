@@ -46,9 +46,20 @@ it('gives the program something to read, or nothing at all', async () => {
 
 it('refuses what the command line of Windows would change', async () => {
   const settings = { cwd: newFolder() };
-  await expect(run('x.cmd', ['a & b'], settings)).rejects.toThrow('cannot be given');
-  await expect(run('x.cmd', ['%PATH%'], settings)).rejects.toThrow('cannot be given');
-  await expect(run('x.cmd', [], { cwd: '\\\\server\\share' })).rejects.toThrow('network folder');
+  // Nobody knows what this one starts, so it needs the command line.
+  const file = join(newFolder(), 'x.cmd');
+  put(file, '@echo %*\r\n');
+  await expect(run(file, ['a & b'], settings)).rejects.toThrow('cannot be given');
+  await expect(run(file, ['%PATH%'], settings)).rejects.toThrow('cannot be given');
+  await expect(run(file, [], { cwd: '\\\\server\\share' })).rejects.toThrow('network folder');
+});
+
+it('starts what npm has installed directly, so that every text arrives as it is', async () => {
+  const say = 'console.log(JSON.stringify(process.argv.slice(2)));';
+  const file = join(programFolder('say', say), nameOf('say'));
+  const args = ['a & b', '%PATH%', '"x" ^', 'é 計', ''];
+  const { out } = await run(file, args, { cwd: newFolder() });
+  expect(JSON.parse(out)).toEqual(args);
 });
 
 // Node prints the place in the code first, and the reason some lines later. These are real crashes.
@@ -91,15 +102,16 @@ describe('A program that hangs', () => {
     // The second one goes on for some seconds and has the same output.
     const second = `setTimeout(() => {}, 5000)`;
     const first = `
-      const { spawn } = require('node:child_process');
+      import { spawn } from 'node:child_process';
+      import { appendFileSync } from 'node:fs';
       const options = { stdio: 'inherit', detached: true, windowsHide: true };
       spawn(process.execPath, ['-e', ${JSON.stringify(second)}], options).unref();
-      setInterval(() => require('node:fs').appendFileSync('alive', '.'), 50);
+      setInterval(() => appendFileSync('alive', '.'), 50);
       setTimeout(() => process.exit(), 600000);`;
-    const line = `This program gave no answer for 1 seconds: ${process.execPath} -e `;
-    await expect(
-      run(process.execPath, ['-e', first], { cwd, longest: 1000 }),
-    ).rejects.toMatchObject({
+    // As npm installs it. On Windows, that is a batch file, and it is the program behind it that hangs.
+    const file = join(programFolder('hangs', first), nameOf('hangs'));
+    const line = `This program gave no answer for 1 seconds: ${file} --version`;
+    await expect(run(file, ['--version'], { cwd, longest: 1000 })).rejects.toMatchObject({
       ...{ name: 'Problem', message: expect.stringContaining(line) as string },
       next: 'Start it yourself in the same folder, and see what stops it. Then try again.',
     });

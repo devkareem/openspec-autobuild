@@ -1,6 +1,5 @@
 // These change a class for the whole test program, so they have a file of their own.
 import { ChildProcess } from 'node:child_process';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { newFolder } from '../../test/helpers.js';
@@ -10,6 +9,8 @@ import { give, waitFor } from '../../test/scripted-agent/play.js';
 import { createAgent } from './adapter.js';
 import { ProgramTree, thisSystem } from './programs.js';
 import { Run } from './run.js';
+import { Growing } from './shown.js';
+import { Store } from './store.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -49,7 +50,10 @@ describe('A session whose programs may still be there has not ended', { concurre
     writeScript(script, [[{ end: { text: 'Done.', cost: 1 } }]]);
     const folder = newFolder('run');
     const traces = { system: thisSystem(), mark: 'made-up', programs: [] };
-    writeFileSync(join(folder, 'running.json'), JSON.stringify({ program: 0, traces }));
+    const store = new Store(folder);
+    await store.open();
+    store.write('traces', traces);
+    store.close();
     const run = new Run({ agent: createAgent(scriptedAdapter(script)), folder });
     const step = { purpose: 'build', prompt: 'x', folder: newFolder() };
     const spy = vi.spyOn(ProgramTree, 'stopLeft').mockResolvedValue([left]);
@@ -57,32 +61,17 @@ describe('A session whose programs may still be there has not ended', { concurre
       const { message } = needsOf(await run.step(step), folder);
       expect(message).toContain('some of its programs could not be stopped: 7 (made-up)');
       // The next start still knows where to look.
-      expect(JSON.parse(readFileSync(join(folder, 'running.json'), 'utf8'))).toEqual({
-        program: process.pid,
-        traces,
-      });
+      await store.open();
+      expect(store.read('traces')).toEqual(traces);
+      store.close();
     }
     expect(receivedIn(script)).toEqual([]);
     spy.mockRestore();
-    expect(await run.step(step)).toMatchObject({ outcome: 'done' });
-  });
-
-  it('also when nobody can read what an interrupted session left', async () => {
-    const script = newFolder('script');
-    writeScript(script, [[{ end: { text: 'Done.', cost: 1 } }]]);
-    const folder = newFolder('run');
-    const file = join(folder, 'running.json');
-    writeFileSync(file, '{"half":');
-    const run = new Run({ agent: createAgent(scriptedAdapter(script)), folder });
-    const step = { purpose: 'build', prompt: 'x', folder: newFolder() };
-    for (let start = 1; start <= 2; start++) {
-      const { message, next } = needsOf(await run.step(step), folder);
-      expect(message).toContain('running.json cannot be read');
-      expect(next).toContain('Then delete the file.');
-      expect(readFileSync(file, 'utf8')).toBe('{"half":');
-    }
-    expect(receivedIn(script)).toEqual([]);
-    rmSync(file);
+    // As soon as they are gone, nobody looks for them again, also when nothing else works yet.
+    needsOf(await run.step({ ...step, folder: join(step.folder, 'gone') }), folder);
+    await store.open();
+    expect(store.read('traces')).toBeUndefined();
+    store.close();
     expect(await run.step(step)).toMatchObject({ outcome: 'done' });
   });
 
@@ -118,5 +107,79 @@ describe('A session whose programs may still be there has not ended', { concurre
       reason: 'Nobody could follow what it starts, so it did not get its task.',
     });
     expect(receivedIn(script)).toEqual([]);
+  });
+});
+
+/** The last writing of a step that is done. */
+const isAtRest = (value: unknown) =>
+  value !== undefined && JSON.stringify(value).includes('"is":"resting"');
+
+describe('The logs cannot be written, because the disk is full', { concurrent: false }, () => {
+  it.each([
+    ['in the middle of the session', '  I work.\n', 'other'],
+    ['only at its end', '--- It is done.\n', 'done'],
+  ])('%s, and the person learns why', async (_, last, outcome) => {
+    const script = newFolder('script');
+    const done = { end: { text: 'Done.', cost: 1 } };
+    const isEnd = outcome === 'done';
+    writeScript(script, [[{ say: 'I work.' }, isEnd ? done : { waitFor: 'never' }], [done]]);
+    const folder = join(newFolder('run'), 'sessions');
+    const run = () => new Run({ agent: createAgent(scriptedAdapter(script)), folder });
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- It is called with its object below.
+    const real = Growing.prototype.add;
+    vi.spyOn(Growing.prototype, 'add').mockImplementation(function (this: Growing, text) {
+      if (text.endsWith(last)) throw new Error('ENOSPC: no space left on device, write');
+      real.call(this, text);
+    });
+    const step = { purpose: 'build', prompt: 'x', folder: newFolder() };
+    const first = run();
+    const { message, next } = needsOf(await first.step(step), folder);
+    vi.restoreAllMocks();
+    expect(message).toBe(
+      `The logs of this run in ${folder} cannot be written: ENOSPC: no space left on device, write.`,
+    );
+    expect(next).toContain('there is room on the disk');
+    // It says how the session ended, and blames nothing else.
+    const [part] = first.record.sessions[0]?.parts ?? [];
+    expect(part).toMatchObject({ outcome, ended: expect.any(String) as string });
+    if (!isEnd) expect(part?.reason).toBe('Its log could not be written.');
+    // What was finished is not asked for again.
+    expect(await run().step(step)).toMatchObject({ outcome: 'done', session: 1, text: 'Done.' });
+    expect(receivedIn(script)).toHaveLength(isEnd ? 1 : 2);
+  });
+
+  it('nor the record at the very end, and then the answer stays for the next start', async () => {
+    const script = newFolder('script');
+    writeScript(script, [[{ end: { text: 'Done.', cost: 1 } }]]);
+    const folder = join(newFolder('run'), 'sessions');
+    const run = () => new Run({ agent: createAgent(scriptedAdapter(script)), folder });
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- It is called with its object below.
+    const real = Store.prototype.write;
+    let isFull = false;
+    vi.spyOn(Store.prototype, 'write').mockImplementation(function (this: Store, name, value) {
+      isFull ||= isAtRest(value) && receivedIn(script).length > 0;
+      if (isFull && !isRepaired) throw new Error('database or disk is full');
+      real.call(this, name, value);
+    });
+    let isRepaired = false;
+    const step = { purpose: 'build', prompt: 'x', folder: newFolder() };
+    await expect(run().step(step)).rejects.toThrow('database or disk is full');
+    isRepaired = true;
+    expect(await run().step(step)).toMatchObject({ outcome: 'done', session: 1, text: 'Done.' });
+    expect(receivedIn(script)).toHaveLength(1);
+    // The same when only the last writing fails, and the pause after it does not.
+    isFull = isRepaired = false;
+    let tries = 0;
+    vi.restoreAllMocks();
+    vi.spyOn(Store.prototype, 'write').mockImplementation(function (this: Store, name, value) {
+      if (isAtRest(value) && receivedIn(script).length === 2 && ++tries === 1)
+        throw new Error('held for a moment');
+      real.call(this, name, value);
+    });
+    writeScript(script, [[], [{ end: { text: 'Second.', cost: 2 } }]]);
+    const other = { ...step, purpose: 'other' };
+    expect(needsOf(await run().step(other), folder).message).toContain('held for a moment');
+    expect(await run().step(other)).toMatchObject({ outcome: 'done', text: 'Second.' });
+    expect(receivedIn(script)).toHaveLength(2);
   });
 });

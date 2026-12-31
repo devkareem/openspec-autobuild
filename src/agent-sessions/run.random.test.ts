@@ -1,8 +1,8 @@
 // The life of a run in random order: steps that end in every way, programs that end in the middle, several
-// programs on one run, projects in which nothing can be changed for a while, and people who change the record by
-// hand. The model is only what the agent itself saw: which sessions there were, how often each was called,
+// programs on one run, projects in which nothing can be changed for a while, files that somebody keeps from being
+// written, and a record that is broken or gone. The model is only what the agent itself saw: which sessions there were, how often each was called,
 // what it had cost, and which answers nobody has got yet.
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { soon, TestClock } from '../../test/clock.js';
@@ -11,6 +11,8 @@ import { random } from '../../test/random.js';
 import type { Agent, Failure, Listener, Result, Session, Task } from './contract.js';
 import type { RunRecord } from './records.js';
 import { Run } from './run.js';
+import { Store } from './store.js';
+import { sessionsAsText } from './text.js';
 import { Folder } from './tree.js';
 
 type Ending = 'done' | Failure | 'the program ends';
@@ -94,31 +96,48 @@ async function live(seed: number): Promise<void> {
     });
   let runs = [newRun()];
   /** The record as it was, while it is broken or gone. */
-  let backup: string | undefined;
-  const readIf = (name: string) => (existsSync(at(name)) ? readFileSync(at(name), 'utf8') : '');
+  let backup: Buffer | undefined;
+  const readIf = (name: string) => (existsSync(at(name)) ? readFileSync(at(name), 'latin1') : '');
+  /** What the run knows itself, and not what it shows. */
+  const kept = async (): Promise<RunRecord> => {
+    const store = new Store(folder);
+    expect(await store.open(), about()).toBe(true);
+    try {
+      return store.read('record') as RunRecord;
+    } finally {
+      store.close();
+    }
+  };
+  /** Nobody can write to what others read. Windows does that when somebody reads in a certain way. */
+  const setRights = (mode: number) => {
+    for (const name of existsSync(folder) ? readdirSync(folder) : [])
+      if (/\.(json|txt|log)$/.test(name)) chmodSync(at(name), mode);
+  };
 
   /** What is on the disk now is what really happened. */
-  const check = () => {
+  const check = async () => {
     expect(truth.mostAtOnce, about()).toBeLessThanOrEqual(1);
     if (backup !== undefined || truth.calls === 0) return;
-    const record = JSON.parse(readIf('sessions.json')) as RunRecord;
+    const record = await kept();
     const told = record.sessions.map(({ id, cost = 0, parts }) => [id, cost, parts.length]);
     const real = [...truth.sessions].map(([id, { cost, calls }]) => [id, cost, calls]);
     expect(told, about()).toEqual(real);
     expect(record.sessions.map(({ number }) => number)).toEqual(real.map((_, i) => i + 1));
-    expect(new Set(record.sessions.map(({ log }) => log)).size, about()).toBe(real.length);
+    const logs = record.sessions.flatMap((session) => session.logs);
+    expect(new Set(logs).size, about()).toBe(logs.length);
+    for (const name of logs) expect(existsSync(at(name)), about()).toBe(true);
   };
 
   const step = async () => {
     const most = r.whole(5) === 0 ? r.whole(6) : undefined;
-    const run = most === undefined ? r.pick(runs) : newRunOrNone(most);
-    if (!run) return;
-    const isOver = most !== undefined && run.cost >= most;
+    const run = most === undefined ? r.pick(runs) : newRun(most);
+    const spent = [...truth.sessions.values()].reduce((sum, { cost }) => sum + cost, 0);
+    const isOver = most !== undefined && spent >= most;
     const purpose = r.pick(['one', 'two', 'three']);
     const readOnly = r.whole(2) === 0;
     const asked = { purpose, prompt: `do ${purpose}`, folder: project, readOnly };
     done.push(`${purpose}${readOnly ? ' reads' : ''}`);
-    const files = () => ['sessions.json', 'sessions.txt', 'running.json'].map(readIf);
+    const files = () => ['run.db', 'sessions.json', 'sessions.txt'].map(readIf);
     const [calls, before] = [truth.calls, files()];
     const waiting = truth.answers.get(purpose);
     // Sometimes a second program wants the same run in the same moment.
@@ -127,6 +146,12 @@ async function live(seed: number): Promise<void> {
     if (isHeld) {
       done.push('held');
       held.add(project);
+    }
+    // Somebody reads all files in a way that keeps the program from writing them.
+    const isKeptFromWriting = r.whole(4) === 0;
+    if (isKeptFromWriting) {
+      done.push('no writing');
+      setRights(0o444);
     }
     const results = [run, ...(other && other !== run ? [other] : [])].map((one) =>
       one.step(asked).then(
@@ -147,7 +172,7 @@ async function live(seed: number): Promise<void> {
     const endsLater = isHeld && r.whole(2) === 0 && results.length === 1 && backup === undefined;
     const isAnswered = () => {
       const answer = truth.answers.get(purpose);
-      return answer !== undefined && readIf('sessions.json').includes(`"${answer}"`);
+      return answer !== undefined && JSON.stringify(run.record).includes(`"${answer}"`);
     };
     while (ended === undefined && !truth.isCrashed && !(endsLater && isAnswered())) await soon();
     if (ended === undefined) {
@@ -175,10 +200,14 @@ async function live(seed: number): Promise<void> {
     const outcomes = ended.filter((text) => !text.includes('already going on'));
     expect(outcomes.length, `${about()}: ${ended.join()}`).toBeGreaterThan(0);
     for (const text of outcomes) expect(text, about()).toMatch(/^(done answer \d+|failed|paused)$/);
-    const { state } = JSON.parse(readIf('sessions.json')) as RunRecord;
-    expect(['resting', 'paused'], about()).toContain(state.is);
-    expect(readIf('sessions.txt').includes('Needs you:'), about()).toBe(state.is === 'paused');
-    expect(existsSync(at('running.json')), about()).toBe(false);
+    const record = await kept();
+    const { state, program } = record;
+    expect([['resting', 'paused'].includes(state.is), program], about()).toEqual([true, undefined]);
+    // What others read is exactly that, unless somebody has kept it from being written.
+    if (!isKeptFromWriting) {
+      expect(readIf('sessions.txt'), about()).toBe(`${sessionsAsText(record)}\n`);
+      expect(JSON.parse(readIf('sessions.json')), about()).toEqual(record);
+    }
     // With two programs, it is open which of them came first.
     if (ended.length === 1) {
       const [outcome = ''] = outcomes;
@@ -195,35 +224,30 @@ async function live(seed: number): Promise<void> {
     expect(existsSync(at('before')), about()).toBe(false);
   };
 
-  /** Nobody can open a run whose record is broken. */
-  const newRunOrNone = (dollars?: number) => {
-    if (backup === undefined) return newRun(dollars);
-    expect(() => newRun(dollars), about()).toThrow(/cannot be read|not there any more/);
-    return undefined;
-  };
-
   for (let i = 0; i < 14; i++) {
     const deed = r.whole(10);
     if (deed === 0) {
       done.push('open');
-      const run = newRunOrNone();
-      if (run) runs.push(run);
+      runs.push(newRun());
     } else if (deed === 1 && backup === undefined && truth.calls > 0) {
-      backup = readIf('sessions.json');
-      const how = r.pick(['cut', 'comma', 'gone', 'empty']);
+      backup = readFileSync(at('run.db'));
+      const how = r.pick(['cut', 'other content', 'gone', 'empty']);
       done.push(how);
-      if (how === 'gone') rmSync(at('sessions.json'));
-      else {
-        const cut = backup.slice(0, r.whole(backup.length - 3));
-        const text = { cut, comma: backup.replace(',', ''), empty: '' }[how] ?? '';
-        writeFileSync(at('sessions.json'), text);
-      }
+      const cut = backup.subarray(0, r.whole(backup.length - 1));
+      const content = { cut, 'other content': Buffer.alloc(3000, 'x'), empty: Buffer.alloc(0) }[
+        how
+      ];
+      if (content) writeFileSync(at('run.db'), content);
+      else rmSync(at('run.db'));
     } else if (deed === 2 && backup !== undefined) {
       done.push('repair');
-      writeFileSync(at('sessions.json'), backup);
+      writeFileSync(at('run.db'), backup);
       backup = undefined;
-    } else await step();
-    check();
+    } else {
+      await step();
+      setRights(0o644);
+    }
+    await check();
   }
 }
 

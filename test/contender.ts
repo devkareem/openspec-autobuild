@@ -14,9 +14,9 @@ const [what, folder = '', project = '', log = '', seed = '', rounds = ''] = proc
 const compiled = (name: string) =>
   pathToFileURL(join(import.meta.dirname, '../dist/agent-sessions', name)).href;
 const { Run } = (await import(compiled('run.js'))) as typeof import('../src/agent-sessions/run.ts');
-const { Interrupted } = (await import(
-  compiled('interrupted.js')
-)) as typeof import('../src/agent-sessions/interrupted.ts');
+const { Store } = (await import(
+  compiled('store.js')
+)) as typeof import('../src/agent-sessions/store.ts');
 
 const r = random(Number(seed));
 const note = (text: string) => {
@@ -68,15 +68,24 @@ async function doStep(round: number): Promise<void> {
   note(`${outcome} ${process.pid}`);
 }
 
+/** Counts in the run, so that it shows when something of it gets lost. */
 async function doClaim(round: number): Promise<void> {
-  const interrupted = new Interrupted(folder);
-  await interrupted.claim();
+  const store = new Store(folder);
+  if (!(await store.open())) {
+    note('refused');
+    return;
+  }
   note(`begin ${process.pid}-${round}`);
+  const count = Number(store.read('count') ?? 0);
   await sleep(r.whole(3));
+  store.write('count', count + 1);
+  // The program can end here, and the system lets go of the run then.
+  if (r.whole(50) === 0) {
+    note(`crash ${process.pid}-${round}`);
+    process.kill(process.pid, 'SIGKILL');
+  }
   note(`end ${process.pid}-${round}`);
-  // As if a session was interrupted, so that the next one finds something to tidy up.
-  if (r.whole(4)) interrupted.leaves({ system: 'another one', mark: '', programs: [] });
-  interrupted.release();
+  store.close();
 }
 
 note('ready');

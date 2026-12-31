@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { soon, TestClock } from '../../test/clock.js';
-import { commitAll, git, newFolder, put, root } from '../../test/helpers.js';
+import { asAfterACrash, commitAll, git, newFolder, put, root } from '../../test/helpers.js';
 import { needsOf } from '../../test/reviewer.js';
 import { spokeAs, stillRunning } from '../../test/running.js';
 import {
@@ -18,6 +18,7 @@ import { createAgent } from './adapter.js';
 import { thisSystem, type Traces } from './programs.js';
 import type { RunRecord } from './records.js';
 import { Run, type Step } from './run.js';
+import { Store } from './store.js';
 
 const done: ScriptedCall = [{ end: { text: 'Done.', cost: 1 } }];
 
@@ -55,15 +56,28 @@ async function interrupt(
   await ended;
 }
 
+/** What the program has written down about its session so far. Only a copy, because it has the run. */
+async function tracesIn(folder: string): Promise<Traces | undefined> {
+  const store = new Store(asAfterACrash(folder));
+  try {
+    await store.open();
+    return store.read('traces') as Traces | undefined;
+  } catch {
+    // It was just writing.
+    return undefined;
+  } finally {
+    store.close();
+  }
+}
+
 /** The program held on to the agent after this one was started, and nobody has looked at all programs yet. */
 const isHeldAfter =
   ({ script, folder }: Setup, name: string) =>
   async () => {
     const { at } = await spokeAs(script, name);
-    const running = readFileSync(join(folder, 'running.json'), 'utf8');
-    if (process.platform === 'linux') return true;
-    const { traces } = JSON.parse(running) as { traces: Traces };
-    return (traces.first?.heldUntil ?? 0) > at;
+    const traces = await tracesIn(folder);
+    if (process.platform === 'linux') return traces !== undefined;
+    return (traces?.first?.heldUntil ?? 0) > at;
   };
 
 /** The program has written down that this one belongs to the session. */
@@ -71,8 +85,7 @@ const isKnown =
   ({ script, folder }: Setup, name: string) =>
   async () => {
     const { pid } = await spokeAs(script, name);
-    const file = join(folder, 'running.json');
-    return existsSync(file) && readFileSync(file, 'utf8').includes(`"pid":${pid},`);
+    return (await tracesIn(folder))?.programs.some((program) => program.pid === pid) === true;
   };
 
 describe('A broken session is continued', () => {
@@ -122,10 +135,10 @@ describe('A broken session is continued', () => {
     await interrupt(setup, isHeldAfter(setup, 'server'), 'without a group');
     expect(await stillRunning(script, 'server')).toBe(true);
     // As if nobody had looked at all programs in time.
-    const file = join(folder, 'running.json');
-    const running = JSON.parse(readFileSync(file, 'utf8')) as { traces: Traces };
-    running.traces.programs = [];
-    writeFileSync(file, JSON.stringify(running));
+    const store = new Store(folder);
+    await store.open();
+    store.write('traces', { ...(store.read('traces') as Traces), programs: [] });
+    store.close();
     expect(await open().step(step)).toMatchObject({ outcome: 'done', session: 1 });
     expect(await stillRunning(script, 'server')).toBe(false);
   });
@@ -138,14 +151,16 @@ describe('A broken session is continued', () => {
     await expect(open().step(step)).rejects.toMatchObject({
       name: 'Problem',
       message: 'This run is already going on in another program.',
-      next: `Wait until it is done, or end that program first. Its number is in ${join(folder, 'running.json')}.`,
+      next: `Wait until it is done, or end that program first. Its number is in ${join(folder, 'sessions.txt')}.`,
     });
-    const running = readFileSync(join(folder, 'running.json'), 'utf8');
-    expect(JSON.parse(running)).toMatchObject({ program: process.pid });
+    const text = () => readFileSync(join(folder, 'sessions.txt'), 'utf8');
+    const line = `The program with the number ${process.pid} works on this run now.`;
+    expect(text()).toContain(line);
     expect(await stillRunning(script, 'agent 1')).toBe(true);
     give(script, 'go on');
     expect(await result).toMatchObject({ outcome: 'done' });
     expect(received()).toHaveLength(1);
+    expect(text()).not.toContain(line);
   });
 
   it.each<[string, ScriptedCall]>([
@@ -193,10 +208,12 @@ describe('A broken session is continued', () => {
       ...{ system: thisSystem(), mark: 'made up' },
       programs: [{ pid, started: 1, parent: 1, name: 'node', seen: before }],
     };
-    writeFileSync(join(folder, 'running.json'), JSON.stringify({ program: pid, traces }));
+    const store = new Store(folder);
+    await store.open();
+    store.write('traces', traces);
+    store.close();
     expect(await open().step(step)).toMatchObject({ outcome: 'done' });
     expect(await stillRunning(script, 'stranger')).toBe(true);
-    expect(existsSync(join(folder, 'running.json'))).toBe(false);
     give(script, 'stranger may end');
     await once(stranger, 'exit');
   });
