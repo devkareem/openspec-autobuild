@@ -45,32 +45,47 @@ const words = (tasks) =>
 
 export const NAMES = join(HOME, 'private-names.txt');
 
-/** The owner's private names. Without the list nothing can be checked, so that is an error. */
+/**
+ * The owner's private names. Without the list nothing can be checked, so that is an error.
+ * A line such as "public: some-account" names a word that everybody may see, although a private
+ * name is inside of it.
+ */
 export function privateNames() {
   if (!existsSync(NAMES))
     throw new Error(`${NAMES} is missing. Write one private name on each line, then start again.`);
-  return readFileSync(NAMES, 'utf8')
+  const lines = readFileSync(NAMES, 'utf8')
     .split(/\r?\n/)
-    .map((l) => l.trim())
+    .map((l) => l.trim().toLowerCase())
     .filter((l) => l && !l.startsWith('#'));
+  const open = lines.filter((l) => l.startsWith('public:')).map((l) => l.slice(7).trim());
+  return {
+    names: lines.filter((l) => !l.startsWith('public:')),
+    /** Whether the text still has a private name when the public words are taken out of it. */
+    isIn(text) {
+      const rest = open
+        .filter(Boolean)
+        .reduce((left, word) => left.replaceAll(word, '\0'), text.toLowerCase());
+      return this.names.some((n) => rest.includes(n));
+    },
+  };
 }
 
 /** Every place in the staged files, and in their names, that holds a private name. */
 function findPrivate() {
-  const names = privateNames();
-  if (!names.length) return [];
+  const list = privateNames();
+  if (!list.names.length) return [];
   const r = spawnSync(
     'git',
-    ['grep', '--cached', '-I', '-i', '-n', '-F', ...names.flatMap((n) => ['-e', n])],
+    ['grep', '--cached', '-I', '-i', '-n', '-F', ...list.names.flatMap((n) => ['-e', n])],
     { encoding: 'utf8', maxBuffer: 1 << 28, windowsHide: true },
   );
   const paths = git('ls-files', '--cached')
     .split('\n')
-    .filter((p) => names.some((n) => p.toLowerCase().includes(n.toLowerCase())));
+    .filter((p) => list.isIn(p));
   return [
     ...r.stdout
       .split('\n')
-      .filter(Boolean)
+      .filter((l) => l && list.isIn(l))
       .map((l) => l.slice(0, 200)),
     ...paths.map((p) => `the name of ${p}`),
   ];
