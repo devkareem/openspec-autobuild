@@ -36,6 +36,15 @@ It starts one tiny session with each of them, with your own sign-in. For each it
 
 [docs/PRODUCT.md](docs/PRODUCT.md) has the whole plan, with what is promised and what is not. [docs/LESSONS.md](docs/LESSONS.md) says what a first unattended build taught us.
 
+## The website
+
+`site/` holds the website of the project. It tells a run in ten pictures, and shows the documents of `docs/`. It is not published yet, so build it and look at it on your computer:
+
+```bash
+pnpm site:build
+pnpm site:preview
+```
+
 ## Questions, problems and ideas
 
 - **Somebody can do harm with it?** Report it privately, and not in a public form. [SECURITY.md](SECURITY.md) says how.

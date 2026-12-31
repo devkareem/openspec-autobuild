@@ -10,7 +10,7 @@ import { evaluate, mistakesOf, read, textOf, type Step } from './testing/workflo
 
 const all = readdirSync(join(root, '.github/workflows'));
 const checks = read('checks.yml');
-const { private: search, check, result } = checks.jobs;
+const { private: search, check, website, result } = checks.jobs;
 const steps = check?.steps ?? [];
 const step = (name: string): Step => {
   const found = steps.find((one) => one.name === name);
@@ -64,7 +64,7 @@ describe('the form of the workflows', () => {
     }
     expect([
       ...textOf('checks.yml').matchAll(/uses: .+@[0-9a-f]{40} # v\d+\.\d+\.\d+\n/g),
-    ]).toHaveLength(7);
+    ]).toHaveLength(10);
   });
 
   it('never leaves the sign-in of GitHub in the folder with the code', () => {
@@ -212,6 +212,36 @@ it('the workflows say exactly this', () => {
           },
         ],
       },
+      website: {
+        name: 'Website',
+        'runs-on': 'ubuntu-latest',
+        'timeout-minutes': 15,
+        steps: [
+          { name: 'Get the files', uses: CHECKOUT, with: { 'persist-credentials': false } },
+          { name: 'Get Node', ...NODE },
+          {
+            name: 'Get pnpm in the version that package.json names',
+            run: 'corepack enable',
+            env: PNPM,
+          },
+          { name: 'Install the packages', run: 'pnpm install --frozen-lockfile', env: PNPM },
+          { name: 'Check and build the website', run: 'pnpm --filter ./site check' },
+          {
+            name: 'Search the finished pages for private things',
+            run: 'node scripts/repository/search.ts --folder site/dist',
+          },
+          {
+            name: 'Keep the finished pages',
+            uses: 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9',
+            with: {
+              name: 'Website',
+              path: 'site/dist',
+              'if-no-files-found': 'error',
+              'retention-days': 14,
+            },
+          },
+        ],
+      },
       result: {
         name: 'What was checked',
         needs: 'check',
@@ -288,7 +318,7 @@ describe('Every change is checked on three systems', () => {
 
   it('A system was not checked', async () => {
     // GitHub counts a check that was left out as passed. So none may wait for another or have a condition.
-    for (const job of [search, check]) {
+    for (const job of [search, check, website]) {
       expect(job).not.toHaveProperty('needs');
       expect(job).not.toHaveProperty('if');
     }

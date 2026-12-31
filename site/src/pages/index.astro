@@ -1,0 +1,35 @@
+---
+import Page from '../layouts/Page.astro';
+import Scene from '../layouts/Scene.astro';
+import { drawStep } from '../drawing/draw.ts';
+import { to } from '../address.ts';
+import { main, overview } from '../scenes/main.ts';
+import { words } from '../scenes/words.ts';
+---
+
+<Page
+  title="OpenSpec Autobuild: a run, step by step"
+  about="Builds, tests and reviews your planned OpenSpec changes one after another, while you are away."
+  here="how"
+>
+  <section class="start">
+    <h1>Plan your changes, go away, and come back to a branch</h1>
+    <p>
+      You plan your OpenSpec changes and answer the open questions once. Autobuild then builds, tests and reviews them
+      one after another while you are away.
+    </p>
+    <p class="notice">
+      <strong>Nothing is released yet.</strong> This is a plan and its first pieces. Each step below says if the program
+      can do it today. The <a href={to('docs/product/')}>whole plan</a> says what is promised and what is not.
+    </p>
+    <Fragment set:html={drawStep(main, overview, 'whole').svg} />
+  </section>
+  <section aria-labelledby="how-it-works">
+    <h2 id="how-it-works">How it works</h2>
+    <p class="lead">
+      {words.main.title}, in {words.main.steps.length} pictures. What a step is about has color, and everything else is plain paper. The names of the
+      changes and all numbers are made up.
+    </p>
+    <Scene scene={main} words={words.main} />
+  </section>
+</Page>

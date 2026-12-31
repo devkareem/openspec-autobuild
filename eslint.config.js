@@ -43,6 +43,8 @@ const ownFolder = {
 export default defineConfig(
   globalIgnores([
     'dist/',
+    'site/dist/',
+    'site/.astro/',
     'coverage/',
     '.autobuild/',
     'scripts/autobuild/',

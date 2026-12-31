@@ -11,7 +11,7 @@ pnpm install
 pnpm check
 ```
 
-`pnpm check` runs lint, types and all tests. The tests make their own projects in the temporary folder of your computer, and need no account and no key.
+`pnpm check` runs lint, types and all tests. The tests make their own projects in the temporary folder of your computer, and need no account and no key. Those of the website open it in a browser: Chrome or Edge on Windows and a Mac, and one that `pnpm install` brings along on Linux.
 
 ## Search for private things before each push
 
@@ -85,7 +85,7 @@ The branch `main` changes only through a proposed change.
 
 4. Push the branch and open a pull request. GitHub runs all checks on Windows, macOS and Linux, and shows each system on its own. "Not checked" means that nobody knows. It never means passed.
 
-When a test fails on a system that you do not have, open the check of that system. It shows the output, and keeps it as a download at the bottom of the page for 14 days.
+When a test fails on a system that you do not have, open the check of that system. It shows the output, and keeps it as a download at the bottom of the page for 14 days. The finished website of each proposed change is there too, so that everybody can look at it before.
 
 ## For the owner
 

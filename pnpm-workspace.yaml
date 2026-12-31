@@ -1,0 +1,5 @@
+# The website has its own list of packages in site/package.json. Nothing of it is part of the program.
+packages:
+  - site
+# "pnpm add" in this folder means the program, as before.
+ignoreWorkspaceRootCheck: true

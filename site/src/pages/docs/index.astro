@@ -1,0 +1,25 @@
+---
+import Page from '../../layouts/Page.astro';
+import { documents } from '../../documents.ts';
+import { to } from '../../address.ts';
+---
+
+<Page
+  title="Documents of OpenSpec Autobuild"
+  about="What is planned, what a first build taught us, and the facts that the program builds on."
+  here="documents"
+>
+  <article>
+    <h1>Documents</h1>
+    <p>These are the files of the repository, word for word.</p>
+    <ul class="documents">
+      {
+        documents.map(({ page, title, name }) => (
+          <li>
+            <a href={to(`docs/${page}/`)}>{title}</a> <code>{name}</code>
+          </li>
+        ))
+      }
+    </ul>
+  </article>
+</Page>

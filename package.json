@@ -8,6 +8,9 @@
   "bin": {
     "openspec-autobuild": "dist/cli/index.js"
   },
+  "files": [
+    "dist"
+  ],
   "engines": {
     "node": ">=22.20.0"
   },
@@ -16,11 +19,14 @@
     "build": "tsc -p tsconfig.build.json",
     "check": "pnpm lint && pnpm types && pnpm test",
     "lint": "eslint .",
-    "types": "tsc",
+    "types": "tsc && tsc -p site",
     "test": "vitest run",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "specs": "openspec validate --all --strict",
+    "site:build": "pnpm --filter ./site build",
+    "site:dev": "pnpm --filter ./site dev",
+    "site:preview": "pnpm --filter ./site preview",
     "search:private": "node scripts/repository/search.ts",
     "hook:on": "node scripts/repository/hook.ts",
     "one-commit": "node scripts/repository/one-commit.ts",
