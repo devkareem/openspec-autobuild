@@ -1,7 +1,7 @@
 // What a program that stands in for an agent can do. The programs in this folder are started by Node
 // without a build, so their imports end in .ts.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -79,11 +79,18 @@ export async function play(steps: readonly Play[], folder: string): Promise<void
   }
 }
 
-/** The number of this call, counting from 0, and what it was given. */
+/**
+ * The number of this call, counting from 0, and what it was given. Two agents can start in the same moment, so
+ * making the file takes the number. Counting the files gave both the same one.
+ */
 export function noteCall(folder: string, call: object): number {
-  const number = readdirSync(folder).filter((name) => name.startsWith('call-')).length;
-  writeFileSync(join(folder, `call-${number}.json`), JSON.stringify(call));
-  return number;
+  for (let number = 0; ; number++)
+    try {
+      writeFileSync(join(folder, `call-${number}.json`), JSON.stringify(call), { flag: 'wx' });
+      return number;
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
+    }
 }
 
 export async function readInput(): Promise<string> {
