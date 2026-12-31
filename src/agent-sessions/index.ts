@@ -16,3 +16,4 @@ export type {
 export type { NeedsYou, PartOfSession, RunRecord, SessionRecord, State } from './records.js';
 export { Run, type Limits, type RunSettings, type Step, type StepResult } from './run.js';
 export { builderAsText, sessionsAsText, stateAsText } from './text.js';
+export { writeWhole } from './whole-file.js';

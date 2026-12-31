@@ -1,6 +1,6 @@
 # OpenSpec Autobuild
 
-**This is a plan and its first piece, and nothing is released yet.** The program will build, test and review your planned OpenSpec changes one after another, while you are away. So far it can list the changes that are left, and try the coding agents that can do the work.
+**This is a plan and its first piece, and nothing is released yet.** The program will build, test and review your planned OpenSpec changes one after another, while you are away. So far it can list the changes that are left, try the coding agents that can do the work, and plan the order.
 
 To try that, you need Node 22.20 or newer, pnpm, Git, and OpenSpec 2.0.0 or newer in your project or on your computer. In a copy of this repository:
 
@@ -26,6 +26,22 @@ node <folder of this repository>/dist/cli/index.js builder
 It starts one tiny session with each of them, with your own sign-in. For each it says if it is ready, who pays, and what it cannot do, or what is missing and what to do. One of the two is enough. This uses a little of your plans. For Claude Code, that is about one cent at the prices of the API, and Codex does not say what it costs. With `--pays key`, the API keys in the terminal pay: `ANTHROPIC_API_KEY` for Claude Code, and `CODEX_API_KEY` for Codex.
 
 [docs/add-a-builder.md](docs/add-a-builder.md) says how to add another agent.
+
+To plan the order in which your changes are built:
+
+```bash
+node <folder of this repository>/dist/cli/index.js plan
+```
+
+A session of your coding agent reads a copy of all unfinished changes, and says which ones need each other and why. The program adds what follows from the specs, sorts them, and writes the plan into `openspec/autobuild.yaml`. Its cost depends on how much you have planned. With Claude Code, it stops at 5 dollars at the prices of the API, unless you allow more with `--dollars`. After that, only a new change needs another session.
+
+The file belongs to you. Change what you want, and start `plan` again: it checks the file and shows the plan, and your order, your values and your comments stay. When you agree, approve it with the code that `plan` shows:
+
+```bash
+node <folder of this repository>/dist/cli/index.js approve <code>
+```
+
+Nothing is built yet. Later, a run will start only from an approved plan. [docs/plan-file.md](docs/plan-file.md) explains every field.
 
 ## How it will work
 

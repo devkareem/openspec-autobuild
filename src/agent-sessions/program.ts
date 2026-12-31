@@ -4,7 +4,7 @@ import { statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import type { Readable } from 'node:stream';
 import type { Program } from './family.js';
-import { allPrograms, ProgramTree, withMark, type Traces } from './programs.js';
+import { allPrograms, ProgramTree, thisSystem, withMark, type Traces } from './programs.js';
 
 /** How an agent is started. */
 export interface Command {
@@ -189,7 +189,9 @@ export function startProgram(
 
   return {
     get traces() {
-      return tree?.traces ?? { system: '', mark, programs: [] };
+      // Also before its start, because this is what stays when this program ends in the first seconds. The
+      // mark is enough to find everything then, but only on the same start of the system.
+      return tree?.traces ?? { system: thisSystem(), mark, programs: [] };
     },
     ended,
     look: async () => {

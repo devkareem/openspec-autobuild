@@ -156,12 +156,40 @@ describe('Each step names what it shows', () => {
   });
 });
 
+/** The packages in a list of packages: those that are installed with it, and those only for the work on it. */
+function packagesIn(folder: string) {
+  const { dependencies = {}, devDependencies = {} } = JSON.parse(
+    readFileSync(join(root, folder, 'package.json'), 'utf8'),
+  ) as Partial<Record<'dependencies' | 'devDependencies', Record<string, string>>>;
+  return { installed: Object.keys(dependencies), others: Object.keys(devDependencies) };
+}
+
+/** The packages that the program imports, apart from its tests. */
+function imported(): string[] {
+  const files = readdirSync(join(root, 'src'), { recursive: true, encoding: 'utf8' });
+  const texts = files
+    .filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
+    .map((name) => readFileSync(join(root, 'src', name), 'utf8'));
+  // Such a line begins with one of these, also as the last line of a long list of names.
+  const line = /^(?:(?:import|export|\}).* from|import) '((?!node:)[\w@][\w@/.-]*)';$/gm;
+  const names = texts.flatMap((text) =>
+    [...text.replaceAll('\r', '').matchAll(line)].map(([, name = '']) =>
+      name
+        .split('/')
+        .slice(0, name.startsWith('@') ? 2 : 1)
+        .join('/'),
+    ),
+  );
+  return [...new Set(names)].sort();
+}
+
 describe('The package of the program', () => {
   it('has nothing of the website', async () => {
-    const { dependencies } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
-      dependencies?: Record<string, string>;
-    };
-    expect(Object.keys(dependencies ?? {})).toEqual([]);
+    // Whoever installs the program gets exactly what it uses.
+    const { installed } = packagesIn('.');
+    expect(installed.toSorted()).toEqual(imported());
+    const { installed: some, others } = packagesIn('site');
+    expect(installed.filter((name) => [...some, ...others].includes(name))).toEqual([]);
     const pnpm = findOnPath('pnpm') ?? findOnPath('corepack');
     if (!pnpm) throw new Error('The tests need pnpm.');
     const args = [...(pnpm.includes('corepack') ? ['pnpm'] : []), 'pack', '--dry-run', '--json'];

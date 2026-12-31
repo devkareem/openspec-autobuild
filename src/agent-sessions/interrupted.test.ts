@@ -15,7 +15,7 @@ import {
 } from '../../test/scripted-agent/index.js';
 import { give } from '../../test/scripted-agent/play.js';
 import { createAgent } from './adapter.js';
-import { thisSystem, type Traces } from './programs.js';
+import { ProgramTree, thisSystem, type Traces } from './programs.js';
 import type { RunRecord } from './records.js';
 import { Run, type Step } from './run.js';
 import { Store } from './store.js';
@@ -147,6 +147,22 @@ describe('A broken session is continued', () => {
     store.close();
     expect(await open().step(step)).toMatchObject({ outcome: 'done', session: 1 });
     expect(await stillRunning(script, 'server')).toBe(false);
+  });
+
+  it('also when nobody has looked at its programs even once', async () => {
+    const { script, step, settings } = setUp([[{ start: 'server' }, { waitFor: 'never' }]]);
+    const session = settings.agent.start(step);
+    // This is what is written down right after the start. For some seconds it is all that is known.
+    const { traces } = session;
+    try {
+      expect(traces).toMatchObject({ system: thisSystem(), programs: [] });
+      await spokeAs(script, 'server');
+      expect(await ProgramTree.stopLeft(traces)).toEqual([]);
+      expect(await stillRunning(script, 'server')).toBe(false);
+      expect(await stillRunning(script, 'agent 1')).toBe(false);
+    } finally {
+      await session.stop('The test is over.');
+    }
   });
 
   it('but not while another program still follows it', async () => {
