@@ -17,7 +17,8 @@ test('a command that takes too long is ended', async () => {
   });
   assert.equal(ok, false);
   assert.match(out, /Stopped after/);
-  assert.ok(Date.now() - started < 30_000);
+  // Ending it needs two lists of all programs. On a busy computer that took 37 seconds once.
+  assert.ok(Date.now() - started < 180_000);
 });
 
 /** Starts the real session code with a small program in the place of Claude Code. */

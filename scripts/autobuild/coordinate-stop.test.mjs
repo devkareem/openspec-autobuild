@@ -28,11 +28,16 @@ test('stops all changes after their step, and goes on later without doing it aga
 });
 
 test('goes on after a crash in the middle of bringing a change in, and keeps its turn', async () => {
+  // "c" waits for the crash, so that "a" has the first turn on a busy computer too.
   behave(`
+    import { writeFileSync } from 'node:fs';
+    const crashed = ${JSON.stringify(`${process.cwd().replaceAll('\\', '/')}/.autobuild/crashed`)};
     export const beforeCommit = (name) => {
-      if (name === 'a') { console.log('the computer went off'); process.exit(9); }
+      if (name === 'a') { writeFileSync(crashed, ''); process.exit(9); }
     };
-    export const answer = (c) => sleep(c.name === 'c' ? 600 : 0);`);
+    export const answer = async (c) => {
+      while (c.name === 'c' && !existsSync(crashed)) await sleep(20);
+    };`);
   await assert.rejects(
     build([one('a'), one('c')]),
     /The program that builds a ended with an error/,
