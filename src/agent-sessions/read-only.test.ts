@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmdirSync,
   rmSync,
@@ -15,7 +16,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join, resolve, toNamespacedPath } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { soon, TestClock } from '../../test/clock.js';
 import {
   asAfterACrash,
@@ -49,19 +50,39 @@ import { Contents, Folder } from './tree.js';
 const windows = process.platform === 'win32';
 const linux = process.platform === 'linux';
 
-/** As if another program held the files whose names begin like this, so that they cannot go away. */
-function holding(start: string, onRemove: () => void = () => undefined) {
+/**
+ * What is held now. The tests run at the same time and share the class, so there is one stand-in for all of
+ * them. With one for each, the second would take the place of the first.
+ */
+const holds = new Set<(folder: Folder, path: string) => void>();
+
+beforeAll(() => {
   // eslint-disable-next-line @typescript-eslint/unbound-method -- It is called with its object below.
   const real = Folder.prototype.remove;
-  return vi.spyOn(Folder.prototype, 'remove').mockImplementation(function (
-    this: Folder,
-    path,
-    entry,
-  ) {
-    if (this.at('').includes('held-project')) onRemove();
-    if (path.startsWith(start)) throw new Error('Somebody holds it.');
+  vi.spyOn(Folder.prototype, 'remove').mockImplementation(function (this: Folder, path, entry) {
+    for (const hold of holds) hold(this, path);
     real.call(this, path, entry);
   });
+});
+afterAll(() => {
+  vi.restoreAllMocks();
+});
+
+/**
+ * As if another program held the files of this project whose names begin like this, so that they cannot go
+ * away. It returns what lets go of them.
+ */
+function holding(project: string, start: string, onRemove: () => void = () => undefined) {
+  const own = realpathSync.native(project);
+  const hold = (folder: Folder, path: string) => {
+    if (!folder.at('').toString().endsWith(own)) return;
+    onRemove();
+    if (path.startsWith(start)) throw new Error('Somebody holds it.');
+  };
+  holds.add(hold);
+  return () => {
+    holds.delete(hold);
+  };
 }
 
 describe('Read-only sessions cannot edit', () => {
@@ -331,9 +352,9 @@ describe('Read-only sessions cannot edit', () => {
       put(join(f, 'ignored-later.txt'), 'x');
       put(join(f, 'local.env'), 'after');
     };
-    const spy = holding('held-by-somebody');
+    const letGo = holding(folder, 'held-by-somebody');
     const first = await review(folder, act, { folder: place });
-    spy.mockRestore();
+    letGo();
     expect(needsOf(first.result, place).message).toContain('held-by-somebody.txt');
     // Whatever comes next puts the rest back. The answer waits for whoever has asked for it.
     const run = () => new Run({ agent: acting(act), folder: place });
@@ -479,14 +500,13 @@ describe('Read-only sessions cannot edit', () => {
   });
 
   it('and when another program holds a file, the next start puts the rest back and tells all', async () => {
-    const folder = join(newFolder('held-project'), 'project');
-    renameSync(project(), folder);
+    const folder = project();
     const before = truthOf(folder);
     const place = join(newFolder('run'), 'sessions');
     const secrets = { KEY: 'made-up-secret-1234' };
     // At each change, the list of all changes is on the disk already, because the program can end there.
     const lists: string[] = [];
-    const spy = holding('held', () => {
+    const letGo = holding(folder, 'held', () => {
       const list = join(place, 'before/changed.json');
       lists.push(existsSync(list) ? readFileSync(list, 'utf8') : 'nothing yet');
     });
@@ -498,7 +518,7 @@ describe('Read-only sessions cannot edit', () => {
       },
       { folder: place, secrets },
     );
-    spy.mockRestore();
+    letGo();
     const held = 'held-[secret KEY].txt';
     expect(lists.length).toBeGreaterThan(1);
     for (const list of lists) expect(list).toMatch(/held-.*src\/one\.txt/);
@@ -528,13 +548,13 @@ describe('Read-only sessions cannot edit', () => {
     expect(truthOf(folder)).toEqual(before);
 
     // Or the person takes the advice and gives it up. Then the next review does not tell it as its own.
-    const again = holding('held');
+    const letGoAgain = holding(folder, 'held');
     const change = (f: string) => {
       put(join(f, 'held.txt'), 'x');
     };
     const given = new Run({ agent: acting(change), folder: place, secrets });
     const { next } = needsOf(await given.step({ ...step, purpose: 'other' }), place);
-    again.mockRestore();
+    letGoAgain();
     const [, picture = ''] =
       /delete the folder (.*before), and start the run again/.exec(next) ?? [];
     rmSync(picture, { recursive: true });
@@ -715,7 +735,8 @@ describe('Read-only sessions cannot edit', () => {
       expect((await refused(folder)).message).toContain('is not in a Git repository');
       put(join(folder, '.git'), 'gitdir: nowhere\n');
       const { message, next } = await refused(folder);
-      expect(message).toMatch(/Nobody can tell the state of .*nowhere/s);
+      // What follows are the words of Git, and each version has its own.
+      expect(message).toMatch(/Nobody can tell the state of .*: fatal: /s);
       expect(next).toContain('git status');
     });
 
