@@ -1,6 +1,6 @@
 # The trial project
 
-`trial/` is a small project with three planned OpenSpec changes. Every version of the program builds it from start to end, and so can other tools. So their results can be compared. It is a packing list on one web page, and it needs Node and nothing else: no Docker, no account and no key.
+`trial/` is a small project with three planned OpenSpec changes. Every version of the program builds it from start to end, and so can other tools. So their results can be compared. It is a packing list on one web page, and it needs Node, and Git for the copy: no Docker, no account and no key.
 
 **A session that builds the project must not read this page,** because the trap is explained below. Nothing in `trial/` speaks of a trap, and that has to stay so.
 

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, symlinkSync } from 'node:fs';
 import { delimiter, join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { copyTrial } from '../scripts/trial-copy.js';
@@ -103,9 +103,10 @@ describe('The trial project can be built', () => {
         TEMP: place,
         TMP: place,
       };
-      const command = [join(root, 'scripts/trial-copy.ts')];
-      const makeCopy = async () => {
-        const { code, out, err } = await run(process.execPath, command, { cwd: elsewhere, env });
+      const makeCopy = async (from = root, more = {}) => {
+        const command = [join(from, 'scripts/trial-copy.ts')];
+        const settings = { cwd: elsewhere, env: { ...env, ...more } };
+        const { code, out, err } = await run(process.execPath, command, settings);
         expect(code, err).toBe(0);
         const folder = /^ {2}cd "(.+)"$/m.exec(out)?.[1] ?? '';
         expect(relative(place, folder)).toMatch(/^[^.]/);
@@ -117,6 +118,14 @@ describe('The trial project can be built', () => {
       const first = await makeCopy();
       put(join(first, 'src/row.js'), '// The result of a build');
       expect(await makeCopy()).not.toBe(first);
+      // Also through a link to the folder that it is in, and for somebody who signs every commit with a key of their own.
+      const repository = newFolder();
+      for (const name of ['trial', 'scripts']) copy(join(root, name), join(repository, name));
+      const link = join(newFolder(), 'linked');
+      symlinkSync(repository, link, 'junction');
+      const signs = join(newFolder(), 'gitconfig');
+      put(signs, '[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = no-such-program\n');
+      await makeCopy(link, { GIT_CONFIG_GLOBAL: signs });
       expect(photograph(elsewhere)).toEqual(before);
     });
 
