@@ -12,7 +12,7 @@ A program that builds, tests and reviews all planned OpenSpec changes of a proje
 
 `pnpm check` runs lint, types and tests. `pnpm format` formats, and `pnpm specs` validates OpenSpec. The tests compile the program and start it with real OpenSpec and Git in temporary folders.
 
-The tests never start a real coding agent. They use the scripted agent in `test/scripted-agent`, or a stand-in that plays the recordings of Claude Code or Codex in `test/recordings`. Every adapter has to pass `test/agent-contract.ts`. Everything special about an agent is in its own files, `claude-*` and `codex*`, and the list of all agents is in `builders.ts`.
+The tests never start a real coding agent. They use the scripted agent in `test/scripted-agent`, or a stand-in that plays the recordings of Claude Code or Codex in `test/recordings`. Every adapter has to pass `test/agent-contract.ts`. Everything special about an agent is in its own files, `claude-*` and `codex*`, and the list of all agents is in `builders.ts`. Only the names of their keys are together in `secrets.ts`, because a session of one agent can print the key of another.
 
 The tests called `*.random.test.ts` play random lives, and print the seed of a failure. `SEED` repeats one, and `LIVES` plays more of them.
 

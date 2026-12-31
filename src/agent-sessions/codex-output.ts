@@ -10,7 +10,7 @@ import type { Ending } from './program.js';
  * count: the text about a usage limit also names credits.
  */
 const WORDS: [Failure, RegExp][] = [
-  ['lost session', /no rollout found for thread|no thread with id/i],
+  ['lost session', /no rollout found for thread|no thread with id|ran out of room in the model/i],
   ['limit', /hit your usage limit/i],
   ['no money', /quota exceeded|out of credits|spend (?:cap|limit)/i],
   [

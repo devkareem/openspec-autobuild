@@ -1,5 +1,5 @@
 // What the program relies on, for every agent. A new adapter has to pass these tests too.
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type {
   Agent,
@@ -100,6 +100,16 @@ export function itKeepsTheContract(
       await follow((l) => agent.start(all, l));
       expect(received()).toMatchObject([{ prompt: all.prompt, folder: all.folder }]);
       expect(received()[0]?.readOnly).toBeUndefined();
+    });
+
+    it('works in a folder whose path is not a full one, also when it goes on', async () => {
+      const { agent, received } = stage([{ end: good }, { end: good }]);
+      const all = task({ folder: 'test/samples' });
+      const { session } = await follow((l) => agent.start(all, l));
+      const { result } = await follow((l) => agent.continue(session.id ?? '', all, l));
+      expect(result).toMatchObject({ ok: true });
+      const folder = resolve('test/samples');
+      expect(received()).toMatchObject([{ folder }, { folder }]);
     });
 
     it('continues the same session, and reports the cost of all of it', async () => {

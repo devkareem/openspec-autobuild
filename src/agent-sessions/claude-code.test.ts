@@ -229,7 +229,7 @@ describe('Every way to end early has its kind', () => {
       'limit',
       claude.fails('unknown', 'Oops', { api_error_status: 503 }),
     ],
-    ['a long conversation', 'other', built('invalid_request', 'Prompt is too long')],
+    ['a full context', 'lost session', built('invalid_request', 'Prompt is too long')],
     [
       'its own limit of steps',
       'other',

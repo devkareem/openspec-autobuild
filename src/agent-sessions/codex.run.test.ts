@@ -1,6 +1,6 @@
 // Whole runs with Codex. What keeps a run alive is the same for every agent and tested with the scripted one.
 // This shows that Codex gives it all that it needs.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { claude, claudeStandIn } from '../../test/claude-code.js';
@@ -9,6 +9,7 @@ import { codexComplaint, codexPlays, codexRecording, codexStandIn } from '../../
 import { asAfterACrash, newFolder } from '../../test/helpers.js';
 import { project, truthOf } from '../../test/reviewer.js';
 import type { Play } from '../../test/scripted-agent/play.js';
+import { builders } from './builders.js';
 import { claudeCode } from './claude-code.js';
 import { HOUR, MINUTE, SECOND } from './clock.js';
 import { codex } from './codex.js';
@@ -122,6 +123,30 @@ describe('Codex can run a session', () => {
     });
   });
 
+  describe('A session whose context is full cannot be continued', () => {
+    const full = (...before: Play[]) => [...before, ...codexRecording('too-long', 1)];
+
+    it('so a new one gets the task', async () => {
+      const works = [...codexPlays.begins(), ...codexPlays.says('I work.')];
+      // It is continued once, because Codex can sometimes make room by itself.
+      const { run, step, received } = setUp([full(...works), full(), done()]);
+      expect(await run.step(step)).toMatchObject({ outcome: 'done', session: 2 });
+      expect(received().map(({ sessionId }) => sessionId)).toEqual([undefined, FIRST, undefined]);
+      expect(received()[2]?.prompt).toMatch(/^Build it\.\n\nAnother session has already begun/);
+    });
+
+    it('and a task that is too long for every session fails with the reason', async () => {
+      const { run, step, received } = setUp(Array.from({ length: 9 }, () => full()));
+      expect(await run.step(step)).toMatchObject({
+        ...{ outcome: 'failed' },
+        reason: expect.stringContaining('ran out of room') as string,
+      });
+      // Four sessions, and each but the last one was continued once.
+      const isNew = received().map(({ sessionId }) => sessionId === undefined);
+      expect(isNew).toEqual([true, false, true, false, true, false, true]);
+    });
+  });
+
   it('A usage limit of Codex', async () => {
     const until = Date.parse('2026-01-05T13:00:00.000Z');
     // More of them than a step may end early.
@@ -185,5 +210,76 @@ describe('Codex can run a session', () => {
     expect(truthOf(folder)).toEqual(before);
     expect(file('001-build-add-greeting-set-aside-1/made.txt')).toBe('x\r\n');
     expect(file('001-build-add-greeting.txt')).toContain("Shell: 'Set-Content made.txt x'");
+  });
+});
+
+describe('A key of any agent in the terminal is never written down', () => {
+  // A person can have the keys of both, and each session gets all variables of the terminal.
+  const KEYS = {
+    ...{ ANTHROPIC_API_KEY: 'made-up-1-anthropic', CLAUDE_CODE_OAUTH_TOKEN: 'made-up-2-claude' },
+    ...{ CODEX_API_KEY: 'made-up-3-codex', OPENAI_API_KEY: 'made-up-4-openai' },
+    ...{ CODEX_CONNECTORS_TOKEN: 'made-up-5-connectors', AWS_SESSION_TOKEN: 'made-up-6-aws' },
+  };
+  it('because every agent in the list knows all of them', () => {
+    for (const agent of builders({ env: { ...KEYS, HOME: 'x' } }))
+      expect(agent.secrets, agent.name).toEqual(KEYS);
+  });
+
+  const all = Object.entries(KEYS)
+    .map(([name, value]) => `${name}=${value}`)
+    .join(' ');
+  const shown = Object.keys(KEYS)
+    .map((name) => `${name}=[secret ${name}]`)
+    .join(' ');
+  const schema = { type: 'object', properties: { found: { type: 'string' } } };
+  const crash: Play[] = [{ complain: `Error: ${all}\n` }, { exit: 1 }];
+
+  it.each([
+    [
+      'Claude Code',
+      () => {
+        const says = [
+          ...claude.init(),
+          ...claude.says(all),
+          ...claude.uses('Bash', { command: all }),
+        ];
+        const answer = claude.result({ result: all, structured_output: { found: all } });
+        const { env } = claudeStandIn({
+          calls: [
+            [...says, ...crash],
+            [...says, ...answer],
+          ],
+          env: KEYS,
+        });
+        return claudeCode({ env });
+      },
+    ],
+    [
+      'Codex',
+      () => {
+        const says = [...works(), ...codexPlays.says(all), ...codexPlays.runs(all)];
+        const answer = codexPlays.ends(JSON.stringify({ found: all }));
+        const { env } = codexStandIn({
+          calls: [
+            [...says, ...crash],
+            [...says, ...answer],
+          ],
+          env: KEYS,
+        });
+        return codex({ env });
+      },
+    ],
+  ])('whichever of them works: %s', async (name, agent) => {
+    const { settings, step } = runWith(agent(), new TestClock());
+    const lines: string[] = [];
+    const run = new Run({ ...settings, onStep: (line) => lines.push(line) });
+    const result = await run.step({ ...step, schema });
+    expect(result).toMatchObject({ outcome: 'done', data: { found: shown } });
+    const files = readdirSync(settings.folder).filter((file) => /\.(log|txt|json)$/.test(file));
+    expect(files.length).toBeGreaterThanOrEqual(4);
+    const texts = files.map((file) => readFileSync(join(settings.folder, file), 'utf8'));
+    const everything = [...texts, ...lines, JSON.stringify(result)].join('\n');
+    expect(everything).toContain(name);
+    for (const value of Object.values(KEYS)) expect(everything).not.toContain(value);
   });
 });

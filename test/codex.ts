@@ -132,6 +132,12 @@ else {
   const after = (option) => args.includes(option) ? args[args.indexOf(option) + 1] : undefined;
   const continued = after('resume');
   const schemaFile = after('--output-schema');
+  // As the real one does, which looks for this folder from the one that it is started in.
+  try { process.chdir(after('--cd') ?? '.'); }
+  catch {
+    console.error('Error: The system cannot find the file specified. (os error 2)');
+    process.exit(1);
+  }
   const number = noteCall(folder, {
     args, env: process.env, folder: process.cwd(), prompt: await readInput(),
     ...(continued ? { sessionId: continued } : {}),

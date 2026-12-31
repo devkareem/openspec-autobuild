@@ -15,4 +15,4 @@ export type {
 } from './contract.js';
 export type { NeedsYou, PartOfSession, RunRecord, SessionRecord, State } from './records.js';
 export { Run, type Limits, type RunSettings, type Step, type StepResult } from './run.js';
-export { buildersAsText, sessionsAsText, stateAsText } from './text.js';
+export { builderAsText, sessionsAsText, stateAsText } from './text.js';

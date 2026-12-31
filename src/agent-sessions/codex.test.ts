@@ -209,7 +209,8 @@ describe('Every way to end early has its kind', () => {
     ...(['wrong-key', 'forbidden', 'not-included', 'unknown-model'] as const).map(
       (name): [string, Failure] => [name, 'refused'],
     ),
-    ...(['too-long', 'invalid-schema'] as const).map((name): [string, Failure] => [name, 'other']),
+    ...(['invalid-schema'] as const).map((name): [string, Failure] => [name, 'other']),
+    ['too-long', 'lost session'],
   ])('recorded: %s is %s', (name, failure) => {
     const { result } = read(codexRecording(name, 1));
     expect(result).toMatchObject({ ok: false, failure, cost: undefined });
@@ -329,6 +330,10 @@ describe('The builder is checked before use', () => {
     const { cannot } = await checked(codexStandIn({ calls: codexReadyCalls() }));
     expect(cannot.join('\n')).toMatch(/does not report what a session costs/);
     expect(cannot.join('\n')).toMatch(/says nothing while a command runs/);
+    // The run compares only the project, so a person has to know about everything else.
+    expect(cannot.join('\n')).toMatch(
+      /only read can still change files.* in the project is put back.* elsewhere stays/,
+    );
     expect(cannot.some((text) => text.startsWith('On Windows'))).toBe(process.platform === 'win32');
   });
 

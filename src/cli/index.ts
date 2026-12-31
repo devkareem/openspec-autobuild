@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { builders, buildersAsText, checkEach, type Payer } from '../agent-sessions/index.js';
+import { builderAsText, builders, checkEach, type Payer } from '../agent-sessions/index.js';
 import { asProblem, oneLine, Problem } from '../messages/index.js';
 import { asText, scan } from '../project-scan/index.js';
 
@@ -80,14 +80,18 @@ async function answer(args: string[]): Promise<string | undefined> {
   if (command === 'builder') {
     if (pays !== undefined && !isPayer(pays))
       throw new WrongUse(`"--pays" takes "sign-in" or "key", and not "${pays}".`);
-    const states = await checkEach(builders(pays === undefined ? {} : { pays }), process.cwd());
-    const isAnyReady = states.some(({ ready }) => ready);
-    if (!isAnyReady) process.exitCode = 1;
-    if (values.json) return JSON.stringify({ version: 1, builders: states }, null, 2);
-    const text = buildersAsText(states);
-    if (isAnyReady) return text;
-    console.error(text);
-    return undefined;
+    let between = '';
+    const states = await checkEach(
+      builders(pays === undefined ? {} : { pays }),
+      process.cwd(),
+      (state) => {
+        if (values.json) return;
+        console.log(between + builderAsText(state));
+        between = '\n';
+      },
+    );
+    if (!states.some(({ ready }) => ready)) process.exitCode = 1;
+    return values.json ? JSON.stringify({ version: 1, builders: states }, null, 2) : undefined;
   }
   const result = await scan(process.cwd());
   return values.json ? JSON.stringify(result, null, 2) : asText(result);

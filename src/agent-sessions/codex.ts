@@ -1,7 +1,7 @@
 // Everything that is special about Codex. What we know about it is in docs/FACTS.md.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { Problem } from '../messages/index.js';
 import { run } from '../programs/index.js';
 import { createAgent, type Adapter, type Opened } from './adapter.js';
@@ -13,11 +13,11 @@ import {
   ableVersionOf,
   programOf,
   proveWithTinySession,
-  secretsIn,
   setIn,
   versionOf,
   type Product,
 } from './product.js';
+import { secretsIn } from './secrets.js';
 import { minutes } from './text.js';
 import { SILENT } from './watch.js';
 
@@ -46,10 +46,6 @@ const KEY = 'CODEX_API_KEY';
 const OTHER_KEY = 'OPENAI_API_KEY';
 /** Other ways to sign in that come before the login of the person. */
 const OTHER_SIGN_INS = ['OPENAI_FEDERATION_RULE_ID', 'CODEX_ACCESS_TOKEN'];
-const SECRETS = [
-  ...[KEY, OTHER_KEY, 'CODEX_ACCESS_TOKEN', 'AZURE_OPENAI_API_KEY'],
-  ...['AWS_BEARER_TOKEN_BEDROCK', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN'],
-];
 
 /** Codex gives these to the programs that it starts. With them, a session would look like a nested one. */
 const OUTER_SESSION =
@@ -58,6 +54,7 @@ const OUTER_SESSION =
 const CANNOT = [
   'It does not report what a session costs. So a limit on money has no effect, and only one on time does.',
   `It says nothing while a command runs. So a session whose command takes longer than the limit on silence, which is ${minutes(SILENT)} unless you set another one, is stopped as if it hangs.`,
+  'A session that may only read can still change files, when another model of OpenAI allows a command that does. What it changes in the project is put back afterward. What it changes elsewhere stays, and nobody looks for it.',
 ];
 const CANNOT_ON_WINDOWS =
   'On Windows, it uses its sandbox only when its settings name one, see https://learn.chatgpt.com/docs/windows/windows-sandbox. Without that, another model of OpenAI decides about each command, which takes some seconds each time.';
@@ -143,8 +140,8 @@ export function codex({
       ...['exec', '--json', '--sandbox', task.readOnly ? 'read-only' : 'workspace-write'],
       ...['--approvals-reviewer', 'auto-review', '--config', 'approval_policy=on-request'],
       // The project does not have to be a repository that Codex knows. A continued session would otherwise
-      // stay in the folder that it began in.
-      ...['--skip-git-repo-check', '--cd', task.folder],
+      // stay in the folder that it began in. Codex is started in this folder too, so only a full path leads there.
+      ...['--skip-git-repo-check', '--cd', resolve(task.folder)],
       ...(model === undefined ? [] : ['--model', model]),
       ...(schema ? ['--output-schema', schema] : []),
       ...options,
@@ -212,7 +209,7 @@ export function codex({
 
   const adapter: Adapter = {
     name: NAME,
-    secrets: secretsIn(env, SECRETS),
+    secrets: secretsIn(env),
     version: (folder) => versionOf(CODEX, cleaned(env, pays), folder),
     check,
     open,

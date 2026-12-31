@@ -22,7 +22,8 @@ const KINDS: Record<string, Failure> = {
 const BUDGET =
   /spend(?:ing)? limit|credit|budget|hit your (?:org|team|channel|individual|monthly)/i;
 
-const isLost = (text: string) => /no conversation found/i.test(text);
+/** It does not know the session, or its context is full. */
+const isLost = (text: string) => /no conversation found|prompt is too long/i.test(text);
 
 /** What a tool is used for, from the part of its input that a person understands best. */
 const about = (input: Part | undefined) =>

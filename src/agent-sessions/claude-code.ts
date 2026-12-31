@@ -10,11 +10,11 @@ import {
   ableVersionOf,
   programOf,
   proveWithTinySession,
-  secretsIn,
   setIn,
   versionOf,
   type Product,
 } from './product.js';
+import { secretsIn } from './secrets.js';
 
 const NAME = 'Claude Code';
 
@@ -39,17 +39,6 @@ export const CLAUDE_CODE: Product = {
 
 /** Keys in the terminal, in the order in which Claude Code takes them. All come before the person's sign-in. */
 const KEYS = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY'];
-/** Everything else that is a key, a token or a password for Claude Code. */
-const OTHER_SECRETS = [
-  ...[
-    'CLAUDE_CODE_OAUTH_TOKEN',
-    'CLAUDE_CODE_OAUTH_REFRESH_TOKEN',
-    'CLAUDE_CODE_CLIENT_KEY_PASSPHRASE',
-  ],
-  ...['ANTHROPIC_AWS_API_KEY', 'ANTHROPIC_FOUNDRY_API_KEY', 'ANTHROPIC_FOUNDRY_AUTH_TOKEN'],
-  ...['AWS_BEARER_TOKEN_BEDROCK', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN'],
-  ...['ANTHROPIC_IDENTITY_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS', 'MCP_CLIENT_SECRET'],
-];
 /** With one of these, a cloud account pays, whatever else is set. */
 const CLOUDS = [
   'BEDROCK',
@@ -212,7 +201,7 @@ export function claudeCode({
 
   const adapter: Adapter = {
     name: NAME,
-    secrets: secretsIn(env, [...KEYS, ...OTHER_SECRETS]),
+    secrets: secretsIn(env),
     version: (folder) => versionOf(CLAUDE_CODE, cleaned(env, pays), folder),
     check,
     open,

@@ -40,15 +40,6 @@ export const setIn = (env: NodeJS.ProcessEnv, names: readonly string[]) =>
     return found !== undefined && env[found] ? [found] : [];
   });
 
-/** The values of these variables. They are kept only to replace them, in case a session prints its variables. */
-export const secretsIn = (env: NodeJS.ProcessEnv, names: readonly string[]) =>
-  Object.fromEntries(
-    names.flatMap((name) => {
-      const value = Object.entries(env).find(([key]) => key.toUpperCase() === name)?.[1];
-      return value ? [[name, value]] : [];
-    }),
-  );
-
 /** Look for it at each start, because agents update themselves. */
 export function programOf(
   { name, command, install }: Product,

@@ -144,15 +144,11 @@ const readyLines = ({ name, version, pays, cost, cannot, advice }: Ready) => [
   ...(cannot.length ? [`What ${name} cannot do:`, ...cannot.map((text) => `  - ${text}`)] : []),
 ];
 
-/** The state of each agent that can build, one after the other. */
-export const buildersAsText = (states: readonly BuilderState[]) =>
-  states
-    .map((state) =>
-      (state.ready
-        ? readyLines(state)
-        : [`${state.name} is not ready. ${state.message}`, `Next: ${state.next}`]
-      )
-        .map((line) => (/^ */.exec(line)?.[0] ?? '') + oneLine(line).trim())
-        .join('\n'),
-    )
-    .join('\n\n');
+/** The state of an agent that can build. */
+export const builderAsText = (state: BuilderState) =>
+  (state.ready
+    ? readyLines(state)
+    : [`${state.name} is not ready. ${state.message}`, `Next: ${state.next}`]
+  )
+    .map((line) => (/^ */.exec(line)?.[0] ?? '') + oneLine(line).trim())
+    .join('\n');

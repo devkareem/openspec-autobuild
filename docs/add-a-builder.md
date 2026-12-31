@@ -40,7 +40,7 @@ It is one object with these parts. `src/agent-sessions/adapter.ts` has their typ
 | Part | What it does |
 |---|---|
 | `name` | How people call the agent |
-| `secrets` | The keys in the terminal that belong to it, so that they are replaced in every log |
+| `secrets` | The keys in the terminal, so that they are replaced in every log. Add the names of its keys to the list in `src/agent-sessions/secrets.ts`. All agents share it, because a session can print the key of another agent too |
 | `version` | Asks the installed program for its version. Each record names it |
 | `check` | Proves before a run that the agent is ready |
 | `open` | Says how to start or continue a session, and gives a reader for its output |
@@ -69,7 +69,7 @@ Two things are easy to get wrong:
 | `limit` | It waits, and continues the same session |
 | `no money` | It pauses, and asks the person |
 | `refused` | It pauses, and asks the person |
-| `lost session` | It gives the task to a new session |
+| `lost session` | It gives the task to a new session. This is also right for a session whose context is full |
 | `other` | It continues the session, and gives up after four early ends in a row |
 
 What the agent does not say stays unknown. Never guess a cost, or when a limit ends.

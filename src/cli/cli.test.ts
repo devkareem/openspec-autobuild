@@ -1,11 +1,13 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { claudeStandIn, readyCalls, recording } from '../../test/claude-code.js';
 import { CODEX_HELP, codexComplaint, codexReadyCalls, codexStandIn } from '../../test/codex.js';
-import { newFolder, root, sample, start } from '../../test/helpers.js';
+import { newFolder, programFolder, root, sample, start } from '../../test/helpers.js';
+import { give } from '../../test/scripted-agent/play.js';
 
 const { version, bin } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
   version: string;
@@ -83,6 +85,9 @@ it('ends quietly when nobody reads its answer to the end', async () => {
 const PROVEN =
   'One tiny session showed that it is signed in, continues a session, and gives a structured answer.';
 
+/** What it says about each agent. The one that is known first comes first, so here they are in order. */
+const answersIn = (out: string) => out.trimEnd().split('\n\n').sort();
+
 /** Both agents, or one of them. Whatever is not in here is not on this computer. */
 const builder = (stands: { programs: string }[], { args = [] as string[], env = {} } = {}) => {
   const path = stands.length ? stands.map(({ programs }) => programs) : [newFolder('empty')];
@@ -92,8 +97,7 @@ const builder = (stands: { programs: string }[], { args = [] as string[], env = 
 describe('builder', () => {
   const KEYS = { ANTHROPIC_API_KEY: 'made-up-key', CODEX_API_KEY: 'made-up-other' };
   const NO_CODEX = `Codex is not ready. Codex was not found on this computer.
-Next: Install it as https://learn.chatgpt.com/docs/codex/cli says, and try again.
-`;
+Next: Install it as https://learn.chatgpt.com/docs/codex/cli says, and try again.`;
 
   it('shows that both agents are ready, who pays, and what Codex cannot do', async () => {
     const stands = [
@@ -102,13 +106,13 @@ Next: Install it as https://learn.chatgpt.com/docs/codex/cli says, and try again
     ];
     const { code, out, err } = await builder(stands, { env: KEYS });
     expect({ code, err }).toEqual({ code: 0, err: '' });
-    const [first, second, ...others] = out.split('\n\n');
+    const [first, second, ...others] = answersIn(out);
     expect(others).toEqual([]);
     expect(first).toBe(`Claude Code 2.1.358 is ready.
 ${PROVEN}
 Your own sign-in in Claude Code pays. The API key in ANTHROPIC_API_KEY is not used.
 This session: 0.01 dollars reported. That is its own estimate and not a bill.`);
-    const lines = second?.trimEnd().split('\n') ?? [];
+    const lines = second?.split('\n') ?? [];
     expect(lines.slice(0, 4)).toEqual([
       'Codex 0.180.0 is ready.',
       PROVEN,
@@ -118,7 +122,7 @@ This session: 0.01 dollars reported. That is its own estimate and not a bill.`);
     expect(lines[4]).toMatch(/ChatGPT plan.* See https:\/\/learn\.chatgpt\.com\/docs\/auth$/);
     expect(lines[5]).toBe('What Codex cannot do:');
     expect(lines[6]).toMatch(/^ {2}- It does not report what a session costs\./);
-    expect(lines).toHaveLength(process.platform === 'win32' ? 9 : 8);
+    expect(lines).toHaveLength(process.platform === 'win32' ? 10 : 9);
   });
 
   it('lets the keys pay when the person says so, and answers in JSON', async () => {
@@ -153,13 +157,14 @@ This session: 0.01 dollars reported. That is its own estimate and not a bill.`);
       claudeStandIn({ calls: [recording('not-signed-in', 1)] }),
       codexStandIn({ calls: notSignedIn, signedIn: 'Not logged in' }),
     ];
-    const err = `Claude Code is not ready. Nobody is signed in to Claude Code on this computer.
-Next: Sign in with: claude auth login. Then try again.
-
-Codex is not ready. Nobody is signed in to Codex on this computer.
-Next: Sign in with: codex login. Then try again.
-`;
-    expect(await builder(stands)).toEqual({ code: 1, out: '', err });
+    const { code, out, err } = await builder(stands);
+    expect({ code, err }).toEqual({ code: 1, err: '' });
+    expect(answersIn(out)).toEqual([
+      `Claude Code is not ready. Nobody is signed in to Claude Code on this computer.
+Next: Sign in with: claude auth login. Then try again.`,
+      `Codex is not ready. Nobody is signed in to Codex on this computer.
+Next: Sign in with: codex login. Then try again.`,
+    ]);
   });
 
   it('says in JSON too that none is ready', async () => {
@@ -178,17 +183,44 @@ Next: Sign in with: codex login. Then try again.
     it('Only one is installed', async () => {
       const { code, out, err } = await builder([claudeStandIn({ calls: readyCalls() })]);
       expect({ code, err }).toEqual({ code: 0, err: '' });
-      expect(out).toMatch(/^Claude Code 2\.1\.358 is ready\.\n/);
-      expect(out.endsWith(`\n\n${NO_CODEX}`)).toBe(true);
+      const [first, second, ...others] = answersIn(out);
+      expect(first).toMatch(/^Claude Code 2\.1\.358 is ready\.\n/);
+      expect([second, ...others]).toEqual([NO_CODEX]);
+    });
+
+    it('One that does not answer keeps nobody from seeing the other one', async () => {
+      const signs = newFolder('signs');
+      const play = pathToFileURL(join(root, 'test/scripted-agent/play.ts')).href;
+      const hangs = programFolder(
+        'codex',
+        `import { waitFor } from ${JSON.stringify(play)};
+await waitFor(${JSON.stringify(signs)}, 'may answer');
+console.log('What?');
+`,
+      );
+      const { env, programs } = claudeStandIn({ calls: readyCalls() });
+      const child = spawn(process.execPath, [join(root, 'dist/cli/index.js'), 'builder'], {
+        ...{ cwd: newFolder(), stdio: ['ignore', 'pipe', 'inherit'] },
+        env: { ...env, PATH: [programs, hangs].join(delimiter) },
+      });
+      let out = '';
+      // Only when this is there, the other one may answer. So this never ends when both come together.
+      child.stdout.on('data', (chunk: Buffer) => {
+        out += chunk.toString();
+        if (out.includes('Claude Code 2.1.358 is ready.')) give(signs, 'may answer');
+      });
+      expect(await once(child, 'close')).toEqual([0, null]);
+      expect(out).toMatch(/^Claude Code 2\.1\.358 is ready\.\n[^]*\n\nCodex is not ready\./);
     });
 
     it('Only one is installed, and it is Codex', async () => {
       const { code, out } = await builder([codexStandIn({ calls: codexReadyCalls() })]);
       expect(code).toBe(0);
-      expect(out).toMatch(
+      const [first, second] = answersIn(out);
+      expect(first).toMatch(
         /^Claude Code is not ready\. .* was not found on this computer\.\nNext: /,
       );
-      expect(out).toContain('\n\nCodex 0.180.0 is ready.\n');
+      expect(second).toMatch(/^Codex 0\.180\.0 is ready\.\n/);
     });
 
     it.each([
@@ -211,8 +243,9 @@ Next: Sign in with: codex login. Then try again.
       const stands = [claudeStandIn({ calls: readyCalls() }), codexStandIn(how)];
       const { code, out, err } = await builder(stands);
       expect({ code, err }).toEqual({ code: 0, err: '' });
-      expect(out).toContain('Claude Code 2.1.358 is ready.\n');
-      expect(out.endsWith(`\n\nCodex is not ready. ${answer}\n`)).toBe(true);
+      const [first, second] = answersIn(out);
+      expect(first).toMatch(/^Claude Code 2\.1\.358 is ready\.\n/);
+      expect(second).toBe(`Codex is not ready. ${answer}`);
     });
   });
 });

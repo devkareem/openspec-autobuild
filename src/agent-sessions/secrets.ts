@@ -1,3 +1,31 @@
+/**
+ * The variables of the terminal with a key, a token or a password for any agent. They are in one list,
+ * because a session gets all variables, and can print the key of another agent as well as its own.
+ */
+const NAMES = new Set([
+  // Claude Code
+  ...['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_IDENTITY_TOKEN'],
+  ...['ANTHROPIC_AWS_API_KEY', 'ANTHROPIC_FOUNDRY_API_KEY', 'ANTHROPIC_FOUNDRY_AUTH_TOKEN'],
+  ...['ANTHROPIC_CUSTOM_HEADERS', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_OAUTH_REFRESH_TOKEN'],
+  ...['CLAUDE_CODE_CLIENT_KEY_PASSPHRASE', 'MCP_CLIENT_SECRET'],
+  // Codex
+  ...['CODEX_API_KEY', 'OPENAI_API_KEY', 'CODEX_ACCESS_TOKEN', 'OPENAI_IDENTITY_TOKEN'],
+  ...['CODEX_CONNECTORS_TOKEN', 'CODEX_GITHUB_PERSONAL_ACCESS_TOKEN'],
+  ...['CODEX_GUARDIAN_DECISIONS_API_KEY', 'CODEX_EXEC_SERVER_NOISE_AUTH_TOKEN'],
+  ...['AZURE_OPENAI_API_KEY', 'AZURE_CLIENT_SECRET'],
+  // The clouds that both can use
+  ...['AWS_BEARER_TOKEN_BEDROCK', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN'],
+]);
+
+/** The values of these variables. They are kept only to replace them, in case a session prints them. */
+export const secretsIn = (env: NodeJS.ProcessEnv): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(env).flatMap(([name, value]) =>
+      // On Windows, big and small letters are the same.
+      value && NAMES.has(name.toUpperCase()) ? [[name, value]] : [],
+    ),
+  );
+
 /** A part of a secret with several lines is only looked for when it is not an ordinary word. */
 const SHORTEST_LINE = 8;
 

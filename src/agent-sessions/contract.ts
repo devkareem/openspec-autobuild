@@ -38,7 +38,7 @@ export type Failure =
   | 'limit'
   /** Nothing is left to pay with. */
   | 'no money'
-  /** The agent does not know the session that should be continued. */
+  /** The session cannot be continued: the agent does not know it, or its context is full. */
   | 'lost session'
   /** The service does not let this person in, such as when nobody is signed in. Trying again does not help. */
   | 'refused'
