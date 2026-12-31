@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { LONGEST } from '../../site/checks/browser.ts';
 import { checkPages } from '../../site/checks/pages.ts';
 import { findOnPath, run } from '../../src/programs/index.js';
 import { put, root } from '../helpers.js';
@@ -94,12 +95,13 @@ See [one](GONE.md), [two](PRODUCT.md#nowhere), [three](../README.md) and [four](
     });
   });
 
-  it('shows a changed and a new document while somebody writes', async () => {
+  // With its own expect. The shared one forgets which test is running as soon as another one ends.
+  it('shows a changed and a new document while somebody writes', async ({ expect }) => {
     const folder = website();
     const { address, stop } = await start(folder, 'site:dev');
     try {
       const page = async (path: string) => (await fetch(address + path)).text();
-      const soon = { timeout: 240_000, interval: 200 };
+      const soon = { timeout: LONGEST, interval: 200 };
       await expect.poll(() => page('/docs/product/'), soon).toContain('In one sentence');
       edit(folder, 'docs/PRODUCT.md', 'Working title.', 'A corrected sentence.');
       await expect.poll(() => page('/docs/product/'), soon).toContain('A corrected sentence.');

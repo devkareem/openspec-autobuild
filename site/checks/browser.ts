@@ -11,6 +11,9 @@ export type { Browser, BrowserContext, Page } from 'playwright-core';
 /** The program that searches a page for what keeps people from using it. */
 export const AXE = createRequire(import.meta.url).resolve('axe-core');
 
+/** A busy computer may be slow, and that is no failure. So this only ends what hangs. */
+export const LONGEST = 240_000;
+
 /**
  * Starts the browser that is installed. Linux is different: a computer for tests has none, and nobody may
  * install one there. So a package brings one along, with the libraries that it needs.
@@ -42,11 +45,12 @@ export async function openBrowser(folder: string): Promise<Browser> {
       executablePath,
       // It opens only pages of this website, and its own protection needs rights that a container has not.
       args: ['--no-sandbox', '--no-zygote'],
+      timeout: LONGEST,
     });
   }
   for (const channel of ['chrome', 'msedge'])
     try {
-      return await chromium.launch({ channel });
+      return await chromium.launch({ channel, timeout: LONGEST });
     } catch (error) {
       if (!String(error).includes('is not found')) throw error;
     }

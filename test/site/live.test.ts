@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   AXE,
+  LONGEST,
   openBrowser,
   serve,
   type Browser,
@@ -78,6 +79,7 @@ type Options = Parameters<Browser['newContext']>[0];
 async function visit<T>(options: Options, look: (page: Page, all: BrowserContext) => Promise<T>) {
   if (!browser) throw new Error('The browser is not open.');
   const context = await browser.newContext({ baseURL: site.address, ...options });
+  context.setDefaultTimeout(LONGEST);
   try {
     return await look(await context.newPage(), context);
   } finally {
