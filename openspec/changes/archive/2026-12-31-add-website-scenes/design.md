@@ -33,7 +33,7 @@ We take the way of explaining and nothing else. Its drawings, texts, colors and 
 | 6 | Build | A session takes the first change into the copy |
 | 7 | The program checks | The change goes through the gates. One stays closed, and the change goes back to be repaired |
 | 8 | Somebody else reviews | A second session behind glass uses the running project, finds a problem, and sends it back. The counters go up |
-| 9 | Finished, with pictures | The change moves onto your branch, and its picture appears on the dashboard. The next one starts |
+| 9 | Finished, with pictures | The change moves onto your branch, and its picture appears on the dashboard |
 | 10 | You are back | The dashboard shows what is built, what is proven and what needs you. You take the branch over |
 
 A still picture shows the end of its step. Where something goes from one place to another, an arrow shows the way, and the thing stands where it arrives. At step 7 the change stands in front of the closed gate, and the arrow leads back to the session.
@@ -43,15 +43,16 @@ The texts of the three short scenes are written here too, because all texts have
 ## Decisions
 
 - **The scenes are SVG in an isometric view, and not a 3D engine.** The course does it like that too, only that its devices are pictures and ours are drawn. It stays sharp at every size, works on old phones, its text can be selected and read aloud, and a still version costs nothing. What it cannot do is turn the scene by hand, and that is not planned.
-- **A scene is data:** objects with place, size and label, lines, travelers, counters, and for each step what is there and what the text says. A small renderer of our own turns it into a drawing and sorts it from back to front. The lines and travelers are in the data from the start, so that `add-scene-movement` only has to move them.
+- **A scene is data:** objects with place, size and label, lines, travelers, counters, and for each step what is there and what the text says. A small renderer of our own turns it into a drawing and sorts it from back to front. What the step is about has color, and everything else is plain paper. The lines and travelers are in the data from the start, so that `add-scene-movement` only has to move them.
 - **Every step is drawn as a still picture when the site is built.** The section is a list of pictures and texts, without JavaScript. The still pictures are the test of the renderer too.
-- **On a phone** the scene is above the text and shows only the part around the objects of the step, so labels stay readable.
+- **On a phone** the scene is above the text and shows only the part around the objects of the step, so labels stay readable. This is a second still picture of the same scene, and CSS chooses between both.
+- **Each thing has one whole tile for itself.** So its place on the floor and its height are enough for the order from back to front. A wall or the dashboard is made of several things.
 - **Words and numbers of the scenes stand in one file of `site/`.** Most of the program does not exist yet, so they are examples there and are marked as such. `add-website` takes them from the program and from a recorded run, and nothing else has to change.
-- **A step names its requirement** by the name in `openspec/specs`, or in `openspec/changes` when it is only planned. From that the site also knows which steps to mark as planned.
+- **A step names its requirements** by the name in `openspec/specs`, or in `openspec/changes` when they are only planned: everything in the program that its text tells about. From that the site also knows which steps to mark as planned. A step counts as built only when all of them are.
 - **Astro builds the pages,** because it gives out plain HTML and adds JavaScript only where a scene is. It can read Markdown from `docs/` directly. Its ready-made theme for documents, Starlight, cannot do that, so the few pages get a simple layout of our own.
-- **`site/` has its own list of packages.** Nothing of it is in the program that people install.
+- **`site/` has its own list of packages.** Nothing of it is in the program that people install. Both share one lock file as a workspace of pnpm, so one `pnpm install` is enough for all checks.
 - **Nothing is published here.** The checks build the site for each proposed change, and keep it as a download.
-- **Look.** Light and dark, a look of its own that the dashboard can take over later. The session chooses it in task 1.1 from two drafts, by which one is easier to read on a phone. Colors, sizes and shapes stand in one place, so that the owner can change the look later.
+- **Look.** Light and dark, a look of its own that the dashboard can take over later. The session chooses it in task 1.1 from two drafts, by which one is easier to read on a phone. Colors stand in one place (`site/src/look.ts`), and sizes and shapes in one each (`page.css`, `drawing/objects.ts`), so that the owner can change the look later.
 
 ## Risks / Trade-offs
 

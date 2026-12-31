@@ -1,0 +1,48 @@
+---
+import '../page.css';
+import { colors, paint } from '../look.ts';
+import { to } from '../address.ts';
+
+interface Props {
+  title: string;
+  about: string;
+  here?: 'how' | 'documents';
+  /** The file in the repository that this page shows. */
+  document?: string;
+}
+const { title, about, here, document } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={about} />
+    <link rel="icon" type="image/svg+xml" href={to('icon.svg')} />
+    <style is:inline set:html={colors() + paint()} />
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to the content</a>
+    <header>
+      <a class="name" href={to('')}>OpenSpec Autobuild</a>
+      <nav aria-label="Main">
+        <a href={to('#how-it-works')} aria-current={here === 'how' ? 'page' : undefined}>How it works</a>
+        <a href={to('docs/')} aria-current={here === 'documents' ? 'page' : undefined}>Documents</a>
+      </nav>
+    </header>
+    <main id="content" tabindex="-1" data-document={document}><slot /></main>
+    <footer>
+      <p>
+        This website counts nobody, sets no cookies and loads nothing from other servers. It is made for GitHub Pages,
+        and <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages">GitHub records the internet address of each visitor</a>.
+        We cannot change that.
+      </p>
+      <p>
+        All drawings were made for this project. Program and website have the MIT license. The font is Atkinson
+        Hyperlegible Next, with <a href={to('font-license.txt')}>a license of its own</a>.
+      </p>
+    </footer>
+  </body>
+</html>

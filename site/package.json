@@ -1,0 +1,24 @@
+{
+  "name": "openspec-autobuild-website",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The website of OpenSpec Autobuild. It is not part of the program that people install.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node run.ts build",
+    "check": "tsc -p . && node run.ts build",
+    "dev": "node run.ts dev",
+    "preview": "node run.ts preview"
+  },
+  "devDependencies": {
+    "@astrojs/markdown-satteri": "0.4.3",
+    "@fontsource/atkinson-hyperlegible-next": "6.0.1",
+    "@sparticuz/chromium": "158.0.1",
+    "astro": "7.3.8",
+    "axe-core": "4.14.1",
+    "fontkitten": "1.0.3",
+    "playwright-core": "1.66.1",
+    "satteri": "0.10.5"
+  }
+}

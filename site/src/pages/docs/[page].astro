@@ -1,0 +1,26 @@
+---
+import Page from '../../layouts/Page.astro';
+import { documents } from '../../documents.ts';
+
+export const getStaticPaths = () =>
+  documents.map((document) => ({ params: { page: document.page }, props: document }));
+
+const { title, name, parts, Content } = Astro.props;
+---
+
+<Page title={`${title} (${name})`} about={`${name} of OpenSpec Autobuild`} here="documents" document={name}>
+  <article>
+    <nav class="parts" aria-label="On this page">
+      <ul>
+        {
+          parts.map(({ text, slug }) => (
+            <li>
+              <a href={`#${slug}`}>{text}</a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+    <div class="document"><Content /></div>
+  </article>
+</Page>

@@ -1,5 +1,6 @@
 # Made by programs
 dist/
+.astro/
 coverage/
 pnpm-lock.yaml
 .github/repository.json
