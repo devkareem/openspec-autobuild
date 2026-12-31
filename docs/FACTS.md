@@ -143,13 +143,14 @@ Tested on 2026-12-30 with Windows PowerShell 5.1 and Node 22.24.
 
 ## Finding programs on Linux and macOS
 
-Tested on 2026-12-30 in a Linux container with Node 22.24. Nothing of this was tried on a Mac.
+Tested on 2026-12-30 in a Linux container with Node 22.24. Only the last line was tried on a Mac, on 2026-12-31 on the computers of GitHub.
 
 | Fact | How we know |
 |---|---|
 | A variable does not mark everything that a session starts. `env -i` starts a program without any, and a program can write over its own | Tested |
 | The limits of a program are passed on to everything that it starts, also after `env -i`, `setsid` and the end of the parent. `/proc/<number>/limits` shows them. The manual names the one for locks only for Linux 2.4.0 to 2.4.24, so an odd number there works as a mark today. Without special rights, nobody can raise it again | Tested with Debian. Read: https://man7.org/linux/man-pages/man2/getrlimit.2.html |
 | The shells do not agree on the letter for this limit: `ulimit -w` in dash, and `ulimit -x` in Bash | Tested |
+| Pausing programs with `SIGSTOP` can freeze a whole macOS computer while others start many programs, such as Git in our tests. It then answers nobody and leaves no log. So on macOS we end programs without pausing them first | Tested with all our tests: with pausing, 9 of 10 computers froze after about a minute, and without it none of 6. Why macOS does this is not known, and it was not tried on a computer of a person |
 
 ## GitHub
 
