@@ -36,7 +36,7 @@ interface Failure {
 }
 
 /** OpenSpec describes its own errors in a list named "status". */
-function failures(answer: Part): Failure[] {
+export function failures(answer: Part): Failure[] {
   const status = answer.part('status');
   if (!status.given) return [];
   return status
@@ -50,7 +50,7 @@ function failures(answer: Part): Failure[] {
 }
 
 /** Asks OpenSpec one question. Its exit code says nothing here: it is 1 when any change has an error. */
-async function ask<T>(
+export async function ask<T>(
   openspec: OpenSpec,
   folder: string,
   args: string[],
@@ -111,7 +111,7 @@ function readProject(answer: Part, openspec: OpenSpec, folder: string): string {
   }
 }
 
-const stopped = ({ message, fix }: Failure) =>
+export const stopped = ({ message, fix }: Failure) =>
   new Problem(
     `OpenSpec cannot read this project: ${message}`,
     fix ?? 'Correct what OpenSpec names, and scan again.',

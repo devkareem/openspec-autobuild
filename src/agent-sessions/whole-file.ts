@@ -20,9 +20,9 @@ function patiently<Value>(work: () => Value): Value {
     }
 }
 
-/** Writes a file so that nobody ever sees half of it, also after a crash. */
-export function writeWhole(file: string, text: string): void {
-  writeFileSync(`${file}.new`, text, { mode: 0o600 });
+/** Writes a file so that nobody ever sees half of it, also after a crash. Only the person may read it. */
+export function writeWhole(file: string, text: string, mode = 0o600): void {
+  writeFileSync(`${file}.new`, text, { mode });
   patiently(() => {
     renameSync(`${file}.new`, file);
   });

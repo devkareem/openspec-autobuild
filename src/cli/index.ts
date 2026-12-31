@@ -2,11 +2,13 @@
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { builderAsText, builders, checkEach, type Payer } from '../agent-sessions/index.js';
+import { approve, makePlan, planAsText } from '../build-plan/index.js';
 import { asProblem, oneLine, Problem } from '../messages/index.js';
+import { withoutRepository } from '../programs/index.js';
 import { asText, scan } from '../project-scan/index.js';
 
 const HELP = `Builds, tests and reviews all planned OpenSpec changes, one after another, while you are away.
-So far it can list them, and try the coding agent that will do the work.
+So far it can list them, try the coding agent that will do the work, and plan their order.
 
 Usage: openspec-autobuild [command] [options]
 
@@ -16,12 +18,19 @@ Commands:
   builder        Prove with one tiny session each that Claude Code and Codex are here, signed
                  in, and able to work without you. One of them is enough. This uses a little of
                  your plans or keys.
+  plan           Write the order of all changes into openspec/autobuild.yaml, with a reason for
+                 each need, and show it. The file belongs to you: change it, and start this again.
+                 When a change is new in it, a session of your coding agent reads all of them.
+  approve <code> Agree to the plan as "plan" has shown it, with the code from there. A later
+                 change of the plan or of a change in it needs a new approval.
 
 Options:
   --json         Give the answer as JSON, for agents and scripts
-  --pays <who>   For "builder": "sign-in" for your own sign-in in each agent, which is what
-                 happens without this option, or "key" for the API keys in this terminal:
+  --pays <who>   For "builder" and "plan": "sign-in" for your own sign-in in each agent, which is
+                 what happens without this option, or "key" for the API keys in this terminal:
                  ANTHROPIC_API_KEY for Claude Code, and CODEX_API_KEY for Codex
+  --dollars <n>  For "plan": the most that its session may cost, as the agent reports it.
+                 Without this option, 5. Codex does not report it, so there it has no effect
   -h, --help     Show this help
   -v, --version  Show the version of this program
 
@@ -52,6 +61,7 @@ function read(args: string[]) {
       options: {
         json: { type: 'boolean' },
         pays: { type: 'string' },
+        dollars: { type: 'string' },
         help: { type: 'boolean', short: 'h' },
         version: { type: 'boolean', short: 'v' },
       },
@@ -63,38 +73,84 @@ function read(args: string[]) {
   }
 }
 
-const isPayer = (text: string): text is Payer => text === 'sign-in' || text === 'key';
+const COMMANDS = ['scan', 'builder', 'plan', 'approve'];
+
+type Values = ReturnType<typeof read>['values'];
+
+/** Who pays, as the settings of the agents want it. */
+function payer({ pays }: Values): { pays?: Payer } {
+  if (pays === undefined) return {};
+  if (pays === 'sign-in' || pays === 'key') return { pays };
+  throw new WrongUse(`"--pays" takes "sign-in" or "key", and not "${pays}".`);
+}
+
+async function checkBuilders(values: Values): Promise<string | undefined> {
+  let between = '';
+  const states = await checkEach(builders(payer(values)), process.cwd(), (state) => {
+    if (values.json) return;
+    console.log(between + builderAsText(state));
+    between = '\n';
+  });
+  if (!states.some(({ ready }) => ready)) process.exitCode = 1;
+  return values.json ? JSON.stringify({ version: 1, builders: states }, null, 2) : undefined;
+}
+
+async function plan(values: Values): Promise<string> {
+  const dollars = Number(values.dollars ?? 5);
+  if (!(dollars > 0 && Number.isFinite(dollars)))
+    throw new WrongUse(`"--dollars" takes a number above zero, and not "${values.dollars ?? ''}".`);
+  // The session works in a folder of its own, so no variable may lead it to the repository of the person.
+  const env = withoutRepository(process.env);
+  let between = '';
+  const shown = await makePlan({
+    ...{ folder: process.cwd(), agents: builders({ ...payer(values), env }), dollars },
+    onNews: (line) => {
+      if (values.json) return;
+      console.log(oneLine(line));
+      between = '\n';
+    },
+  });
+  if (values.json) return JSON.stringify(shown ?? { version: 1, order: [], apart: [] }, null, 2);
+  return shown
+    ? between + planAsText(shown)
+    : 'Nothing is left to build, so there is nothing to plan. This project has no unfinished changes.';
+}
 
 async function answer(args: string[]): Promise<string | undefined> {
   const { values, positionals } = read(args);
   if (values.help) return HELP;
   if (values.version) return version();
-  const [command = 'scan', ...rest] = positionals;
-  if (command !== 'scan' && command !== 'builder')
-    throw new WrongUse(`There is no command "${command}".`);
+  const [command = 'scan', ...words] = positionals;
+  if (!COMMANDS.includes(command)) throw new WrongUse(`There is no command "${command}".`);
+  const [code, ...rest] = command === 'approve' ? words : [undefined, ...words];
   if (rest.length)
-    throw new WrongUse(`"${command}" takes no further words, such as "${rest.join(' ')}".`);
-  const { pays } = values;
-  if (pays !== undefined && command !== 'builder')
-    throw new WrongUse('The option "--pays" belongs to the command "builder".');
-  if (command === 'builder') {
-    if (pays !== undefined && !isPayer(pays))
-      throw new WrongUse(`"--pays" takes "sign-in" or "key", and not "${pays}".`);
-    let between = '';
-    const states = await checkEach(
-      builders(pays === undefined ? {} : { pays }),
-      process.cwd(),
-      (state) => {
-        if (values.json) return;
-        console.log(between + builderAsText(state));
-        between = '\n';
-      },
+    throw new WrongUse(
+      command === 'approve'
+        ? `"approve" takes one code, and not "${words.join(' ')}".`
+        : `"${command}" takes no further words, such as "${rest.join(' ')}".`,
     );
-    if (!states.some(({ ready }) => ready)) process.exitCode = 1;
-    return values.json ? JSON.stringify({ version: 1, builders: states }, null, 2) : undefined;
+  if (values.pays !== undefined && command !== 'builder' && command !== 'plan')
+    throw new WrongUse('The option "--pays" belongs to the commands "builder" and "plan".');
+  if (values.dollars !== undefined && command !== 'plan')
+    throw new WrongUse('The option "--dollars" belongs to the command "plan".');
+  switch (command) {
+    case 'builder':
+      return checkBuilders(values);
+    case 'plan':
+      return plan(values);
+    case 'approve': {
+      if (code === undefined)
+        throw new WrongUse('"approve" needs the code that "openspec-autobuild plan" shows.');
+      const { project, approved } = await approve(process.cwd(), code);
+      return values.json
+        ? JSON.stringify({ version: 1, project, approved }, null, 2)
+        : 'You approved the plan. A later change of the plan, or of a change in it, needs a new approval.';
+    }
+    default: {
+      const result = await scan(process.cwd());
+      return values.json ? JSON.stringify(result, null, 2) : asText(result);
+    }
   }
-  const result = await scan(process.cwd());
-  return values.json ? JSON.stringify(result, null, 2) : asText(result);
 }
 
 /** A program that reads JSON gets JSON also when something is wrong. */

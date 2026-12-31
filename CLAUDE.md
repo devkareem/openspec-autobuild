@@ -1,11 +1,12 @@
 # OpenSpec Autobuild
 
-A program that builds, tests and reviews all planned OpenSpec changes of a project while the person is away. So far it can list the changes that are left (`src/project-scan`), and keep sessions of a coding agent alive through limits and crashes (`src/agent-sessions`). The command `builder` tries each agent, and nothing else uses these sessions yet. The rest is planned.
+A program that builds, tests and reviews all planned OpenSpec changes of a project while the person is away. So far it can list the changes that are left (`src/project-scan`), keep sessions of a coding agent alive through limits and crashes (`src/agent-sessions`), and plan their order and take the approval of the person (`src/build-plan`). The command `builder` tries each agent, and `plan` lets one read all changes. The rest is planned.
 
 - `docs/PRODUCT.md`: scope, words, decisions, build order. The source of truth.
 - `docs/LESSONS.md`: what our first unattended build taught us.
 - `docs/FACTS.md`: what we know about OpenSpec and the agents. Check a fact again before you build on it.
 - `docs/add-a-builder.md`: how to add another agent, and what each part of an adapter does.
+- `docs/plan-file.md`: every field of `openspec/autobuild.yaml`. A test compares the page with the program.
 - `openspec/changes`: the planned work. `openspec/config.yaml`: constraints for every change.
 
 `site/` is the website, with its own list of packages, and not part of the program. `pnpm site:build` builds it and follows every link, `pnpm site:dev` shows it while you work. Words and numbers of the scenes are in `site/src/scenes/words.ts`, all colors in `site/src/look.ts`, and the origin of each drawing in `site/ORIGINS.md`. Every step is drawn as a still picture when the site is built. `site/src/scenes/play.ts` runs in the browser and only moves things into it, so a movement that is stopped leaves the still picture. Its tests are in `test/site`.
@@ -20,6 +21,6 @@ The tests never start a real coding agent. They use the scripted agent in `test/
 
 The tests called `*.random.test.ts` play random lives, and print the seed of a failure. `SEED` repeats one, and `LIVES` plays more of them.
 
-Each capability has a folder in `src`. Others import only its `index.ts`, and lint checks that. Every text that stops the program is a `Problem`: one plain sentence, and what to do next.
+Each capability has a folder in `src`. Others import only its `index.ts`, and lint checks that. What a run keeps outside of the project is in the folder that `src/run-folder` names. A test that comes near it needs the home folder of `test/planned.ts`, so that nothing is written into the real one. The plan file belongs to the person: only `src/build-plan/edit.ts` changes it, line by line, and never with a library that writes it anew. Every text that stops the program is a `Problem`: one plain sentence, and what to do next.
 
 This repository will become public. Never write the name of a private project, a person or a path of somebody's computer into it, and never add a picture of a private project. Do not publish or push anything unless the owner asks.

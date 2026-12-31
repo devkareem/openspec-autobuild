@@ -18,8 +18,8 @@ export interface Scan {
 }
 
 /** Lists the unfinished changes of the project that the folder belongs to. Changes nothing. */
-export async function scan(folder: string): Promise<Scan> {
-  const openspec = await findOpenSpec(folder);
+export async function scan(folder: string, known?: OpenSpec): Promise<Scan> {
+  const openspec = known ?? (await findOpenSpec(folder));
   const { project, changes } = await readChanges(openspec, folder);
   await needRepository(project);
   return {

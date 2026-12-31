@@ -141,22 +141,35 @@ describe('The visitor sets the pace', () => {
   });
 
   it('Scrolling past', async ({ expect: test }) => {
-    const where = (page: Page) => page.evaluate<number>('Math.round(scrollY)');
+    const where = (page: Page) => page.evaluate<number>('scrollY');
+    /**
+     * Where the page stands, and if the scene is under the hand there. The browser glides on for a while after
+     * somebody has let go, so both are only certain when it rests, and only when they are read together.
+     */
+    const atRest = (page: Page) =>
+      page.evaluate<[at: number, isOver: boolean]>(`new Promise((done) => {
+        let [last, same] = [NaN, 0];
+        const look = () => {
+          same = scrollY === last ? same + 1 : 0;
+          last = scrollY;
+          if (same < 10) requestAnimationFrame(look);
+          else done([last, !!document.elementFromPoint(180, 200).closest('.scene, section')]);
+        };
+        look();
+      })`);
     /** Goes from above the first scene to below it, always over the scene. */
     const over = async (page: Page, scroll: () => Promise<unknown>) => {
       await page.evaluate("sceneAt(0).scrollIntoView({ block: 'start' })");
-      const [top, end] = await page.evaluate<[number, number]>(
-        '[scrollY, scrollY + sceneAt(0).getBoundingClientRect().bottom]',
+      const end = await page.evaluate<number>(
+        'scrollY + sceneAt(0).getBoundingClientRect().bottom',
       );
       const { steps } = await seen(page);
-      for (let at = top; at < end - 200;) {
-        expect(
-          await page.evaluate("!!document.elementFromPoint(180, 200).closest('.scene, section')"),
-        ).toBe(true);
+      for (;;) {
+        const [at, isOver] = await atRest(page);
+        if (at >= end - 200) break;
+        expect(isOver).toBe(true);
         await scroll();
-        const before = at;
-        await test.poll(() => where(page), { timeout: LONGEST }).toBeGreaterThan(before + 50);
-        at = await where(page);
+        await test.poll(() => where(page), { timeout: LONGEST }).toBeGreaterThan(at + 50);
       }
       expect((await seen(page)).steps).toEqual(steps);
     };

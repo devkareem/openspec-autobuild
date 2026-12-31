@@ -3,11 +3,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Problem } from '../messages/index.js';
-import { findOnPath, LONGEST } from '../programs/index.js';
-
-/** With these, somebody who starts this program from a hook of Git would point it to another repository. */
-const OF_ANOTHER =
-  /^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE|PREFIX)$/i;
+import { findOnPath, LONGEST, withoutRepository } from '../programs/index.js';
 
 interface Question {
   env?: Record<string, string>;
@@ -33,9 +29,7 @@ export function git(
       'Git was not found on this computer.',
       'Install it from https://git-scm.com.',
     );
-  const own = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !OF_ANOTHER.test(name)),
-  );
+  const own = withoutRepository(process.env);
   return new Promise((resolve, reject) => {
     const { stdin } = execFile(
       file,
