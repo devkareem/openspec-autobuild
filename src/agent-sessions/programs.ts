@@ -6,6 +6,7 @@ import { accessSync, constants, readdirSync, readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { Problem } from '../messages/index.js';
+import { LONGEST } from '../programs/index.js';
 import { SECOND } from './clock.js';
 import { Family, isSame, type First, type Member, type Program } from './family.js';
 import { askWindows, followInWindows, forgetInWindows } from './windows.js';
@@ -92,6 +93,7 @@ const PS = ['-o', 'pid=,ppid=,state=,lstart=,comm='];
 const PS_OPTIONS = {
   encoding: 'utf8' as const,
   maxBuffer: 1 << 28,
+  timeout: LONGEST,
   env: { ...process.env, LC_ALL: 'C' },
 };
 
@@ -203,7 +205,7 @@ export interface Traces {
   first?: First;
 }
 
-function thisSystem(): string {
+export function thisSystem(): string {
   if (!linux) return '';
   try {
     return readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
@@ -213,33 +215,7 @@ function thisSystem(): string {
 }
 
 /** If the numbers in the traces can still be those of the same programs. */
-export const isSameSystem = ({ system }: { system: string }) => system === thisSystem();
-
-/** A program, and a time at which it certainly had its number. */
-export interface Owner {
-  system: string;
-  pid: number;
-  /** In milliseconds since 1970. */
-  at: number;
-  /** Its exact start time on Linux, which counts in another unit. */
-  started: number | undefined;
-}
-
-const LOADED = Date.now();
-export const thisProgram = (): Owner => ({
-  system: thisSystem(),
-  pid: process.pid,
-  at: LOADED,
-  started: linux ? fromProc(process.pid)?.started : undefined,
-});
-
-/**
- * Whoever has the number and was started before that time is the same program, because nobody else could
- * have the number then. How long a program needs to start does not matter for this, and on a busy computer
- * that can be long.
- */
-export const isStillRunning = ({ pid, at, started }: Owner, list: readonly Program[]) =>
-  list.some((one) => one.pid === pid && (linux ? one.started === started : one.started <= at));
+const isSameSystem = ({ system }: Traces) => system === thisSystem();
 
 /** A program that we started, with everything that it started. */
 export class ProgramTree {

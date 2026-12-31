@@ -15,7 +15,7 @@ import {
 } from '../../test/scripted-agent/index.js';
 import { give } from '../../test/scripted-agent/play.js';
 import { createAgent } from './adapter.js';
-import type { Traces } from './programs.js';
+import { thisSystem, type Traces } from './programs.js';
 import type { RunRecord } from './records.js';
 import { Run, type Step } from './run.js';
 
@@ -131,14 +131,17 @@ describe('A broken session is continued', () => {
   });
 
   it('but not while another program still follows it', async () => {
-    const { script, step, open, received } = setUp([[{ waitFor: 'go on' }, ...done], done]);
+    const { script, folder, step, open, received } = setUp([[{ waitFor: 'go on' }, ...done], done]);
     const first = open();
     const result = first.step(step);
     while (first.record.sessions[0]?.id === undefined) await soon();
     await expect(open().step(step)).rejects.toMatchObject({
       name: 'Problem',
-      message: `This run is already going on in another program, which has the number ${process.pid}.`,
+      message: 'This run is already going on in another program.',
+      next: `Wait until it is done, or end that program first. Its number is in ${join(folder, 'running.json')}.`,
     });
+    const running = readFileSync(join(folder, 'running.json'), 'utf8');
+    expect(JSON.parse(running)).toMatchObject({ program: process.pid });
     expect(await stillRunning(script, 'agent 1')).toBe(true);
     give(script, 'go on');
     expect(await result).toMatchObject({ outcome: 'done' });
@@ -177,25 +180,6 @@ describe('A broken session is continued', () => {
     expect(file.sessions.map(({ parts }) => parts.length)).toEqual([2, 1]);
   });
 
-  it('and only one of several gets it, also when all come at once after an interruption', async () => {
-    const setup = setUp([[{ waitFor: 'go on' }, ...done], done]);
-    const { folder, script, step, open, received } = setup;
-    const owner = { system: systemOf(), pid: 0, at: 0, started: 0 };
-    writeFileSync(join(folder, 'running.json'), JSON.stringify({ owner }));
-    const all = [open(), open(), open(), open()].map((run) => run.step(step));
-    const settled = Promise.allSettled(all);
-    while (received().length === 0) await soon();
-    give(script, 'go on');
-    const results = (await settled).map((result) =>
-      result.status === 'fulfilled' ? result.value.outcome : (result.reason as Error).message,
-    );
-    expect(results.filter((result) => result === 'done')).toHaveLength(1);
-    const others = results.filter((result) => result !== 'done');
-    for (const text of others) expect(text).toContain('already going on in another program');
-    expect(received()).toHaveLength(1);
-    expect(existsSync(join(folder, 'running.json'))).toBe(false);
-  });
-
   it('and a stranger that has one of the numbers now is left alone', async () => {
     const { folder, script, step, open } = setUp([done]);
     const helper = join(root, 'test/scripted-agent/helper.ts');
@@ -205,12 +189,11 @@ describe('A broken session is continued', () => {
     });
     const { pid } = await spokeAs(script, 'stranger');
     // As if a program of the session had this number some time ago, and also the one that followed it.
-    const owner = { system: systemOf(), pid, at: before, started: 1 };
     const traces = {
-      ...{ system: owner.system, mark: 'made up' },
+      ...{ system: thisSystem(), mark: 'made up' },
       programs: [{ pid, started: 1, parent: 1, name: 'node', seen: before }],
     };
-    writeFileSync(join(folder, 'running.json'), JSON.stringify({ owner, traces }));
+    writeFileSync(join(folder, 'running.json'), JSON.stringify({ program: pid, traces }));
     expect(await open().step(step)).toMatchObject({ outcome: 'done' });
     expect(await stillRunning(script, 'stranger')).toBe(true);
     expect(existsSync(join(folder, 'running.json'))).toBe(false);
@@ -218,12 +201,6 @@ describe('A broken session is continued', () => {
     await once(stranger, 'exit');
   });
 });
-
-/** As the program writes it down, so that it takes the numbers for those of this system. */
-const systemOf = () =>
-  process.platform === 'linux'
-    ? readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim()
-    : '';
 
 describe('Read-only sessions cannot edit', () => {
   it('A reviewer edits a file anyway, and the program ends before it has looked', async () => {

@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Problem } from '../messages/index.js';
-import { findOnPath } from '../programs/index.js';
+import { findOnPath, LONGEST } from '../programs/index.js';
 
 /** With these, somebody who starts this program from a hook of Git would point it to another repository. */
 const OF_ANOTHER =
@@ -43,9 +43,12 @@ export function git(
       {
         ...{ cwd: folder, encoding: 'buffer', maxBuffer: 1 << 30, windowsHide: true },
         env: { ...own, GIT_NO_LAZY_FETCH: '1', ...env },
+        ...{ timeout: LONGEST, killSignal: 'SIGKILL' },
       },
       (error, out, err) => {
-        if (error && error.code !== alsoFine)
+        if (error?.killed && typeof error.code !== 'string')
+          reject(new Error('Git gave no answer for some minutes.'));
+        else if (error && error.code !== alsoFine)
           reject(new Error(err.toString().trim() || error.message));
         else resolve(out);
       },

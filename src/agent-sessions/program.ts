@@ -76,6 +76,9 @@ export function startProgram(
   let unsure: string | undefined;
   let tree: ProgramTree | undefined;
   let child: ChildProcess;
+  let giveUp: () => void = () => undefined;
+  /** The system cannot end it either, such as when it waits for a disk that is gone. Nobody waits for that. */
+  const isStuck = new Promise<void>((resolve) => (giveUp = resolve));
 
   /** Stops everything that belongs to it, and gives back the names. */
   const stopAll = async (): Promise<string[]> => {
@@ -156,7 +159,7 @@ export function startProgram(
         stopped ??= 'Nobody could follow what it starts, so it did not get its task.';
         child.kill('SIGKILL');
       } else stdin?.end(task.subarray(1));
-      await exited;
+      await Promise.race([exited, isStuck]);
       // It has ended only when everything has ended that it started. Otherwise that would go on beside
       // whatever comes next.
       const found = await stopAll();
@@ -168,6 +171,9 @@ export function startProgram(
       clearTimeout(timer);
       stdout?.destroy();
       stderr?.destroy();
+      // One that nobody could end must not keep this program from ending.
+      stdin?.destroy();
+      child.unref();
       for (const last of flush) last?.();
       return {
         ...{ code: child.exitCode, signal: child.signalCode },
@@ -195,6 +201,7 @@ export function startProgram(
       if (tree) {
         await stopAll();
         child.kill('SIGKILL');
+        if (unsure !== undefined) giveUp();
       }
       await ended;
     },

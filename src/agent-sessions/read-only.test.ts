@@ -17,7 +17,14 @@ import {
 import { join, resolve, toNamespacedPath } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { soon, TestClock } from '../../test/clock.js';
-import { commitAll, git, newFolder, photograph as filesOf, put } from '../../test/helpers.js';
+import {
+  asAfterACrash,
+  commitAll,
+  git,
+  newFolder,
+  photograph as filesOf,
+  put,
+} from '../../test/helpers.js';
 import {
   acting,
   elsewhere,
@@ -309,6 +316,37 @@ describe('Read-only sessions cannot edit', () => {
     });
     expect(needsOf(other.result, other.place).message).toContain('another one is in its place');
     expect([...truthOf(second).keys()]).toEqual(['', 'mine.txt']);
+  });
+
+  it('and its answer is not lost when something of it cannot be put back at once', async () => {
+    const folder = project();
+    put(join(folder, '.gitignore'), 'ignored/\n*.env\n');
+    put(join(folder, 'local.env'), 'before');
+    const place = join(newFolder('run'), 'sessions');
+    let calls = 0;
+    const act = (f: string) => {
+      calls++;
+      put(join(f, 'held-by-somebody.txt'), 'x');
+      put(join(f, '.gitignore'), 'ignored/\nmade/\n');
+      put(join(f, 'ignored-later.txt'), 'x');
+      put(join(f, 'local.env'), 'after');
+    };
+    const spy = holding('held-by-somebody');
+    const first = await review(folder, act, { folder: place });
+    spy.mockRestore();
+    expect(needsOf(first.result, place).message).toContain('held-by-somebody.txt');
+    // Whatever comes next puts the rest back. The answer waits for whoever has asked for it.
+    const run = () => new Run({ agent: acting(act), folder: place });
+    await run().step({ purpose: 'build', prompt: 'x', folder });
+    expect(calls).toBe(2);
+    const step = { purpose: 'review', prompt: 'x', folder, readOnly: true };
+    const setAside = ['.gitignore', 'held-by-somebody.txt', 'ignored-later.txt'];
+    expect(await run().step(step)).toMatchObject({
+      ...{ outcome: 'done', text: 'All is well.', session: 1, setAside, stays: ['local.env'] },
+    });
+    expect(calls).toBe(2);
+    expect(await run().step(step)).toMatchObject({ outcome: 'done', session: 3 });
+    expect(calls).toBe(3);
   });
 
   it('nor lose a link, whatever is behind it now', async () => {
@@ -734,10 +772,10 @@ describe('Read-only sessions cannot edit', () => {
       const step = { purpose: 'review', prompt: 'x', folder, readOnly: true };
       void new Run({ agent: hangs, folder: place, clock: new TestClock() }).step(step);
       while (!isThere(folder, 'x.txt')) await soon();
-      rmSync(join(place, 'running.json'));
-      writeFileSync(join(place, 'before/project.json'), '{"half":');
-      const result = await new Run({ agent: hangs, folder: place }).step(step);
-      expect(needsOf(result, place).message).toContain('project.json cannot be read');
+      const left = asAfterACrash(place);
+      writeFileSync(join(left, 'before/project.json'), '{"half":');
+      const result = await new Run({ agent: hangs, folder: left }).step(step);
+      expect(needsOf(result, left).message).toContain('project.json cannot be read');
     });
   });
 });

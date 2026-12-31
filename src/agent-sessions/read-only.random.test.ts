@@ -16,7 +16,7 @@ import {
 import { dirname, join, relative } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { soon, TestClock } from '../../test/clock.js';
-import { commitAll, copy, git, newFolder, put } from '../../test/helpers.js';
+import { asAfterACrash, commitAll, copy, git, newFolder, put } from '../../test/helpers.js';
 import { random } from '../../test/random.js';
 import { acting, elsewhere, needsOf, truthOf } from '../../test/reviewer.js';
 import { Run, type StepResult } from './run.js';
@@ -394,7 +394,7 @@ async function live(seed: number): Promise<void> {
     around = outside();
   };
 
-  const folder = join(newFolder('run'), 'sessions');
+  let folder = join(newFolder('run'), 'sessions');
   const step = { purpose: 'review', prompt: 'x', folder: project, readOnly: true };
   const way = r.pick(['ordinary', 'ordinary', 'interrupted', 'held', 'both']);
   const isInterrupted = way === 'interrupted' || way === 'both';
@@ -412,7 +412,7 @@ async function live(seed: number): Promise<void> {
       });
       void new Run({ agent: hangs, folder, clock: new TestClock() }).step(step);
       while (around.length === 0) await soon();
-      rmSync(join(folder, 'running.json'));
+      folder = asAfterACrash(folder);
     } else result = await new Run({ agent: acting(session), folder }).step(step);
     // Until it is put back, every start goes on with that, and does not begin anything else.
     const next = () => new Run({ agent: acting(() => undefined), folder });

@@ -21,6 +21,15 @@ export type State =
   | { is: 'waiting'; since: string; purpose: string; reason: string; until?: string }
   | { is: 'paused'; since: string; purpose: string; needsYou: NeedsYou };
 
+/** What a step gives back that is done. */
+export interface Answer {
+  text: string;
+  data?: unknown;
+  /** What a session changed that may only read, and what of it stays. */
+  setAside: string[];
+  stays: string[];
+}
+
 /** From one start or continue of a session to its next end. */
 export interface PartOfSession {
   purpose: string;
@@ -31,6 +40,8 @@ export interface PartOfSession {
   reason?: string;
   /** Programs that went on after its end. They were stopped then. */
   left?: string[];
+  /** Only until somebody has got it, because this program can end in between, or something else can fail. */
+  answer?: Answer;
 }
 
 /** One conversation with the agent, also when it was continued many times. */
@@ -92,9 +103,11 @@ const isRecord = (record: unknown): boolean =>
 
 function readRecord(folder: string, saved: string): RunRecord {
   const file = join(folder, RECORD);
+  // The readable one is written after the other. So when only that is there, this is no new run. It has to be
+  // the first to be looked at, because another program can begin the run in this moment.
+  const isNew = textOf(join(folder, READABLE)) === undefined;
   const text = textOf(file);
-  // The readable one is written after it. So when only that is there, this is no new run.
-  if (text === undefined && textOf(join(folder, READABLE)) === undefined)
+  if (text === undefined && isNew)
     return { version: 1, state: { is: 'resting' }, saved, worked: 0, sessions: [] };
   if (text !== undefined && isJson(text)) {
     const record: unknown = JSON.parse(text);
@@ -167,11 +180,9 @@ export class Records {
     );
   }
 
-  /** The same, when it did not get to an end. */
-  unfinished(isPurpose: (purpose: string) => boolean): SessionRecord | undefined {
-    const session = this.last(isPurpose);
-    const part = session?.parts.findLast(({ purpose }) => isPurpose(purpose));
-    return part?.outcome === 'done' ? undefined : session;
+  /** The last part of it that was for such a purpose. */
+  lastPart(isPurpose: (purpose: string) => boolean): PartOfSession | undefined {
+    return this.last(isPurpose)?.parts.findLast(({ purpose }) => isPurpose(purpose));
   }
 
   /** Begins a session, or the next part of one. */
@@ -245,7 +256,9 @@ export class PartLog {
     else if (!result.ok && result.failure === 'other') this.session.costIsIncomplete = true;
     this.#part.ended = new Date(now).toISOString();
     this.#part.outcome = result.ok ? 'done' : result.failure;
-    if (!result.ok) this.#part.reason = result.reason;
+    if (result.ok)
+      this.#part.answer = { text: result.text, data: result.data, setAside: [], stays: [] };
+    else this.#part.reason = result.reason;
     if (result.left) {
       this.#part.left = result.left;
       this.step(

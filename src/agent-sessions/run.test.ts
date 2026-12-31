@@ -2,10 +2,10 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { claude, claudeStandIn, recording } from '../../test/claude-code.js';
 import { TestClock } from '../../test/clock.js';
-import { commitAll, newFolder, put, root } from '../../test/helpers.js';
+import { asAfterACrash, commitAll, newFolder, put, root } from '../../test/helpers.js';
 import { acting, needsOf } from '../../test/reviewer.js';
 import {
   receivedIn,
@@ -20,6 +20,7 @@ import { createAgent } from './adapter.js';
 import { claudeCode } from './claude-code.js';
 import { HOUR, MINUTE } from './clock.js';
 import type { Agent } from './contract.js';
+import { Records } from './records.js';
 import { Run, type RunSettings, type State, stateAsText } from './index.js';
 
 const done = (cost = 1): ScriptedStep => ({ end: { text: 'Done.', cost } });
@@ -636,6 +637,43 @@ describe('Every session is recorded', () => {
     writeFileSync(place, whole);
     expect(await run.step(next)).toMatchObject({ outcome: 'done', session: 3 });
     expect(run.cost).toBe(3);
+  });
+});
+
+describe('What is finished is not lost', () => {
+  it('when the program ends right after the session, nobody pays for the same work again', async () => {
+    const data = { word: 'must', text: 'made-up-key' };
+    const { run, step, settings, received } = setUp([
+      [{ end: { text: 'I saw made-up-key.', cost: 1, data } }],
+      [done()],
+    ]);
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- It is called with its object below.
+    const real = Records.prototype.save;
+    let left = '';
+    const spy = vi.spyOn(Records.prototype, 'save').mockImplementation(function (this: Records) {
+      real.call(this);
+      if (this.folder !== settings.folder || left) return;
+      const text = readFileSync(join(settings.folder, 'sessions.json'), 'utf8');
+      if (text.includes('"answer"')) left = asAfterACrash(settings.folder);
+    });
+    const schema = { properties: { word: { enum: ['must'] }, text: {} } };
+    const asked = { ...step, schema };
+    expect(await run.step(asked)).toMatchObject({ outcome: 'done', data });
+    spy.mockRestore();
+    // Now somebody has got it, so it is not kept any longer.
+    expect(readFileSync(join(settings.folder, 'sessions.json'), 'utf8')).not.toContain('"answer"');
+
+    // The next start knows it, also when a value became a secret since then, and when no money is left.
+    const secrets = { KEY: 'made-up-key', WORD: 'must' };
+    const next = new Run({ ...settings, folder: left, secrets, limits: { dollars: 1 } });
+    expect(await next.step(asked)).toEqual({
+      ...{ outcome: 'done', session: 1, text: 'I saw [secret KEY].', setAside: [], stays: [] },
+      data: { word: 'must', text: '[secret KEY]' },
+    });
+    expect(received()).toHaveLength(1);
+    // Whoever asks once more wants it anew.
+    const again = new Run({ ...settings, folder: left });
+    expect(await again.step(step)).toMatchObject({ outcome: 'done', session: 2, text: 'Done.' });
   });
 });
 

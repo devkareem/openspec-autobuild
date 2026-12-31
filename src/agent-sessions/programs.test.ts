@@ -4,14 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { newFolder, root } from '../../test/helpers.js';
 import { stillRunning } from '../../test/running.js';
 import { give, waitFor } from '../../test/scripted-agent/play.js';
-import {
-  allPrograms,
-  endPrograms,
-  isStillRunning,
-  ProgramTree,
-  thisProgram,
-  withMark,
-} from './programs.js';
+import { allPrograms, endPrograms, ProgramTree, thisSystem, withMark } from './programs.js';
 
 /** Programs that this test starts. They end when it lets them, or by themselves after some minutes. */
 async function helpers(...names: string[]) {
@@ -58,22 +51,6 @@ describe('Programs are ended by their own number', () => {
     give(folder, 'stranger may end');
   });
 
-  it('and one that needed long to start is still the same one', async () => {
-    const own = thisProgram();
-    const { list } = await allPrograms();
-    expect(isStillRunning(own, list)).toBe(true);
-    const self = list.find(({ pid }) => pid === process.pid);
-    if (!self) throw new Error('This program is not in the list.');
-    const others = list.filter(({ pid }) => pid !== process.pid);
-    expect(isStillRunning(own, others)).toBe(false);
-    // Somebody else has the number now.
-    expect(isStillRunning(own, [...others, { ...self, started: Date.now() + 1 }])).toBe(false);
-    // On a busy computer, much time can pass before a program can look at the clock for the first time.
-    // Linux tells a program its exact start time, so there this cannot be a question.
-    const early = { ...self, started: self.started - 60_000 };
-    expect(isStillRunning(own, [...others, early])).toBe(process.platform !== 'linux');
-  });
-
   it('and nobody gets into the group of a session who only has the number of its agent', async () => {
     const { folder, children, found } = await helpers('stranger');
     await allPrograms();
@@ -105,7 +82,7 @@ describe('Programs are ended by their own number', () => {
     for (const mark of ['', 'the-mark', 'mark-of-another-run']) {
       const { list } = await allPrograms(mark);
       expect(list.filter(({ marked }) => marked)).toEqual([]);
-      const traces = { system: thisProgram().system, mark, programs: [] };
+      const traces = { system: thisSystem(), mark, programs: [] };
       expect(await ProgramTree.stopLeft(traces)).toEqual([]);
     }
     expect(await stillRunning(folder, 'other')).toBe(true);

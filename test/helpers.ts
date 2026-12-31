@@ -79,6 +79,21 @@ export function copy(from: string, to: string): void {
   }
 }
 
+/**
+ * What is on the disk when the program that works on a run ends in this moment. It is a copy, because the
+ * system does not let go of the real one as long as that program is there, and here it is the test itself.
+ */
+export function asAfterACrash(run: string): string {
+  const left = join(newFolder('run'), 'sessions');
+  mkdirSync(left);
+  for (const entry of readdirSync(run, { withFileTypes: true })) {
+    const [from, to] = [join(run, entry.name), join(left, entry.name)];
+    if (entry.isDirectory()) copy(from, to);
+    else if (entry.name !== 'run.lock') copyFileSync(from, to);
+  }
+  return left;
+}
+
 export type Sample = 'empty' | 'three-changes' | 'invalid-change' | 'all-archived';
 
 /** A copy of a sample project, with its own OpenSpec and one commit. */

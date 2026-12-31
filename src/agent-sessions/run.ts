@@ -10,7 +10,9 @@ import { allPrograms, notEnded } from './programs.js';
 import { Picture } from './read-only.js';
 import {
   Records,
+  type Answer,
   type NeedsYou,
+  type PartOfSession,
   type RunRecord,
   type SessionRecord,
   type State,
@@ -127,12 +129,12 @@ export class Run {
     this.#busy = true;
     try {
       // For as long as the step lasts, also while it only waits, nobody else works on this run.
-      const problem = await this.#interrupted.claim();
+      await this.#interrupted.claim();
       try {
         // Nothing is written before the record was read. What is in the memory can be old, and would replace
         // what others have written since.
         this.#records.goOn();
-        return await this.#ours(this.#withoutSecrets(asked), problem);
+        return await this.#ours(this.#withoutSecrets(asked));
       } finally {
         this.#interrupted.release();
       }
@@ -149,10 +151,10 @@ export class Run {
    * The run is ours now, and its record is read. From here on, a step has only one way out. So whatever goes
    * wrong, it is in the record and in the result, the person learns what to do, and no secret is in there.
    */
-  async #ours(step: Step, problem: Problem | undefined): Promise<StepResult> {
+  async #ours(step: Step): Promise<StepResult> {
     const came: Came = { session: undefined, setAside: [], stays: [] };
     try {
-      if (problem) throw problem;
+      await this.#interrupted.tidyUp();
       // Without this, nobody could stop a session. It is better to learn that now than in the night.
       await allPrograms();
       if (!statSync(step.folder, { throwIfNoEntry: false })?.isDirectory())
@@ -161,6 +163,7 @@ export class Run {
           'Name the folder of the project.',
         );
       const outcome = await this.#step(step, came);
+      if (outcome.outcome === 'done') delete this.#lastPart(step.purpose)?.answer;
       if (outcome.outcome !== 'paused') this.#show({ is: 'resting' });
       return { ...came, ...outcome };
     } catch (error) {
@@ -178,22 +181,40 @@ export class Run {
       );
     // What an interrupted session changed comes first, because it changes what is there.
     const late = this.#picture.purpose;
-    if (late !== undefined) {
-      const session = this.#records.last((purpose) => this.#isSame(purpose, late));
-      await this.#compare(session, this.#isSame(late, step.purpose) ? came : undefined);
-    } else this.#picture.forget();
+    if (late === undefined) this.#picture.forget();
+    else await this.#compare(late, this.#isSame(late, step.purpose) ? came : undefined);
+    // It was finished before, and something else went wrong then. So nobody pays for the same work again.
+    const answer = this.#lastPart(step.purpose)?.answer;
+    if (answer) return this.#again(step, answer, came);
     if (step.readOnly) await this.#picture.take(step.folder, step.purpose);
     this.#counted = this.#clock.now();
-    let last: SessionRecord | undefined;
     try {
-      return await this.#untilItEnds(step, (session) => {
-        last = session;
-        came.session = session.number;
+      return await this.#untilItEnds(step, ({ number }) => {
+        came.session = number;
       });
     } finally {
       // As long as something of the session can still write, a comparison would prove nothing.
-      if (step.readOnly && !this.#interrupted.isLeft) await this.#compare(last, came);
+      if (step.readOnly && !this.#interrupted.isLeft) await this.#compare(step.purpose, came);
     }
+  }
+
+  /** Gives back what was finished before. The list of secrets can have grown since. */
+  #again(step: Step, { text, data, setAside, stays }: Answer, came: Came): Outcome {
+    came.session = this.#last(step.purpose)?.number;
+    came.setAside = union(came.setAside, setAside);
+    came.stays = union(came.stays, stays);
+    return {
+      ...{ outcome: 'done', text: this.#secrets.clean(text) },
+      data: this.#secrets.cleanAll(data, wordsOf(step.schema)),
+    };
+  }
+
+  #last(purpose: string): SessionRecord | undefined {
+    return this.#records.last((other) => this.#isSame(other, purpose));
+  }
+
+  #lastPart(purpose: string): PartOfSession | undefined {
+    return this.#records.lastPart((other) => this.#isSame(other, purpose));
   }
 
   #whatToDo(error: unknown): NeedsYou {
@@ -237,7 +258,8 @@ export class Run {
   }
 
   async #untilItEnds(step: Step, onSession: (session: SessionRecord) => void): Promise<Outcome> {
-    const broken = this.#records.unfinished((purpose) => this.#isSame(purpose, step.purpose));
+    const isFinished = this.#lastPart(step.purpose)?.outcome === 'done';
+    const broken = isFinished ? undefined : this.#last(step.purpose);
     let session =
       broken ?? (step.session === undefined ? undefined : this.#sessionOf(step.session));
     let prompt = broken ? goOn(step.prompt) : step.prompt;
@@ -437,11 +459,11 @@ export class Run {
 
   /** Puts back what a session changed that may only read. The record and the result say all of it. */
   async #compare(
-    session: SessionRecord | undefined,
+    purpose: string,
     came: Pick<Came, 'setAside' | 'stays'> = { setAside: [], stays: [] },
   ): Promise<void> {
+    const session = this.#last(purpose);
     const clean = (names: string[]) => names.map((name) => this.#secrets.clean(name));
-    const add = (some: string[], more: string[]) => [...new Set([...some, ...more])];
     const start = session?.log.replace(/\.log$/, '') ?? 'session';
     let isWhole = false;
     try {
@@ -451,10 +473,10 @@ export class Run {
       );
       isWhole = true;
       const stays = clean(rest.stays);
-      came.stays = add(came.stays, stays);
+      came.stays = union(came.stays, stays);
       if (session)
         session.onlyRead = {
-          stays: add(session.onlyRead?.stays ?? [], stays),
+          stays: union(session.onlyRead?.stays ?? [], stays),
           notLookedInto: clean(rest.notLookedInto),
         };
     } finally {
@@ -463,11 +485,13 @@ export class Run {
       if (told) {
         const { folder } = told;
         const what = clean(told.what);
-        came.setAside = add(came.setAside, what);
+        came.setAside = union(came.setAside, what);
         const others = session?.setAside?.filter((one) => one.folder !== folder) ?? [];
         if (session)
           session.setAside = [...others, { what, folder, ...(isWhole ? {} : { isOpen: true }) }];
       }
+      const answer = this.#lastPart(purpose)?.answer;
+      if (answer) Object.assign(answer, { setAside: came.setAside, stays: came.stays });
       this.#records.save();
     }
     // Only now, when it is in the record. After a crash in between, it is only compared once more.
@@ -548,3 +572,4 @@ export class Run {
 }
 
 const iso = (time: number) => new Date(time).toISOString();
+const union = (some: string[], more: string[]) => [...new Set([...some, ...more])];

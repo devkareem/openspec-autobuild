@@ -1,7 +1,11 @@
+import { spawnSync } from 'node:child_process';
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
-import { newFolder, programFolder, put } from '../../test/helpers.js';
-import { run, whyItFailed } from './index.js';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { newFolder, programFolder, put, root } from '../../test/helpers.js';
+import { LONGEST, run, whyItFailed } from './index.js';
 
 const windows = process.platform === 'win32';
 const nameOf = (program: string) => (windows ? `${program}.cmd` : program);
@@ -79,4 +83,46 @@ it.each([
   ['', 'it ended with code 5 and said nothing'],
 ])('finds the reason in %j', (err, reason) => {
   expect(whyItFailed({ code: 5, out: '', err })).toBe(reason);
+});
+
+describe('A program that hangs', () => {
+  it('is stopped after a while, also when something that it started holds on to its output', async () => {
+    const cwd = newFolder();
+    // The second one goes on for some seconds and has the same output.
+    const second = `setTimeout(() => {}, 5000)`;
+    const first = `
+      const { spawn } = require('node:child_process');
+      const options = { stdio: 'inherit', detached: true, windowsHide: true };
+      spawn(process.execPath, ['-e', ${JSON.stringify(second)}], options).unref();
+      setInterval(() => require('node:fs').appendFileSync('alive', '.'), 50);
+      setTimeout(() => process.exit(), 600000);`;
+    const line = `This program gave no answer for 1 seconds: ${process.execPath} -e `;
+    await expect(
+      run(process.execPath, ['-e', first], { cwd, longest: 1000 }),
+    ).rejects.toMatchObject({
+      ...{ name: 'Problem', message: expect.stringContaining(line) as string },
+      next: 'Start it yourself in the same folder, and see what stops it. Then try again.',
+    });
+    // It has ended, so the file does not grow any more. The system can need a moment for that.
+    const size = () => statSync(join(cwd, 'alive'), { throwIfNoEntry: false })?.size ?? 0;
+    for (let before = -1; before !== size();) {
+      before = size();
+      await sleep(1000);
+    }
+  });
+
+  it('while one that answers does not keep this program waiting', () => {
+    const module = pathToFileURL(join(root, 'dist/programs/index.js')).href;
+    const code = `
+      const { run } = await import(${JSON.stringify(module)});
+      console.log((await run(process.execPath, ['-v'], { cwd: '.' })).out.trim());`;
+    const args = ['--input-type=module', '-e', code];
+    // Far less than the time after which a program that hangs is stopped.
+    const answer = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: LONGEST / 3 });
+    expect([answer.stdout.trim(), answer.status]).toEqual([process.version, 0]);
+  });
+
+  it('and nobody waits longer than some minutes when nothing else is said', () => {
+    expect(LONGEST).toBeLessThanOrEqual(5 * 60_000);
+  });
 });
