@@ -124,7 +124,8 @@ const STARTS = [
   ...['sk-ant-', 'sk-(?=[\\w-]{0,60}\\d)', 'xai-', 'gsk_', 'hf_', 'gh[pousr]_', 'github_pat_'],
   ...[
     'glpat-',
-    'npm_',
+    // Not a setting of npm, such as npm_config_registry.
+    'npm_(?!config_)',
     'pypi-',
     'dckr_[a-z]+_',
     'do[opr]_v1_',
