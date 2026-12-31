@@ -214,7 +214,11 @@ export function honest(change, base) {
  * Everything the script checks by itself, the fast ones first.
  * Returns a report of what failed, or an empty text, and what could not be checked.
  */
-export async function runChecks(change, base, { say, run = command, linux = runInLinux }) {
+export async function runChecks(
+  change,
+  base,
+  { say, run = command, linux = runInLinux, inTurn = (work) => work() },
+) {
   const failed = [];
   const notChecked = [];
   const report = () => ({ report: failed.join('\n\n'), notChecked });
@@ -261,15 +265,18 @@ export async function runChecks(change, base, { say, run = command, linux = runI
   await simple('format', 'pnpm format:check');
   await simple('specs', 'pnpm specs');
   // Both systems at the same time, so one round of repair gets the failures of both.
-  // Several changes can be tested at once, so this has much more time than it needs alone.
+  // Other changes wait meanwhile, but their sessions can still keep the computer busy. So this has much more
+  // time than it needs alone.
   const long = { minutes: 60 };
   const tests = 'lint, types and tests';
   const onLinux = () =>
     step(`${tests} on Linux`, 'pnpm autobuild:linux', () => linux('pnpm check', long), true);
   const quickOnes = failed.length;
-  await Promise.all([
-    step(tests, 'pnpm check', () => run('pnpm check', long), true),
-    quickOnes ? undefined : onLinux(),
-  ]);
+  await inTurn(() =>
+    Promise.all([
+      step(tests, 'pnpm check', () => run('pnpm check', long), true),
+      quickOnes ? undefined : onLinux(),
+    ]),
+  );
   return report();
 }

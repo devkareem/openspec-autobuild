@@ -6,6 +6,7 @@ import { git, openTasks } from './checks.mjs';
 import { HOME, limits } from './config.mjs';
 import { makeCopy, removeCopy } from './copy.mjs';
 import * as ask from './prompts.mjs';
+import { inTurn, turnFile } from './queue.mjs';
 import { readOr, section, time } from './report.mjs';
 import { untested } from './scenarios.mjs';
 
@@ -170,8 +171,13 @@ export function worker({
       stopIfAsked();
       doing('checks');
       const started = Date.now();
-      const { report, notChecked } = await runChecks(what, s.base, { say });
-      spend(s, 'checks', Date.now() - started);
+      let waited = 0;
+      const { report, notChecked } = await runChecks(what, s.base, {
+        say,
+        inTurn: (work) =>
+          inTurn(turnFile(), work, { say, stopIfAsked, waited: (ms) => (waited = ms) }),
+      });
+      spend(s, 'checks', Date.now() - started - waited);
       s.notChecked = notChecked;
       if (!report) return;
       if (round >= limits.fixRounds)
@@ -480,7 +486,7 @@ export function worker({
   function waitForOwner(name, s) {
     const dir = `openspec/changes/${name}`;
     const { owners } = openTasks(name);
-    const why = `Everything else is built, checked and reviewed. These tasks need you:\n${owners.join('\n')}\n\n${section(readOr(`${dir}/evidence.md`), 'Needs the owner')}\n\nWhen a task is done, tick it in ${resolve(dir, 'tasks.md')} and write under "Checked live" in evidence.md what you saw. Then "pnpm autobuild:start" goes on.`;
+    const why = `Everything else is built, checked and reviewed. These tasks need you:\n${owners.join('\n')}\n\n${section(readOr(`${dir}/evidence.md`), 'Needs the owner')}\n\nWhen a task is done, write under "Checked live" in evidence.md what you saw, and then tick it in ${resolve(dir, 'tasks.md')}. A build that is running goes on with it by itself. Otherwise, "pnpm autobuild:start" does.`;
     Object.assign(s, { status: 'owner', why, reviewed: false, ended: Date.now() });
     save();
     say(`waits for the owner, after ${s.reviews} reviews: ${owners.join(' ').slice(0, 300)}`);

@@ -17,7 +17,7 @@ import {
   states,
   TASKS,
 } from './testing.mjs';
-import { behave, build, one } from './testing-coordinate.mjs';
+import { behave, build, folders, one } from './testing-coordinate.mjs';
 
 const tasks = 'openspec/changes/a/tasks.md';
 const evidence = 'openspec/changes/a/evidence.md';
@@ -90,3 +90,37 @@ test('others go on while a change waits for the owner, and it goes on when the t
   assert.deepEqual(states(await build(plan)), { a: 'done', b: 'done', c: 'done' });
 });
 
+test('a running build goes on by itself when the owner has ticked the task', async () => {
+  newRepository();
+  behave(`
+    export const answer = async ({ name, title }) => {
+      if (title !== 'build') return;
+      if (name === 'a') {
+        t.finish('a');
+        t.put('${tasks}', t.TASKS);
+        t.put('${evidence}', '## Checked live\\n\\n- Used it.\\n\\n## Needs the owner\\n\\n- Task 1.1: sign in.\\n');
+        return t.good();
+      }
+      if (name === 'b') return;
+      // The owner does it while the other change is still being built.
+      const state = () => JSON.parse(t.read('../a/.autobuild/state.json')).changes.a.status;
+      while (state() !== 'owner') await sleep(20);
+      t.put('../a/${tasks}', t.TASKS.replace('[ ]', '[x]'));
+      while (existsSync('../a')) await sleep(20);
+      return t.finish('c');
+    };`);
+  const result = await build([one('a'), one('b', ['a']), one('c')]);
+  assert.deepEqual(states(result), { a: 'done', b: 'done', c: 'done' });
+});
+
+test('removes the folder of a finished change, also with very long paths in it', async () => {
+  newRepository();
+  const long = `.autobuild/${'x'.repeat(120)}/${'y'.repeat(120)}/file.txt`;
+  behave(`
+    export const answer = ({ title }) => {
+      if (title === 'build') t.put(${JSON.stringify(long)}, 'x');
+    };`);
+  assert.deepEqual(states(await build([one('a')])), { a: 'done' });
+  assert.equal(existsSync(laneFolder('a')), false);
+  assert.equal(folders(), 1);
+});
