@@ -4,7 +4,14 @@ import Scene from '../layouts/Scene.astro';
 import { drawStep } from '../drawing/draw.ts';
 import { to } from '../address.ts';
 import { main, overview } from '../scenes/main.ts';
+import { scenes } from '../scenes/short.ts';
 import { words } from '../scenes/words.ts';
+
+const short = (['stuck', 'waiting', 'outside'] as const).map((name) => ({
+  scene: scenes[name],
+  words: words[name],
+  id: words[name].title.toLowerCase().replaceAll(' ', '-'),
+}));
 ---
 
 <Page
@@ -27,9 +34,21 @@ import { words } from '../scenes/words.ts';
   <section aria-labelledby="how-it-works">
     <h2 id="how-it-works">How it works</h2>
     <p class="lead">
-      {words.main.title}, in {words.main.steps.length} pictures. What a step is about has color, and everything else is plain paper. The names of the
+      {words.main.title}, in {words.main.steps.length} steps. What a step is about has color, and everything else is plain paper. The names of the
       changes and all numbers are made up.
     </p>
+    <p class="lead">Three short scenes follow, about what people ask first:</p>
+    <ul class="lead">
+      {short.map(({ id, words: { title } }) => <li><a href={`#${id}`}>{title}</a></li>)}
+    </ul>
     <Scene scene={main} words={words.main} />
   </section>
+  {
+    short.map(({ id, scene, words: told }) => (
+      <section aria-labelledby={id}>
+        <h2 id={id}>{told.title}</h2>
+        <Scene scene={scene} words={told} />
+      </section>
+    ))
+  }
 </Page>

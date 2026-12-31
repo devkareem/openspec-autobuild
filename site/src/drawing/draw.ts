@@ -94,6 +94,7 @@ const SHAPES: Record<Traveler, (at: Point) => string> = {
     `<path class="paper1" d="M${pair({ x: x - 10, y: y - 13 })}h20v26h-20Z"/>` +
     line(`M${pair({ x: x - 5, y: y - 6 })}h10m-10 6h10m-10 6h6`, 'line'),
   repair: (at) => sign(at, 'no', 12),
+  start: (at) => sign(at, 'start', 13),
   copy: ({ x, y }) =>
     `<path class="yours1" d="M${pair({ x: x - 13, y: y - 11 })}h16v18h-16Z"/>` +
     `<path class="paper1" d="M${pair({ x: x - 5, y: y - 5 })}h16v18h-16Z"/>`,
@@ -104,8 +105,11 @@ const mix = (one: Point, two: Point, share: number): Point => ({
   y: one.y + (two.y - one.y) * share,
 });
 
+/** How far an arrow bends up when its data does not say it, and so how high something flies along it. */
+const BEND = 60;
+
 /** An arrow as a strip of paper that flies from one thing to another. */
-function drawWay({ from, to, carries, bend = 60 }: Way, things: readonly Thing[]) {
+function drawWay({ from, to, carries, bend = BEND }: Way, things: readonly Thing[]) {
   const [start, end] = [from, to].map((id) => {
     if (typeof id !== 'string') return middle(id, 12);
     const thing = things.find((one) => one.id === id);
@@ -131,7 +135,8 @@ function drawWay({ from, to, carries, bend = 60 }: Way, things: readonly Thing[]
   return {
     svg:
       `<g class="way">${line(curve, 'strip')}${shape([head(-2, -12), head(17, 0), head(-2, 12)], 'head')}` +
-      `${line(curve, 'strip inner')}</g><g class="traveler">${SHAPES[carries](center)}</g>`,
+      `${line(curve, 'strip inner')}</g>` +
+      `<g class="traveler" transform="translate(${pair(center)})">${SHAPES[carries]({ x: 0, y: 0 })}</g>`,
     box: wider(
       around(
         [a, b, center, head(17, 0)].map(({ x, y }) => ({ left: x, right: x, top: y, bottom: y })),
@@ -141,10 +146,10 @@ function drawWay({ from, to, carries, bend = 60 }: Way, things: readonly Thing[]
   };
 }
 
-/** Makes a part of the scene at least this wide, and not much wider than high. */
-function atLeast({ left, top, right, bottom }: Box, width: number): Box {
+/** Makes a part of the scene at least this wide, and at least this high for its width. */
+function atLeast({ left, top, right, bottom }: Box, width: number, share = 0): Box {
   const aside = Math.max(0, width - (right - left)) / 2;
-  const above = Math.max(0, 0.66 * (right - left + aside * 2) - (bottom - top)) / 2;
+  const above = Math.max(0, share * (right - left + aside * 2) - (bottom - top)) / 2;
   return { left: left - aside, right: right + aside, top: top - above, bottom: bottom + above };
 }
 
@@ -170,8 +175,9 @@ function drawLabel(text: string, { left, top, right, bottom }: Box, size: number
   );
 }
 
-/** Letters on a wide screen, in units of the scene. */
+/** Letters on a wide screen, in units of the scene, and how much of a scene is shown there at least. */
 const LETTERS = 18;
+const WIDE = 800;
 /** The width of a picture on a phone of 360 px, and the size that letters have there at least. */
 export const PHONE = { width: 328, letters: 14 };
 
@@ -192,14 +198,22 @@ export function drawStep(scene: Scene, step: Step, section: Section): Picture {
     labeled.map(({ thing, text, side }) => ({ text, box: labelOf(thing, text, size, side) }));
   let size = LETTERS;
   let labels = labelsAt(size);
+  // The same for all steps of a scene, so that the floor stays where it is from one step to the next.
   let shown = wider(
     around([
       ...scene.floors.map(boxOfFloor),
-      ...things.map(boxOf),
-      ...labels.map(({ box }) => box),
+      ...[step, ...scene.steps].flatMap(({ things: all, focus: about }) =>
+        all.flatMap((thing) => [
+          boxOf(thing),
+          ...(thing.label !== undefined && about.includes(thing.id)
+            ? [labelOf(thing, thing.label, LETTERS, thing.side ?? 'above')]
+            : []),
+        ]),
+      ),
     ]),
     8,
   );
+  shown = atLeast(shown, WIDE);
   if (section === 'part') {
     // Larger letters need a larger part of the scene, and there they have to be larger again. It settles
     // after a few rounds.
@@ -213,7 +227,7 @@ export function drawStep(scene: Scene, step: Step, section: Section): Picture {
         ]),
         10,
       );
-      shown = atLeast(shown, 330);
+      shown = atLeast(shown, 330, 0.66);
       size = Math.max(15, ((shown.right - shown.left) / PHONE.width) * PHONE.letters);
     }
     labels = labelsAt(size);
@@ -222,8 +236,17 @@ export function drawStep(scene: Scene, step: Step, section: Section): Picture {
   const drawn = backToFront(things).map((thing) => {
     const { x, y } = place(...thing.at, thing.up);
     const state = focus.includes(thing.id) ? 'thing' : 'thing plain';
-    return `<g class="${state}" data-id="${thing.id}" transform="translate(${short(x)} ${short(y)})">${objects[thing.kind].draw(thing.mark)}</g>`;
+    return `<g class="${state}"${comingOf(thing)} data-id="${thing.id}" transform="translate(${short(x)} ${short(y)})">${objects[thing.kind].draw(thing.mark)}</g>`;
   });
+  /** For play.ts: where something begins to move when it was not there before, and how high it flies. */
+  function comingOf({ id, outOf }: Thing): string {
+    const way = ways.find(({ to }) => to === id);
+    const source = way?.from ?? outOf;
+    if (source === undefined) return '';
+    const from =
+      typeof source === 'string' ? place(...find(source).at, find(source).up) : place(...source);
+    return ` data-from="${pair(from)}" data-lift="${way?.bend ?? BEND}"`;
+  }
   const threads = needs.map(({ from, to }) => {
     const [a, b] = [find(from), find(to)].map(({ at }) => middle(at)) as [Point, Point];
     return line(`M${pair(a)}L${pair(b)}`, 'need');
@@ -234,7 +257,7 @@ export function drawStep(scene: Scene, step: Step, section: Section): Picture {
       `<svg viewBox="${[left, top, right - left, bottom - top].map(short).join(' ')}" class="${section}" aria-hidden="true" focusable="false">` +
       scene.floors.map(drawFloor).join('') +
       threads.join('') +
-      drawn.join('') +
+      `<g class="things">${drawn.join('')}</g>` +
       arrows.map(({ svg }) => svg).join('') +
       labels.map(({ text, box }) => drawLabel(text, box, size)).join('') +
       '</svg>',

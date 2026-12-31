@@ -259,6 +259,108 @@ svg.part {
   font-size: 0.95rem;
 }
 
+/* With play.ts, and unless somebody asks for less movement: one step at a time, with its buttons. All steps
+   share one place that is as high as the highest one, so nothing on the page jumps. Those that are not shown
+   are only cut away, so a screen reader still reads the whole list. */
+.controls {
+  display: none;
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .plays:focus {
+    outline: none;
+  }
+  .plays .controls {
+    display: grid;
+    position: relative;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.75rem 2rem;
+    align-items: center;
+    margin: 2rem 0 1.5rem;
+  }
+  .plays .steps {
+    display: grid;
+    margin-top: 0;
+  }
+  .plays .steps li {
+    grid-area: 1 / 1;
+    align-items: start;
+    align-content: start;
+    margin-bottom: 0;
+  }
+  .plays .steps li:not(.now) {
+    clip-path: inset(50%);
+  }
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.controls button {
+  min-height: 2.75rem;
+  padding: 0.3rem 0.9rem;
+  border: 2px solid var(--ink);
+  border-radius: 0.5rem;
+  background: var(--page);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  /* Two fast taps are two steps, and not a zoom. */
+  touch-action: manipulation;
+  cursor: pointer;
+}
+.controls button:hover {
+  background: var(--card);
+}
+.controls button[aria-disabled='true'] {
+  border-color: var(--edge);
+  color: var(--quiet);
+  cursor: default;
+}
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.controls .line button {
+  width: 2.5rem;
+  min-height: 2.5rem;
+  padding: 0;
+  border-radius: 50%;
+}
+.controls .line [aria-current] {
+  border-color: #10302a;
+  outline: 2px solid var(--ink);
+  background: var(--yours1);
+  color: #10302a;
+}
+.controls .line [aria-current]:focus-visible {
+  outline-width: 3px;
+}
+.keys {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--quiet);
+  font-size: 1rem;
+}
+/* No keys on a phone. */
+@media (hover: none) {
+  .controls .keys {
+    display: none;
+  }
+}
+.said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 /* The documents. */
 article {
   display: grid;
@@ -354,6 +456,9 @@ article h2 {
   .picture {
     grid-row: 1;
   }
+  .plays .controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .words {
     max-width: 44rem;
   }
@@ -375,6 +480,15 @@ article h2 {
   }
   .steps li {
     margin-bottom: 3.5rem;
+  }
+  .buttons button {
+    flex: 1 0 auto;
+    padding: 0.3rem 0.4rem;
+  }
+  /* Ten of them next to each other on 360 px. */
+  .controls .line button {
+    width: 1.85rem;
+    min-height: 1.85rem;
   }
   .picture dl {
     padding: 0.75rem 0.75rem 0;

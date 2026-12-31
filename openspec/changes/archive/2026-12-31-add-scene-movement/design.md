@@ -25,8 +25,9 @@ Each has three to five steps:
 
 ## Decisions
 
-- **The renderer moves things from one step to the next.** It knows both states from the data of the scene. No library for animation.
+- **A small program in the page moves things from one step to the next.** It shows the still picture of the chosen step at once, reads both places from the two still pictures, and lets the browser play the way (`element.animate`). So whatever stops a movement leaves the still picture. No library for animation.
 - **A movement ends in the still picture of its step.** So there is one truth, and a test compares both.
+- **A screen reader keeps the whole list.** Steps that are not shown are only cut away on the screen. Whoever uses the buttons hears the text of the chosen step.
 - **JavaScript only adds the movement.** The page has the list of still pictures from the start. The scene takes its place when JavaScript is there and the visitor has not asked for less movement.
 
 ## Risks / Trade-offs

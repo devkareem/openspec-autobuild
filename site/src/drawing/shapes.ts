@@ -73,7 +73,11 @@ export function on(face: Face, { u, v, h }: Size, drawing: string): string {
 export const line = (path: string, name = 'line') => `<path class="${name}" d="${path}"/>`;
 
 /** A round sign that says something by its form, and not only by its color. */
-export function sign(at: Point, kind: 'yes' | 'no' | 'problem' | 'question', size = 13): string {
+export function sign(
+  at: Point,
+  kind: 'yes' | 'no' | 'problem' | 'question' | 'waits' | 'start',
+  size = 13,
+): string {
   const s = size / 13;
   const [x, y] = [at.x, at.y];
   const p = (dx: number, dy: number) => pair({ x: x + dx * s, y: y + dy * s });
@@ -87,8 +91,13 @@ export function sign(at: Point, kind: 'yes' | 'no' | 'problem' | 'question', siz
       `<path class="no" d="M${p(-5.5, -13)}L${p(5.5, -13)}L${p(13, -5.5)}L${p(13, 5.5)}L${p(5.5, 13)}L${p(-5.5, 13)}L${p(-13, 5.5)}L${p(-13, -5.5)}Z"/>` +
       line(`M${p(-5, -5)}L${p(5, 5)}M${p(5, -5)}L${p(-5, 5)}`, 'mark')
     );
-  const circle = `<circle class="${kind === 'yes' ? 'yes' : 'paper1'}" cx="${short(x)}" cy="${short(y)}" r="${short(size)}"/>`;
+  const good = kind === 'yes' || kind === 'start';
+  const circle = `<circle class="${good ? 'yes' : 'paper1'}" cx="${short(x)}" cy="${short(y)}" r="${short(size)}"/>`;
   if (kind === 'yes') return circle + line(`M${p(-6, 0)}L${p(-1.5, 5)}L${p(6.5, -5)}`, 'mark');
+  if (kind === 'start')
+    return circle + `<path class="paper1" d="M${p(-3.5, -6.5)}L${p(7, 0)}L${p(-3.5, 6.5)}Z"/>`;
+  // The hands of a clock.
+  if (kind === 'waits') return circle + line(`M${p(0, -7)}L${p(0, 0)}L${p(5, 3)}`, 'line bold');
   return circle + line(QUESTION(x, y, s), 'line');
 }
 

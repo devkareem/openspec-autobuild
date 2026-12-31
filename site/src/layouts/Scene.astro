@@ -1,11 +1,14 @@
 ---
 // A scene as a list of steps. Each has its words, and a still picture in two sections: the whole floor for a
 // wide screen, and for a phone only the part that the step is about. page.css chooses, without JavaScript.
+//
+// play.ts shows one step at a time and makes it move. Without it, and for everybody who wants less movement,
+// the list stays as it is, and the buttons are not there.
 import { drawStep } from '../drawing/draw.ts';
 import { REPOSITORY } from '../repository.ts';
 import type { Counter, Scene, Words } from '../scenes/format.ts';
 import { requirementsOf, stepIsBuilt } from '../scenes/requirements.ts';
-import { BUILT, counters, EXAMPLE, PLANNED } from '../scenes/words.ts';
+import { BUILT, controls, counters, EXAMPLE, MADE_UP, PLANNED } from '../scenes/words.ts';
 
 interface Props {
   scene: Scene;
@@ -26,46 +29,73 @@ const steps = words.steps.map((step, index) => {
     requirements: `${step.shows.length > 1 ? 'The requirements are' : 'The requirement is'} ${list.format(step.shows.map(({ requirement }) => `“${requirement}”`))}.`,
     whole: drawStep(scene, drawing, 'whole').svg,
     part: drawStep(scene, drawing, 'part').svg,
-    numbers: names.map(([key, name]) => {
-      const value = numbers?.[key] ?? 0;
-      return { name, value, before: before?.[key] ?? 0 };
-    }),
+    numbers:
+      numbers &&
+      names.map(([key, name]) => ({ name, value: numbers[key], before: before?.[key] ?? 0 })),
   };
 });
 ---
 
-<ol class="steps" role="list">
-  {
-    steps.map(({ id, title, text, changed, requirements, isBuilt, whole, part, numbers }, index) => (
-      <li id={`step-${id}`}>
-        <div class="words">
-          <h3>
-            <span class="place">{index + 1}</span> {title}
-          </h3>
-          <p>{text.join(' ')}</p>
-          <p class="changed">
-            <strong>What changed:</strong> {changed}
-          </p>
-          <p class:list={['state', isBuilt ? 'built' : 'planned']}>
-            <strong>{isBuilt ? BUILT : PLANNED}</strong> {requirements}
-          </p>
-        </div>
-        <div class="picture">
-          <dl>
-            {numbers.map(({ name, value, before }) => (
-              <div>
-                <dt>{name}</dt>
-                <dd>
-                  {value}
-                  {value > before && <Fragment> <small>was {before}</small></Fragment>}
-                </dd>
-              </div>
-            ))}
-          </dl>
-          <p class="example">{EXAMPLE}</p>
-          <Fragment set:html={whole + part} />
-        </div>
-      </li>
-    ))
-  }
-</ol>
+<div class="scene">
+  <div class="controls" role="group" aria-label={`${words.title}: one step at a time`}>
+    <div class="buttons">
+      <button type="button" data-do="back"><span aria-hidden="true">←</span> {controls.back}</button>
+      <button type="button" data-do="next">{controls.next} <span aria-hidden="true">→</span></button>
+      <button type="button" data-do="replay">{controls.replay}</button>
+      <button type="button" data-do="pause">{controls.pause}</button>
+    </div>
+    <ol class="line" role="list">
+      {
+        steps.map(({ title }, index) => (
+          <li>
+            <button type="button" aria-label={`Step ${index + 1}: ${title}`}>
+              {index + 1}
+            </button>
+          </li>
+        ))
+      }
+    </ol>
+    <p class="keys">{controls.keys}</p>
+    <p class="said" role="status"></p>
+  </div>
+  <ol class="steps" role="list">
+    {
+      steps.map(({ id, title, text, changed, requirements, isBuilt, whole, part, numbers }, index) => (
+        <li id={`step-${id}`}>
+          <div class="words">
+            <h3>
+              <span class="place">{index + 1}</span> {title}
+            </h3>
+            <p>{text.join(' ')}</p>
+            <p class="changed">
+              <strong>What changed:</strong> {changed}
+            </p>
+            <p class:list={['state', isBuilt ? 'built' : 'planned']}>
+              <strong>{isBuilt ? BUILT : PLANNED}</strong> {requirements}
+            </p>
+          </div>
+          <div class="picture">
+            {numbers && (
+              <dl>
+                {numbers.map(({ name, value, before }) => (
+                  <div>
+                    <dt>{name}</dt>
+                    <dd>
+                      {value}
+                      {value > before && <Fragment> <small>was {before}</small></Fragment>}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            <p class="example">{numbers ? EXAMPLE : MADE_UP}</p>
+            <Fragment set:html={whole + part} />
+          </div>
+        </li>
+      ))
+    }
+  </ol>
+</div>
+<script>
+  import '../scenes/play.ts';
+</script>
