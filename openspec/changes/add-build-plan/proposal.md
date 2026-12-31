@@ -1,17 +1,14 @@
 ## Why
 
-Changes build on each other, but OpenSpec has no field that says so. A wrong order wastes hours. The program also has to know how this project is checked, because every project does that differently.
+Changes build on each other, but OpenSpec has no field that says so. A wrong order wastes hours. A person has to see and approve what will be built before a run works for days.
 
 ## What Changes
 
 - Add `openspec-autobuild plan`. It proposes the order of all unfinished changes with a reason for each dependency.
-- Find the commands that check the project, run each one once, and show what already fails.
-- Mark commands that erase data, and ask about each.
 - Save everything in `openspec/autobuild.yaml`, which a person can read and change.
 - Start a run only from an approved plan.
-- Let the plan grow while a run works, without disturbing it.
 
-Out of scope: questions about accounts, keys and open decisions (`add-questions-first`), and running the project live (`add-live-testing`).
+Out of scope: finding and trying the commands that check the project (`add-plan-checks`), taking in a new plan while a run works (`add-build-loop`), questions about accounts, keys and open decisions (`add-questions-first`), and running the project live (`add-live-testing`). Until `add-plan-checks`, the person writes the checks into the file.
 
 Depends on no open point.
 

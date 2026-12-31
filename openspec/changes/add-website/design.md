@@ -1,6 +1,6 @@
 ## Context
 
-See proposal.md. The website itself, its pages for the documents and the scenes are there since `add-website-scenes`, with example words and numbers. What cflx.dev has on such a page is in docs/FACTS.md.
+See proposal.md. The website itself, its pages for the documents and the scenes are there since `add-website-scenes` and `add-scene-movement`, with example words and numbers. What cflx.dev has on such a page is in docs/FACTS.md.
 
 ## Goals / Non-Goals
 

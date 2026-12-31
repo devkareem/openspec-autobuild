@@ -8,20 +8,17 @@
 - [ ] 2.1 Set up `site/` with checks of its own, also in the workflow for proposed changes, and verify that nothing of it is in the package of the program
 - [ ] 2.2 Show the documents from `docs/`, and verify that a broken link and a missing picture stop the build
 
-## 3. The scenes
+## 3. The pictures
 
 - [ ] 3.1 Write the format of a scene and the renderer for tiles, blocks, lines and labels, and verify the order from back to front with random scenes
-- [ ] 3.2 Draw the objects: person, project, change, question, plan, wall, session, gate, reviewer behind glass, browser, shelf, branch, dashboard, other programs. Verify that each is recognized without its label by somebody who did not draw it, or a second session
-- [ ] 3.3 Add movement between two steps and travelers on lines, and verify: forward, back, a jump, a fast double click, a resize in the middle
-- [ ] 3.4 Add back, next, the line of steps, replay, pause and keys, and verify each with mouse, touch and keyboard
-- [ ] 3.5 Build the main scene with example numbers, and verify that a visitor can tell an example and a planned step from a result
-- [ ] 3.6 Build the three short scenes, and verify them the same way
-- [ ] 3.7 Draw each step as a still picture when the site is built, and verify the list without JavaScript and with reduced movement
-- [ ] 3.8 Compare the requirement of each step with the specs, and verify with one that was renamed and one that is only planned
+- [ ] 3.2 Draw the objects of the main scene: person, project, change, question, plan, wall, session, gate, reviewer behind glass, browser, branch, dashboard. Verify that each is recognized without its label by somebody who did not draw it, or a second session
+- [ ] 3.3 Draw each step as a still picture when the site is built, with an arrow where something goes, and verify the list without JavaScript
+- [ ] 3.4 Build the main scene with example numbers, and verify that a visitor can tell an example and a planned step from a result
+- [ ] 3.5 Compare the requirement of each step with the specs, and verify with one that was renamed and one that is only planned
 
 ## 4. For everybody
 
-- [ ] 4.1 Verify keyboard, screen reader, contrast, light and dark, and 360 px with live tests, for the pages and for each scene
+- [ ] 4.1 Verify keyboard, screen reader, contrast, light and dark, and 360 px with live tests, for the pages and for the main scene
 - [ ] 4.2 Verify by watching the network that no other server is asked and nothing is stored in the browser except the choice of the theme
 
 ## 5. Integration

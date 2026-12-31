@@ -73,35 +73,42 @@ Looked at on 2026-12-26. We read their pages and did not try them.
 
 What we want to do better: all questions first, proof instead of claims, live tests, protection of the computer, and Windows.
 
-**Before we build:** try Conflux on the trial project of `add-build-loop`. If it already does most of this well, helping that project is less work than a second one. The owner decides with the result.
+**Before we build:** try Conflux in `add-trial-project`. If it already does most of this well, helping that project is less work than a second one. The owner decides with the result.
 
 ## Build order
 
 | # | Change | What it adds | Needs |
 |---|---|---|---|
 | 1 | `add-project-scan` | The program itself, and the list of changes that are left | |
-| 2 | `set-up-github` | A private repository on GitHub, with checks on Windows, macOS and Linux | 1 |
+| 2 | `set-up-github` | A repository on GitHub, with checks on Windows, macOS and Linux | 1 |
 | 3 | `add-agent-sessions` | Run Claude Code without a person, through limits and crashes | 1 |
 | 4 | `add-codex-sessions` | Run a session with Codex too, under the same contract | 3 |
-| 5 | `add-website-scenes` | The website with the documents, and animated 3D scenes that explain a run | 2 |
-| 6 | `add-safe-workspace` | Own copy, protection levels, only own programs are stopped | 2, 3 |
-| 7 | `add-build-plan` | Order, checks and approval in one file | 1, 6 |
-| 8 | `add-build-loop` | Build, check, fix, archive and commit each change | 7 |
-| 9 | `add-review-loop` | Independent reviews, stuck changes and second tries | 8 |
-| 10 | `add-live-testing` | Use the running project like a person, with evidence | 9 |
+| 5 | `add-website-scenes` | The website with the documents, and a run told in 3D pictures | 2 |
+| 6 | `add-scene-movement` | The pictures move at the pace of the visitor, and three short scenes | 5 |
+| 7 | `add-trial-project` | A small project to try every build on, and the try of Conflux | 1 |
+| 8 | `add-project-copy` | Own copy, results as a branch, and a watch over the programs of others | 2, 3 |
+| 9 | `add-safe-workspace` | Protection levels, blocked commands, only own programs are stopped | 8 |
+| 10 | `add-build-plan` | Order and approval in one file | 1, 3 |
+| 11 | `add-plan-checks` | Find the checks of a project, try them, and ask before one erases data | 8, 10 |
+| 12 | `add-build-loop` | Build, check, fix, archive and commit each change | 7, 9, 11 |
+| 13 | `add-build-proofs` | No shortcuts, and a proven test for each scenario | 12 |
+| 14 | `add-review-loop` | Independent reviews until no serious problem is left | 12 |
+| 15 | `add-stuck-changes` | Go on without a stuck change, and try it once more | 14 |
+| 16 | `add-live-testing` | Use the running project like a person, with evidence | 13, 14 |
+| 17 | `add-live-pictures` | Pictures that prove the result, and a last check of the whole | 15, 16 |
 | | **Stop: build the trial project and one real project** | | |
-| 11 | `add-questions-first` | Ask everything before the start, and prove accounts and keys | 7, 10 |
-| 12 | `add-progress-dashboard` | The local dashboard and the written report, with pictures. `status` shows them too | 9, 10 |
-| 13 | `add-agent-skill` | Start it from every agent that OpenSpec supports | 11, 12 |
-| 14 | `add-codex-builder` | Codex as the builder or the reviewer of a run | 4, 6, 9 |
-| 15 | `add-website` | The front page with real pictures and numbers, published on GitHub Pages | 2, 5, 12, 13 |
-| 16 | `prepare-first-release` | Install with one command, on three systems, with documents. Last look before anything becomes public | 14, 15 |
+| 18 | `add-questions-first` | Ask everything before the start, and prove accounts and keys | 11, 17 |
+| 19 | `add-progress-dashboard` | The local dashboard and the written report, with pictures. `status` shows them too | 15, 17 |
+| 20 | `add-agent-skill` | Start it from every agent that OpenSpec supports | 18, 19 |
+| 21 | `add-codex-builder` | Codex as the builder or the reviewer of a run | 4, 9, 14 |
+| 22 | `add-website` | The front page with real pictures and numbers, published on GitHub Pages | 2, 6, 19, 20 |
+| 23 | `prepare-first-release` | Install with one command, on three systems, with documents. Last look before anything becomes public | 21, 22 |
 
-Changes that do not need each other can be built at the same time. `add-codex-sessions` and `add-website-scenes` were cut out of two later changes for this.
+Changes that do not need each other can be built at the same time. Large ones were cut into parts for this, and because a small change needs fewer reviews. `add-safe-workspace` is built alone, because its tests stop programs on purpose.
 
 ## Open points for the owner
 
-Only a small part is needed early: an account for the private repository of `set-up-github` (point 5). `add-codex-sessions` needs Codex, installed by the owner and signed in with their ChatGPT plan. Nothing else stops the changes before the stop.
+Only a small part is needed early: an account for the private repository of `set-up-github` (point 5). `add-codex-sessions` needs Codex, installed by the owner and signed in with their ChatGPT plan. `add-trial-project` needs a yes to try Conflux with a real agent, and `add-build-loop` starts after the decision about point 3. Nothing else stops the changes before the stop.
 
 | # | Question | Recommendation |
 |---|---|---|

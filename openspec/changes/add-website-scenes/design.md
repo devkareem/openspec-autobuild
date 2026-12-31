@@ -10,24 +10,20 @@ See proposal.md. Two websites were looked at on 2026-12-29, and the details are 
 | What it does | Why it works | Here |
 |---|---|---|
 | Objects stand on tiles on a floor, seen from above at an angle | One look shows what is a place and what is a thing in it | The same way of looking, with our own objects |
-| Small dots travel along the lines between the objects | Movement shows who sends what to whom | A task, a problem and a finished change travel, each with its own shape |
 | One step at a time, with a title, two or three sentences and "what changed" | Nobody has to understand everything at once | The same |
 | Counters above the scene | The effect of a step becomes a number | Finished changes, reviews, problems found, problems repaired |
-| Back, next, a line with all steps, replay, pause, keys | The visitor sets the pace | The same |
 
 We take the way of explaining and nothing else. Its drawings, texts, colors and code are not ours to use.
-
-This was the first part of `add-website`. The scenes and the pages for the documents need nothing from the other changes, so they can be built next to them.
 
 ## Goals / Non-Goals
 
 **Goals:** after two minutes, a visitor can say what a run does, who checks the work and what happens when something goes wrong.
 
-**Non-Goals:** a second documentation, a show of effects, a scene that can be turned with the mouse.
+**Non-Goals:** movement, which `add-scene-movement` adds, a second documentation, a show of effects, a scene that can be turned with the mouse.
 
 ## The main scene
 
-| # | Step | What moves |
+| # | Step | What happens |
 |---|---|---|
 | 1 | Your project | Planned changes lie as a stack on the tile of your project |
 | 2 | Scan | A light goes over the stack. What is ready lights up |
@@ -40,18 +36,16 @@ This was the first part of `add-website`. The scenes and the pages for the docum
 | 9 | Finished, with pictures | The change moves onto your branch, and its picture appears on the dashboard. The next one starts |
 | 10 | You are back | The dashboard shows what is built, what is proven and what needs you. You take the branch over |
 
-Three short scenes follow, with three to five steps each:
+A still picture shows the end of its step. Where something goes from one place to another, an arrow shows the way, and the thing stands where it arrives. At step 7 the change stands in front of the closed gate, and the arrow leads back to the session.
 
-- **When a change gets stuck:** it goes onto a shelf with its work. Others go on, and a new session picks it up again.
-- **When the agent has to wait:** a limit is reached, the scene goes quiet, a clock runs, and the same session goes on.
-- **What stays outside:** your files, your branches and the containers of other projects stand outside of the wall. A push ends at the wall. When something outside goes down, the run stops and tells you.
+The texts of the three short scenes are written here too, because all texts have to fit together. What these scenes tell is in the design of `add-scene-movement`, which draws them.
 
 ## Decisions
 
 - **The scenes are SVG in an isometric view, and not a 3D engine.** The course does it like that too, only that its devices are pictures and ours are drawn. It stays sharp at every size, works on old phones, its text can be selected and read aloud, and a still version costs nothing. What it cannot do is turn the scene by hand, and that is not planned.
-- **A scene is data:** objects with place, size and label, lines, travelers, counters, and for each step what is there and what the text says. A small renderer of our own turns it into a drawing, sorts it from back to front, and moves things from one step to the next. No library for animation.
-- **Every step is also drawn as a still picture when the site is built.** Visitors without JavaScript, with reduced movement, or with a screen reader get the same steps as a list of pictures and texts. The still pictures are the test of the renderer too.
-- **On a phone** the scene is above the text and moves closer to the objects of the step, so labels stay readable.
+- **A scene is data:** objects with place, size and label, lines, travelers, counters, and for each step what is there and what the text says. A small renderer of our own turns it into a drawing and sorts it from back to front. The lines and travelers are in the data from the start, so that `add-scene-movement` only has to move them.
+- **Every step is drawn as a still picture when the site is built.** The section is a list of pictures and texts, without JavaScript. The still pictures are the test of the renderer too.
+- **On a phone** the scene is above the text and shows only the part around the objects of the step, so labels stay readable.
 - **Words and numbers of the scenes stand in one file of `site/`.** Most of the program does not exist yet, so they are examples there and are marked as such. `add-website` takes them from the program and from a recorded run, and nothing else has to change.
 - **A step names its requirement** by the name in `openspec/specs`, or in `openspec/changes` when it is only planned. From that the site also knows which steps to mark as planned.
 - **Astro builds the pages,** because it gives out plain HTML and adds JavaScript only where a scene is. It can read Markdown from `docs/` directly. Its ready-made theme for documents, Starlight, cannot do that, so the few pages get a simple layout of our own.
@@ -63,5 +57,4 @@ Three short scenes follow, with three to five steps each:
 
 - [The scenes promise more than the program does] → Every step names the requirement that it shows, and a test fails when that requirement is gone.
 - [A later change builds something else than a scene shows] → The step still names the requirement of the plan. `add-website` compares each step with the finished program before anything is published.
-- [Drawing takes longer than planned] → The main scene comes first and is enough for the first release. The three short ones can follow.
-- [Too much movement tires] → Only the objects of a step move, once, for less than two seconds. After that, only travelers go on, and "pause" stops them.
+- [Drawing takes longer than planned] → Only the objects of the main scene are drawn here. The short scenes have their own change.

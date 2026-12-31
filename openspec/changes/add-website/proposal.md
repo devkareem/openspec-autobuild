@@ -1,6 +1,6 @@
 ## Why
 
-`add-website-scenes` made a website that explains how a run works. It has no front page, its numbers are examples, and nobody can visit it. People decide in a few minutes if they let such a program onto their computer. They need one page that says what it does, what it looks like, what is proven and what is not.
+`add-website-scenes` and `add-scene-movement` made a website that explains how a run works. It has no front page, its numbers are examples, and nobody can visit it. People decide in a few minutes if they let such a program onto their computer. They need one page that says what it does, what it looks like, what is proven and what is not.
 
 ## What Changes
 
@@ -8,7 +8,7 @@
 - Take the words of the scenes from the program and their numbers from a recorded run.
 - Publish the website for free with GitHub Pages from this repository.
 
-Out of scope: the scenes and the pages for the documents (`add-website-scenes`), a domain of its own, more languages, a blog, videos, and a dashboard on the internet.
+Out of scope: the scenes and the pages for the documents (`add-website-scenes`, `add-scene-movement`), a domain of its own, more languages, a blog, videos, and a dashboard on the internet.
 
 Depends on open points 1, 2, 5 and 6 of docs/PRODUCT.md. Without the answers, the website can be built and looked at on this computer, but not published.
 

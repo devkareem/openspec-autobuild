@@ -7,10 +7,9 @@ In our first build, the first review found serious problems in 7 of 9 changes af
 - Review each change with a new session that did not build it and cannot edit it.
 - Send problems back, and review again until no serious one is left.
 - From the third review on, look for the shared cause first. From the fifth on, a new session takes over.
-- Set a stuck change aside with its work, go on with the others, and try it once more later.
 - Keep a record of every decision that was made without the person.
 
-Out of scope: using the running project (`add-live-testing`) and showing all this on a page (`add-progress-dashboard`).
+Out of scope: going on with other changes when one gets stuck, and its second try (`add-stuck-changes`), using the running project (`add-live-testing`) and showing all this on a page (`add-progress-dashboard`). Until `add-stuck-changes`, a run stops when a change is not finished within the limits, and its work stays in the copy.
 
 Depends on no open point.
 
