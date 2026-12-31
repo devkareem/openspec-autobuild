@@ -8,7 +8,7 @@ A program that builds, tests and reviews all planned OpenSpec changes of a proje
 - `docs/add-a-builder.md`: how to add another agent, and what each part of an adapter does.
 - `openspec/changes`: the planned work. `openspec/config.yaml`: constraints for every change.
 
-`site/` is the website, with its own list of packages, and not part of the program. `pnpm site:build` builds it and follows every link, `pnpm site:dev` shows it while you work. Words and numbers of the scenes are in `site/src/scenes/words.ts`, all colors in `site/src/look.ts`, and the origin of each drawing in `site/ORIGINS.md`. Its tests are in `test/site`.
+`site/` is the website, with its own list of packages, and not part of the program. `pnpm site:build` builds it and follows every link, `pnpm site:dev` shows it while you work. Words and numbers of the scenes are in `site/src/scenes/words.ts`, all colors in `site/src/look.ts`, and the origin of each drawing in `site/ORIGINS.md`. Every step is drawn as a still picture when the site is built. `site/src/scenes/play.ts` runs in the browser and only moves things into it, so a movement that is stopped leaves the still picture. Its tests are in `test/site`.
 
 `scripts/repository` is for the repository and not part of the program: the search for private things before a push (`pnpm search:private`, `pnpm hook:on`, `pnpm one-commit`), and the settings on GitHub (`pnpm github`). Only `judge.ts` decides what is private in commits. Node starts these files without a build, so their imports end in `.ts`.
 

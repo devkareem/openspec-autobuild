@@ -12,7 +12,7 @@ const scenes = Object.entries(words);
 const sentences = (text: string) => text.split(/[.!?](?:\s+|$)/).filter(Boolean).length;
 
 describe('The texts of all four scenes', () => {
-  it('are there, also for the scenes that are drawn later', () => {
+  it('are there, with three to five steps in each short scene', () => {
     expect(scenes.map(([name]) => name)).toEqual(['main', 'stuck', 'waiting', 'outside']);
     for (const [name, { steps }] of scenes.slice(1)) {
       expect(steps.length, name).toBeGreaterThanOrEqual(3);

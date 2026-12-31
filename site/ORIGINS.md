@@ -23,6 +23,10 @@ All are drawn by code in `src/drawing`, from blocks, lines and circles.
 | `branch`             | A line that splits in two, on a plate. The idea of circles on a line is the common sign for a branch | Made for this project | MIT     |
 | `dashboard`          | Three screens side by side                                                                           | Made for this project | MIT     |
 | `lamp`               | A lamp with its light                                                                                | Made for this project | MIT     |
+| `shelf`              | A low shelf with binders                                                                             | Made for this project | MIT     |
+| `clock`              | A clock with two hands                                                                               | Made for this project | MIT     |
+| `container`          | A container as ships carry them, with a sign on it: it runs, or it went down                         | Made for this project | MIT     |
+| `internet`           | A globe on a stand                                                                                   | Made for this project | MIT     |
 
 The arrows, the small signs on them, the labels and the floor are drawn in `src/drawing/draw.ts` and `src/drawing/shapes.ts`, and were made for this project too.
 

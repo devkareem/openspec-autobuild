@@ -35,7 +35,7 @@ export type Side = 'above' | 'below' | 'left' | 'right';
 
 /** Something that stands on one whole tile. Nothing is larger, so the order from back to front is simple. */
 export interface Thing {
-  /** The same thing has the same name in every step, so that add-scene-movement knows what moves. */
+  /** The same thing has the same name in every step. So play.ts knows what moves, and from where. */
   id: string;
   kind: Kind;
   at: Tile;
@@ -43,14 +43,16 @@ export interface Thing {
   up?: number;
   label?: string;
   side?: Side;
-  /** A number on it, such as the place in the plan. */
+  /** A number or a state that is drawn on it, such as the place in the plan. */
   mark?: string;
+  /** The thing that it comes out of when it is new. For the end of a way, that is where the way begins. */
+  outOf?: string;
 }
 
 /** What travels on a way. Each has a shape of its own. */
-export type Traveler = 'change' | 'repair' | 'problem' | 'question' | 'answer' | 'copy';
+export type Traveler = 'change' | 'repair' | 'problem' | 'question' | 'answer' | 'copy' | 'start';
 
-/** Something that goes to a thing, from another one or from a tile. A still picture shows it as an arrow. */
+/** Something that goes to a thing, from another one or from a tile. An arrow shows it, on which it travels. */
 export interface Way {
   from: string | Tile;
   to: string;

@@ -38,7 +38,7 @@ It starts one tiny session with each of them, with your own sign-in. For each it
 
 ## The website
 
-`site/` holds the website of the project. It tells a run in ten pictures, and shows the documents of `docs/`. It is not published yet, so build it and look at it on your computer:
+`site/` holds the website of the project. It tells a run in ten steps that move at your pace, with three short scenes about trouble and safety, and shows the documents of `docs/`. It is not published yet, so build it and look at it on your computer:
 
 ```bash
 pnpm site:build

@@ -5,6 +5,9 @@ import type { Words } from './format.ts';
 /** Shown next to the numbers of every step. */
 export const EXAMPLE = 'Example numbers, not a result';
 
+/** Shown at each step of a scene without numbers. */
+export const MADE_UP = 'A made-up example, not a result';
+
 /** What a step says when the program cannot do yet what it shows, and when it can. */
 export const PLANNED = 'Planned. The program cannot do this yet.';
 export const BUILT = 'Built. The program can do this today.';
@@ -40,6 +43,39 @@ export const labels = {
   running: 'Running project',
   branch: 'Your branch',
   dashboard: 'Dashboard',
+  // The short scenes.
+  again: 'Still a problem',
+  stuck: 'add-photos: stuck',
+  kept: 'add-photos: kept',
+  shelf: 'A branch of its own',
+  search: 'add-search',
+  waitsForPhotos: 'add-sharing: waits',
+  secondTry: 'The second try',
+  newSession: 'A new session',
+  limit: 'Session: limit reached',
+  half: 'add-recipes: half done',
+  clock: 'Until the limit ends',
+  runWaits: 'Dashboard: the run waits',
+  sameSession: 'The same session',
+  files: 'Your files',
+  branches: 'Your branches',
+  others: 'Your other projects',
+  noAddress: 'No address to push to',
+  internet: 'The internet',
+  stopped: 'It stopped',
+  paused: 'The run is paused',
+  told: 'You are told',
+  strength: 'How strong it is',
+} as const;
+
+/** The words on the buttons of a scene. */
+export const controls = {
+  back: 'Back',
+  next: 'Next',
+  replay: 'Replay',
+  pause: 'Pause',
+  goOn: 'Go on',
+  keys: 'With keys, after a click into the scene: ← back, → next, R replay, P pause.',
 } as const;
 
 const main: Words = {
@@ -192,7 +228,7 @@ const main: Words = {
   ],
 };
 
-// The next three have only their words here. add-scene-movement draws them.
+// The three short scenes. What they show is in short.ts.
 
 const stuck: Words = {
   title: 'When a change gets stuck',

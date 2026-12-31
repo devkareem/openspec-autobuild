@@ -1,28 +1,38 @@
-// Uses the finished website in a real browser, the way visitors do.
+// Uses the finished website in a real browser, the way visitors do who want no movement. So all still pictures
+// are there. What moves is tested in movement.test.ts.
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
-  AXE,
-  LONGEST,
-  openBrowser,
-  serve,
-  type Browser,
-  type BrowserContext,
-  type Page,
-} from '../../site/checks/browser.ts';
+import { AXE } from '../../site/checks/browser.ts';
 import { drawStep } from '../../site/src/drawing/draw.ts';
 import { objects } from '../../site/src/drawing/objects.ts';
 import { look, paint } from '../../site/src/look.ts';
-import { main, overview } from '../../site/src/scenes/main.ts';
-import { EXAMPLE, labels, words } from '../../site/src/scenes/words.ts';
-import { newFolder, put } from '../helpers.js';
-import { build, dist, website } from './website.js';
+import { overview } from '../../site/src/scenes/main.ts';
+import { scenes } from '../../site/src/scenes/short.ts';
+import { EXAMPLE, labels, MADE_UP, words } from '../../site/src/scenes/words.ts';
+import { put } from '../helpers.js';
+import {
+  fontsAreThere,
+  openWebsite,
+  PHONE,
+  sideways,
+  size,
+  type Options,
+  type Website,
+} from './visitor.js';
+import { website } from './website.js';
 
 const steps = words.main.steps;
+/** Every step of every scene, in the order of the page. */
+const all = (['main', 'stuck', 'waiting', 'outside'] as const).flatMap((name) =>
+  words[name].steps.map((told, index) => {
+    const drawing = scenes[name].steps[index];
+    if (!drawing) throw new Error(`The step "${told.id}" has no picture.`);
+    return { ...told, scene: scenes[name], drawing };
+  }),
+);
 let folder: string;
-let browser: Browser | undefined;
-let site: { address: string; close: () => void };
+let site: Website | undefined;
 
 /** The name of each page in the address, with the documents as they are now. */
 let pages: string[];
@@ -51,9 +61,6 @@ beforeAll(async () => {
     join(folder, 'openspec/specs/safe-workspace/spec.md'),
     requirement('Results come back as a branch'),
   );
-  const { code, err } = await build(folder);
-  expect(err).toBe('');
-  expect(code).toBe(0);
   pages = [
     '/',
     '/docs/',
@@ -62,39 +69,16 @@ beforeAll(async () => {
       .map((name) => `/docs/${name.slice(0, -3).toLowerCase()}/`),
   ];
   expect(pages.length).toBeGreaterThan(4);
-  site = await serve(dist(folder));
-  browser = await openBrowser(newFolder('browser'));
+  site = await openWebsite(folder);
 });
 
-afterAll(async () => {
-  // When the build failed, there is neither of them, and only that failure matters.
-  if (!browser) return;
-  await browser.close();
-  site.close();
-});
+// When the build failed, there is none, and only that failure matters.
+afterAll(() => site?.close());
 
-type Options = Parameters<Browser['newContext']>[0];
-
-/** Opens pages like one visitor, and forgets the visitor afterward. */
-async function visit<T>(options: Options, look: (page: Page, all: BrowserContext) => Promise<T>) {
-  if (!browser) throw new Error('The browser is not open.');
-  const context = await browser.newContext({ baseURL: site.address, ...options });
-  context.setDefaultTimeout(LONGEST);
-  try {
-    return await look(await context.newPage(), context);
-  } finally {
-    await context.close();
-  }
-}
-
-const size = (width: number) => ({ width, height: 800 });
-const PHONE = { viewport: size(360), deviceScaleFactor: 2, isMobile: true, hasTouch: true };
-
-const fontsAreThere = (page: Page) => page.evaluate('document.fonts.ready.then(() => undefined)');
-const sideways = (page: Page) =>
-  page.evaluate<number>(
-    'document.documentElement.scrollWidth - document.documentElement.clientWidth',
-  );
+const visit: Website['visit'] = (options, look) => {
+  if (!site) throw new Error('The website is not open.');
+  return site.visit({ reducedMotion: 'reduce', ...options }, look);
+};
 
 interface Rect {
   left: number;
@@ -134,7 +118,7 @@ describe('The main scene tells a whole run', () => {
   it('From start to end', async () => {
     await visit({ viewport: size(1280) }, async (page) => {
       await page.goto('/');
-      const shown = page.locator('.steps > li');
+      const shown = page.locator('.scene').first().locator('.steps > li');
       expect(await shown.count()).toBe(steps.length);
       expect(steps.length).toBeLessThanOrEqual(10);
       const seen: string[] = [];
@@ -349,7 +333,7 @@ describe('The scene shows what the text says', () => {
   it('every picture has the things, arrows and lines of its step, where they belong', async () => {
     for (const view of views)
       for (const [index, picture] of (await drawn(view)).entries()) {
-        const step = main.steps[index];
+        const step = all[index]?.drawing;
         if (!step) throw new Error('A picture has no step.');
         const { things, ways, needs, scale, thing } = pick([picture], step.id);
         expect(things.map(({ id }) => id).sort()).toEqual(step.things.map(({ id }) => id).sort());
@@ -383,7 +367,7 @@ describe('The scene shows what the text says', () => {
       for (const [index, { id: step, things }] of (await drawn(view)).entries())
         for (const { id, colors } of things) {
           const own = colors.filter((color) => !plain.includes(color));
-          if (main.steps[index]?.focus.includes(id))
+          if (all[index]?.drawing.focus.includes(id))
             expect(own.length, `${step}: ${id}`).toBeGreaterThan(0);
           else expect(own, `${step}: ${id}`).toEqual([]);
         }
@@ -396,19 +380,18 @@ describe('Each step has a still picture', () => {
     for (const options of [{ viewport: size(1280) }, PHONE])
       await visit({ ...options, javaScriptEnabled: false }, async (page) => {
         await page.goto('/');
-        for (const [index, step] of steps.entries()) {
+        for (const step of all) {
           const heard = await page.locator(`#step-${step.id}`).ariaSnapshot();
-          const place = [`${index + 1} ${step.title}`, step.text.join(' '), step.changed].map(
-            (text) => heard.indexOf(text),
+          const number = step.scene.steps.indexOf(step.drawing) + 1;
+          const place = [`${number} ${step.title}`, step.text.join(' '), step.changed].map((text) =>
+            heard.indexOf(text),
           );
           expect(place, heard).not.toContain(-1);
           expect(place).toEqual(place.toSorted((one, two) => one - two));
           // No picture and none of its parts: they would be a list of names without a story.
           expect(heard).not.toMatch(/- (?:img|graphics|image|figure|group)/);
-          const drawing = main.steps[index];
-          if (!drawing) throw new Error('A step has no picture.');
           const spoken = [step.title, ...step.text, step.changed].join(' ');
-          for (const { text } of drawStep(main, drawing, 'whole').labels)
+          for (const { text } of drawStep(step.scene, step.drawing, 'whole').labels)
             if (!spoken.includes(text)) expect(heard).not.toContain(text);
         }
       });
@@ -423,7 +406,7 @@ describe('Scenes can be read on a phone', () => {
       expect(await sideways(page)).toBe(0);
       expect(await page.locator('.steps svg.whole:visible').count()).toBe(0);
       const shown = await page.evaluate<Shown[]>(WHERE);
-      expect(shown.map(({ id }) => id)).toEqual(steps.map(({ id }) => `step-${id}`));
+      expect(shown.map(({ id }) => id)).toEqual(all.map(({ id }) => `step-${id}`));
       for (const { id, frame, heading, labels: found } of shown) {
         expect(found.length, id).toBeGreaterThan(0);
         for (const { text, words: letters, box, size: high } of found) {
@@ -489,7 +472,7 @@ describe('Scenes can be read on a phone', () => {
   it('every thing is drawn inside of its own column, on which the order from back to front relies', async () => {
     // Each thing with every mark that it has in a scene.
     const drawings = new Map<string, string>();
-    for (const { things } of [overview, ...main.steps])
+    for (const { things } of [overview, ...all.map(({ drawing }) => drawing)])
       for (const { kind, mark } of things) {
         const { draw, high } = objects[kind];
         const name = `${kind} ${mark ?? ''}`.trim();
@@ -530,7 +513,7 @@ describe('Each step names what it shows', () => {
     await visit({ viewport: size(1280), javaScriptEnabled: false }, async (page) => {
       await page.goto('/');
       const states: string[] = [];
-      for (const { id, shows } of steps) {
+      for (const { id, shows, numbers: counted } of all) {
         const state = page.locator(`#step-${id} .state`);
         expect(await state.isVisible()).toBe(true);
         const said = await state.innerText();
@@ -550,13 +533,15 @@ describe('Each step names what it shows', () => {
           expect(said).not.toContain('Built');
         }
         states.push(isBuilt ? 'built' : 'planned');
-        // Numbers are examples, and say so where they are.
-        const numbers = page.locator(`#step-${id} .picture`);
-        expect(await numbers.locator('dd').count()).toBe(4);
-        expect(await numbers.getByText(EXAMPLE, { exact: true }).isVisible()).toBe(true);
+        // Numbers and everything else in a picture are examples, and say so where they are.
+        const picture = page.locator(`#step-${id} .picture`);
+        expect(await picture.locator('dd').count()).toBe(counted ? 4 : 0);
+        const example = picture.getByText(counted ? EXAMPLE : MADE_UP, { exact: true });
+        expect(await example.isVisible()).toBe(true);
       }
       expect(states.slice(0, 3)).toEqual(['planned', 'built', 'built']);
       expect(states[steps.findIndex(({ id }) => id === 'finished')]).toBe('planned');
+      expect(states[all.findIndex(({ id }) => id === 'shelf')]).toBe('planned');
       // A person reads at the top too that this is a plan.
       expect(await page.locator('main .notice').innerText()).toContain('Nothing is released yet.');
     });
@@ -578,6 +563,7 @@ describe('Each step names what it shows', () => {
 
 describe('Visitors are not followed', () => {
   it('Watching the network', async () => {
+    const address = site?.address ?? '';
     await visit({ viewport: size(1280) }, async (page, context) => {
       const asked: string[] = [];
       context.on('request', (request) => asked.push(request.url()));
@@ -599,14 +585,14 @@ describe('Visitors are not followed', () => {
         next.push(
           ...links
             // The license of the font is a text and no page.
-            .filter((link) => link.startsWith(site.address) && !link.endsWith('.txt'))
+            .filter((link) => link.startsWith(`${address}/`) && !link.endsWith('.txt'))
             .map((link) => new URL(link).pathname),
         );
         expect(
           await page.evaluate(
             `(async () => ({ here: localStorage.length, now: sessionStorage.length, bases: (await indexedDB.databases()).length, scripts: document.scripts.length, workers: (await navigator.serviceWorker.getRegistrations()).length }))()`,
           ),
-        ).toEqual({ here: 0, now: 0, bases: 0, scripts: 0, workers: 0 });
+        ).toEqual({ here: 0, now: 0, bases: 0, scripts: path === '/' ? 1 : 0, workers: 0 });
         // Each page says what GitHub records.
         expect(await page.locator('footer').innerText()).toMatch(
           /GitHub records the internet address of each visitor/,
@@ -614,7 +600,7 @@ describe('Visitors are not followed', () => {
       }
       expect([...seen].sort()).toEqual(pages.toSorted());
       expect(asked.length).toBeGreaterThan(pages.length);
-      expect(asked.filter((url) => !url.startsWith(`${site.address}/`))).toEqual([]);
+      expect(asked.filter((url) => !url.startsWith(`${address}/`))).toEqual([]);
       expect(failed).toEqual([]);
       expect(await context.cookies()).toEqual([]);
     });
@@ -626,11 +612,13 @@ describe('Everybody can use the website', () => {
     await visit({ ...PHONE, javaScriptEnabled: false }, async (page) => {
       await page.goto('/');
       const items = page.locator('ol.steps > li');
-      expect(await items.count()).toBe(steps.length);
+      expect(await items.count()).toBe(all.length);
+      // Buttons that do nothing would only confuse.
+      expect(await page.locator('button:visible').count()).toBe(0);
       for (const [index, item] of (await items.all()).entries()) {
         expect(await item.locator('h3').isVisible()).toBe(true);
         expect(await item.locator('svg.part').isVisible()).toBe(true);
-        expect(await item.locator('.words').innerText()).toContain(steps[index]?.changed);
+        expect(await item.locator('.words').innerText()).toContain(all[index]?.changed);
       }
       for (const path of pages.slice(2)) {
         await page.goto(path);
@@ -658,7 +646,7 @@ describe('Everybody can use the website', () => {
           // One of both sections of each picture, and never none.
           if (path === '/')
             expect(await page.locator('.steps svg:visible').count(), String(width)).toBe(
-              steps.length,
+              all.length,
             );
         }
       }
