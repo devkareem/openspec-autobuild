@@ -8,11 +8,15 @@ import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const LABEL = 'openspec-autobuild';
 const IMAGE = 'node:22-bookworm';
+
+/** Whose container it is. The run names its folder to every change and session that it starts. */
+export const labelOf = (run = process.env.AUTOBUILD_RUN || resolve('.')) =>
+  `${LABEL}=${run.replaceAll('\\', '/').toLowerCase()}`;
 
 /** The project as it is now, with new files and without ignored ones. The real index stays as it is. */
 function treeOfNow(id) {
@@ -67,7 +71,7 @@ export async function runInLinux(line = 'pnpm check', { minutes = 25, print } = 
   const child = spawn(
     'docker',
     [
-      ...['run', '--rm', '--interactive', '--init', '--name', name, '--label', LABEL],
+      ...['run', '--rm', '--interactive', '--init', '--name', name, '--label', labelOf()],
       ...['--memory', '6g', '--cpus', '6', '--env', 'LINE', IMAGE],
       ...['bash', '-c', inside(packageManager.split('+')[0], minutes)],
     ],
@@ -101,13 +105,17 @@ export async function runInLinux(line = 'pnpm check', { minutes = 25, print } = 
   return { checked: true, ok: code === 0, out };
 }
 
-/** Removes the containers that this file started and that are still there, for a stop at once. */
+/** Removes the containers of the run in this folder that are still there, for a stop at once. */
 export function removeOwn() {
-  const { stdout } = spawnSync('docker', ['ps', '--quiet', '--filter', `label=${LABEL}`], {
-    encoding: 'utf8',
-    timeout: 60_000,
-    windowsHide: true,
-  });
+  const { stdout } = spawnSync(
+    'docker',
+    ['ps', '--quiet', '--filter', `label=${labelOf(resolve('.'))}`],
+    {
+      encoding: 'utf8',
+      timeout: 60_000,
+      windowsHide: true,
+    },
+  );
   const ids = (stdout ?? '').split(/\s+/).filter(Boolean);
   if (ids.length) spawnSync('docker', ['rm', '--force', ...ids], { windowsHide: true });
   return ids.length;

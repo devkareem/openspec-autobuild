@@ -3,9 +3,11 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { run } from './autobuild.mjs';
 import { honest } from './checks.mjs';
 import { kindOf } from './claude.mjs';
+import { makeCopy, removeCopy } from './copy.mjs';
+import { runLane } from './lane.mjs';
+import { writeReport } from './report.mjs';
 
 export const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 export const put = (path, text) => {
@@ -17,9 +19,6 @@ export const TASKS =
   '## 1. Work\n\n- [ ] 1.1 Do it, and verify it with a test\n\n## Workflow follow-up\n\n- The owner looks at it.\n';
 export const RULE = 'This repository will become public. Never write a name into it.';
 export const PACKAGE = { scripts: { specs: 'x', 'autobuild:stop': 'y' } };
-export const A = { name: 'a', needs: [] };
-export const B = { name: 'b', needs: ['a'] };
-export const C = { name: 'c', needs: [] };
 export const MINUTE = 60_000;
 
 export function newRepository() {
@@ -34,7 +33,7 @@ export function newRepository() {
   put('docs/PRODUCT.md', 'Product\n');
   put('CLAUDE.md', `# Rules\n\n${RULE}\n`);
   put('package.json', JSON.stringify(PACKAGE));
-  for (const { name } of [A, B, C]) {
+  for (const name of ['a', 'b', 'c']) {
     put(`openspec/changes/${name}/tasks.md`, TASKS);
     put(`openspec/changes/${name}/proposal.md`, `## What Changes\n\n- Adds ${name}.\n`);
     put(
@@ -44,6 +43,12 @@ export function newRepository() {
   }
   git('add', '-A');
   git('commit', '--quiet', '-m', 'start');
+}
+
+/** The folder of the change "a", on its own branch. */
+export function newLane() {
+  newRepository();
+  git('switch', '--quiet', '-c', 'build/a');
 }
 
 export const finish = (name) => {
@@ -86,7 +91,28 @@ export const problem = (severity, title = 'Wrong total') => ({
   howToSeeIt: 'Run it',
 });
 
-/** A stand-in that answers with the given function and writes down every call. */
+/** The titles of the first round, in which three sessions review at the same time. */
+export const FIRST = ['review-1-promises', 'review-1-use', 'review-1-harm'];
+/** The small repository has no packages to install. */
+export const realCopy = {
+  make: (name) => makeCopy(name, { prepare: async () => {} }),
+  remove: removeCopy,
+};
+
+/** Most tests are not about the copies, and are quicker without them. */
+const noCopy = { make: async () => ({ folder: process.cwd(), why: '' }), remove: async () => true };
+
+/** Archives without OpenSpec, because the small repository has none. */
+export const archive = async (name) => {
+  mkdirSync('openspec/changes/archive', { recursive: true });
+  renameSync(`openspec/changes/${name}`, `openspec/changes/archive/2030-01-01-${name}`);
+};
+export const checks = async (name, base) => ({
+  report: honest(name, base).join('\n'),
+  notChecked: [],
+});
+
+/** Builds the change "a" with a stand-in that answers with the given function and writes down every call. */
 export const setup = (answer, options = {}) => {
   const calls = [];
   const waits = [];
@@ -95,18 +121,12 @@ export const setup = (answer, options = {}) => {
     waits,
     titles: () => calls.map((c) => c.title),
     go: (extra = {}) =>
-      run({
-        changes: [A, B, C],
-        watch: async () => () => {},
+      runLane({
+        name: 'a',
         wait: async (ms) => void waits.push(ms),
-        archive: async (name) => {
-          mkdirSync('openspec/changes/archive', { recursive: true });
-          renameSync(`openspec/changes/${name}`, `openspec/changes/archive/${name}`);
-        },
-        runChecks: async (name, base) => ({
-          report: name ? honest(name, base).join('\n') : '',
-          notChecked: [],
-        }),
+        archive,
+        copy: noCopy,
+        runChecks: checks,
         session: async (call) => {
           const [, name, title] = /autobuild (\S+): (.+)/.exec(call.name);
           const seen = { name, title, call, ...call };
@@ -128,3 +148,7 @@ export const normal = ({ name, title, call }) =>
   title.startsWith('review') ? verdict(call, name) : finish(name);
 export const states = (state) =>
   Object.fromEntries(Object.entries(state.changes).map(([k, v]) => [k, v.status]));
+export const oneReport = (state) => {
+  writeReport(state);
+  return read('.autobuild/REPORT.md');
+};

@@ -1,23 +1,20 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { session } from './claude.mjs';
+import { limits } from './config.mjs';
 import {
-  newRepository,
-  git,
-  put,
+  FIRST,
+  newLane,
+  oneReport,
   read,
-  A,
-  C,
   verdict,
   problem,
   setup,
   normal,
-  states,
 } from './testing.mjs';
 
-beforeEach(newRepository);
+beforeEach(newLane);
 
-test('a second try goes on with the saved work and every known problem', async () => {
+test('after too many serious reviews the owner decides, and a second try goes on with the saved work', async () => {
   let again = false;
   const it = setup((c) => {
     if (c.title === 'go-on') {
@@ -28,14 +25,26 @@ test('a second try goes on with the saved work and every known problem', async (
       return verdict(
         c.call,
         c.name,
-        c.title === 'review-1' ? [problem('must'), problem('could', 'Ugly')] : [],
+        c.title === 'review-1-use' ? [problem('must'), problem('could', 'Ugly')] : [],
         ['P1', 'P2'],
       );
     return normal(c);
   });
-  assert.equal((await it.go({ changes: [A] })).changes.a.status, 'done');
+  const first = await it.go();
+  assert.equal(first.changes.a.status, 'stuck');
+  assert.match(first.changes.a.why, /After 4 reviews[\s\S]*P1 must: Wrong total/);
+  assert.match(oneReport(first), /--retry" lets a new session go on with it/);
+  assert.deepEqual(
+    it.titles().filter((t) => t.startsWith('review')),
+    [...FIRST, 'review-2', 'review-3', 'review-4'],
+  );
+  const before = it.calls.length;
+  await it.go();
+  assert.equal(it.calls.length, before, 'without the owner, nothing starts again');
+
+  assert.equal((await it.go({ retry: true })).changes.a.status, 'done');
   const at = it.calls.findIndex((c) => c.title === 'go-on');
-  assert.equal(it.calls.slice(0, at).filter((c) => c.title.startsWith('review')).length, 8);
+  assert.equal(at, before);
   assert.equal(it.calls[at].resume, undefined, 'a new session goes on');
   assert.match(it.calls[at].prompt, /P1 must: Wrong total[\s\S]*P2 could: Ugly/);
   assert.match(it.calls[at + 1].prompt, /P1 must: Wrong total/);
@@ -46,21 +55,28 @@ test('a second try goes on with the saved work and every known problem', async (
   );
 });
 
-test('brings saved work and newer work together when both changed the same file', async () => {
-  let again = false;
-  const it = setup((c) => {
-    if (c.title === 'go-on') {
-      again = true;
-      assert.match(c.prompt, /could not bring both together[\s\S]*- src\/shared\.txt/);
-      assert.match(read('src/shared.txt'), /<<<<<<</);
-      put('src/shared.txt', 'from both');
-    }
-    if (c.name === 'a' && !again) return put('src/shared.txt', 'from a');
-    if (c.name === 'c' && c.title === 'build') put('src/shared.txt', 'from c');
-    return normal(c);
-  });
-  assert.deepEqual(states(await it.go({ changes: [A, C] })), { a: 'done', c: 'done' });
-  assert.equal(read('src/shared.txt'), 'from both');
-  assert.equal(git('status', '--porcelain'), '');
-  assert.match(git('log', '--merges', '--format=%s'), /a: build/);
+test('no repair starts when the time for one change is over', async () => {
+  const { hours } = limits;
+  limits.hours = 0;
+  try {
+    const it = setup((c) =>
+      c.title === 'review-1-harm' ? verdict(c.call, c.name, [problem('must')]) : normal(c),
+    );
+    const { a } = (await it.go()).changes;
+    assert.equal(a.status, 'stuck');
+    assert.match(a.why, /After 1 reviews and 0 min of work/);
+    assert.deepEqual(it.titles(), ['build', ...FIRST]);
+  } finally {
+    limits.hours = hours;
+  }
+});
+
+test('the time limit does not matter when no serious problem is left', async () => {
+  const { hours } = limits;
+  limits.hours = 0;
+  try {
+    assert.equal((await setup(normal).go()).changes.a.status, 'done');
+  } finally {
+    limits.hours = hours;
+  }
 });

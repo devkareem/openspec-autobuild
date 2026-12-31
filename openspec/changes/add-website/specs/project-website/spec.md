@@ -1,7 +1,3 @@
-## Purpose
-
-Lets somebody who never heard of the program understand in a few minutes what it does, what it does to their computer, and if it is for them.
-
 ## ADDED Requirements
 
 ### Requirement: The first screen says what it is
@@ -32,27 +28,6 @@ Pictures of the program SHALL come from a real run of the trial project. A pictu
 #### Scenario: The dashboard changed
 - **WHEN** the program has a newer version than a picture
 - **THEN** the build lists the picture, and a release is not possible until it was looked at
-
-### Requirement: Documents have one source
-The website SHALL show the documents of the repository from the same files. A link that leads nowhere MUST stop the build.
-
-#### Scenario: A corrected sentence
-- **WHEN** a sentence in `docs/` is corrected on the main branch
-- **THEN** the website has it after the next publishing, without a second edit
-
-### Requirement: Visitors are not followed
-The website SHALL NOT use trackers, cookies or files from other servers. It MUST say what GitHub itself records.
-
-#### Scenario: Watching the network
-- **WHEN** a person goes through all pages with the network view open
-- **THEN** every request goes to the address of the website
-
-### Requirement: Everybody can use the website
-All pages SHALL work with keyboard and screen reader, in light and dark, from 360 px width up, and without JavaScript.
-
-#### Scenario: Without JavaScript
-- **WHEN** JavaScript is off
-- **THEN** all texts, pictures and documents are there, and each scene is a list of steps
 
 ### Requirement: The front page is fast
 On a middle-class phone with a slow connection, the first screen SHALL be readable within 2.5 seconds. Scenes MUST NOT delay it.

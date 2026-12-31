@@ -11,20 +11,9 @@
 ## 3. Evidence
 
 - [ ] 3.1 Save steps, output and pictures for each change, and verify that old or missing evidence is refused
-- [ ] 3.2 List what was not tested with its reason, and verify that only the approved plan can excuse a scenario
-- [ ] 3.3 Keep caption, page or scenario, size, theme, time and commit for each picture, and verify that a picture without a caption is never chosen, and that one from before a repair says so
-- [ ] 3.4 Take the chosen pictures again after the last check, and verify: works, steps no longer lead there, a change without pages
-- [ ] 3.5 Refuse a picture of a page that shows a secret of the plan, and verify with a page that has one in its text and one in a field
+- [ ] 3.2 Refuse a picture of a page that shows a secret of the plan, and verify with a page that has one in its text and one in a field
+- [ ] 3.3 List what was not tested with its reason, and verify that only the approved plan can excuse a scenario
 
-## 4. The whole project
+## 4. Integration
 
-- [ ] 4.1 Add the last check across all changes, and verify with two features that disagree
-- [ ] 4.2 Verify that it also runs when a change is stuck, and names what was left out
-
-## 5. Integration
-
-- [ ] 5.1 Build the trial project and one real project from start to end. Write down in docs/trials.md what was found live and what a person still found afterward, run all checks and compare the result with every scenario of the spec
-
-## Workflow follow-up
-
-- Stop here. The owner looks at docs/trials.md and decides if the second half is built as planned.
+- [ ] 4.1 Build the trial project with live use from start to end, and once with a button that does nothing. Then run all checks and compare the result with every scenario of the spec

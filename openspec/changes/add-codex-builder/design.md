@@ -1,18 +1,18 @@
 ## Context
 
-See proposal.md. The facts about Codex in docs/FACTS.md were only read and never tried.
+See proposal.md. The adapter and the check before use are there since `add-codex-sessions`.
 
 ## Goals / Non-Goals
 
-**Goals:** prove that the contract of `add-agent-sessions` is right.
+**Goals:** a run with Codex, or with both agents, that gives the same guarantees.
 
 **Non-Goals:** using every feature of Codex.
 
 ## Decisions
 
-- **Try before writing.** The first task runs Codex by hand and records its output. The adapter is written from that and not from the documents.
 - **The sandbox of Codex** is used for the protection level "sandbox", also on Windows, when the forbidden write of `add-safe-workspace` fails as it should.
-- **Prompts stay the same for all builders.** Only what an agent needs to know about itself, such as how it finds skills, is added by its adapter.
+- **The record of the run is the measure.** It has the same parts with each agent, and everything that is shown to a person is made from it.
+- **The advice on signing in** comes from the check before use, which runs before each start. It is not written a second time.
 
 ## Risks / Trade-offs
 

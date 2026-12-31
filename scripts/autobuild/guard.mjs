@@ -27,7 +27,7 @@ const DOCKER = new RegExp(
   'im',
 );
 
-const RUN = /autobuild(?::|\.mjs["']?\s+)(?:start|stop|run)\b/;
+const RUN = /autobuild(?::|\.mjs["']?\s+)(?:start|stop|run|lane|plan)\b/;
 
 const END =
   'To end a program that you started, look up its Windows process id and use "node scripts/autobuild/end.mjs <id>". It checks that the program is yours.';

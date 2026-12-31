@@ -16,7 +16,7 @@ A run with any builder SHALL keep the same limits, records, locks and checks. Wh
 
 #### Scenario: The trial project with Codex
 - **WHEN** the trial project is built with Codex
-- **THEN** the same checks and reviews decide, and the report has the same parts as with Claude Code
+- **THEN** the same checks and reviews decide, and the record of the run has the same parts as with Claude Code
 
 ### Requirement: Another agent can review
 The plan SHALL allow a different agent for reviews than for building.
@@ -24,10 +24,3 @@ The plan SHALL allow a different agent for reviews than for building.
 #### Scenario: Two agents
 - **WHEN** the plan names Codex for building and Claude Code for reviews
 - **THEN** each review is done by Claude Code, and the record names the agent of each session
-
-### Requirement: Advice of the maker is shown
-When the maker of an agent advises against a way of signing in for such runs, the program SHALL show that advice with its source before the start.
-
-#### Scenario: Codex with a ChatGPT login
-- **WHEN** Codex is signed in with a ChatGPT plan
-- **THEN** the program shows what OpenAI recommends for automation, and the person decides

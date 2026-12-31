@@ -3,16 +3,16 @@ import { rmSync } from 'node:fs';
 import { beforeEach, test } from 'node:test';
 import { runChecks } from './checks.mjs';
 import * as ask from './prompts.mjs';
-import { newRepository, git, put, finish, setup, normal } from './testing.mjs';
+import { newLane, git, put, finish, setup, normal } from './testing.mjs';
 
-beforeEach(newRepository);
+beforeEach(newLane);
 
 test('does not start without the list of private names', async () => {
   rmSync('.autobuild/private-names.txt');
   await assert.rejects(setup(normal).go(), /private-names\.txt is missing/);
 });
 
-test('runs the fast checks first, and Linux only when all others passed', async () => {
+test('runs the fast checks first, and then both systems at the same time', async () => {
   const base = git('rev-parse', 'HEAD');
   finish('a');
   put('src/a.test.ts', "describe('It works', () => it('Good a', () => {}));\n");
@@ -35,8 +35,18 @@ test('runs the fast checks first, and Linux only when all others passed', async 
 
   const failed = await check((line) => (line === 'pnpm check' ? { ok: false, out: 'red' } : ok));
   assert.match(failed.report, /pnpm check[\s\S]*red/);
-  assert.deepEqual(failed.lines, [...all, 'pnpm check']);
+  assert.deepEqual(failed.lines, [...all, 'linux', 'pnpm check']);
   assert.doesNotMatch(failed.report, /by chance/);
+
+  const both = await check((line) => (line === 'pnpm check' ? { ok: false, out: 'red' } : ok), {
+    checked: true,
+    ok: false,
+    out: 'red on Linux',
+  });
+  assert.match(both.report, /red[\s\S]*red on Linux/, 'one round of repair gets both');
+
+  const ugly = await check((line) => ({ ok: line !== 'pnpm format:check', out: 'ugly' }));
+  assert.deepEqual(ugly.lines, all, 'Linux waits until the fast checks pass');
 
   const chance = await check((line, n) =>
     line === 'pnpm check' && n === 1 ? { ok: false, out: 'red once' } : ok,
@@ -62,9 +72,12 @@ test('every prompt has the boundaries and the notes of its change', () => {
     ask.implement(name),
     ask.fixChecks(name, 'x'),
     ask.fixProblems(name, 'x'),
-    ask.takeOver(name, 'x', 'y'),
-    ask.goOnWithStuck(name, { why: 'x', problems: 'y', conflicts: [] }),
-    ask.review(name, ''),
+    ask.takeOver(name, 'x', 'y', 'abc123'),
+    ask.goOnWithStuck(name, { why: 'x', problems: 'y', conflicts: ['z'], base: 'abc123' }),
+    ask.bringTogether(name, ['src/x.ts'], 'abc123'),
+    ...Object.keys(ask.looks).map((look) => ask.review(name, look, '', 'abc123')),
+    ask.reviewRepairs(name, 'x', 'abc123', 'def456'),
+    ask.reviewRepairs(name, '', 'abc123'),
   ];
   for (const text of all) {
     assert.match(text, /Boundaries of this run/);

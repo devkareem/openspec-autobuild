@@ -7,14 +7,13 @@ This is the heart of the program: it takes the approved plan and builds one chan
 - Add `openspec-autobuild start`, `status` and `stop`.
 - Build each change in its own session, then run all checks outside of it.
 - Send failed checks back, up to a limit.
-- Catch shortcuts: changed specs, reworded tasks, skipped tests, scenarios without a test.
 - Archive and commit each finished change.
 - Go on after a stop, a crash or a restart of the computer.
-- Add a small trial project, and first try Conflux on it.
+- Let the plan grow while a run works, without disturbing it.
 
-Out of scope: independent reviews (`add-review-loop`) and live tests (`add-live-testing`). Until then, a finished change is shown as "built and checked, not reviewed".
+Out of scope: catching shortcuts and proving each scenario (`add-build-proofs`), independent reviews (`add-review-loop`) and live tests (`add-live-testing`). Until then, a finished change is shown as "built and checked, not reviewed".
 
-Open point 3 (go on alone, or help Conflux) is decided with the result of task 1.2.
+Starts only when the owner has decided open point 3 (go on alone, or help Conflux) with the result of `add-trial-project`.
 
 ## Capabilities
 
@@ -22,9 +21,8 @@ Open point 3 (go on alone, or help Conflux) is decided with the result of task 1
 - `build-loop`: builds the planned changes one after another and proves each with the project's own checks
 
 ### Modified Capabilities
-
-None.
+- `build-plan`: a plan can grow while a run works
 
 ## Impact
 
-`src/build-loop`, `src/prompts`, and `trial/` with the trial project.
+`src/build-loop` and `src/prompts`.

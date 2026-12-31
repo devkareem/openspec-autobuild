@@ -7,7 +7,7 @@ context: |
   docs/LESSONS.md says what the first unattended build taught us. docs/FACTS.md lists what we know about OpenSpec and the coding agents, with the source and the date. Check a fact again before you build on it.
 
   Constraints:
-  - TypeScript strict, ES modules, Node 22.20 or newer, the same as OpenSpec. One package. As few dependencies as possible. The website in site/ has its own list of packages and is never part of the program.
+  - TypeScript strict, ES modules, Node 22.20 or newer, the same as OpenSpec. One package. As few dependencies as possible. The website in site/ and the extension in vscode/ have their own lists of packages and are never part of the program.
   - One folder for each capability in src/<capability>. Other folders import only its index.ts.
   - Works on Windows, macOS and Linux. Windows without WSL is a first-class platform and not an afterthought.
   - The program is in charge and not an agent. An agent session never decides that a change is finished.

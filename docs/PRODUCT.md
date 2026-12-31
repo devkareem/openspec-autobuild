@@ -60,6 +60,7 @@ Somebody who has several OpenSpec changes planned and ready to apply, and a codi
 | Result | A branch in the person's repository, never a push | They decide what is published |
 | Settings | `openspec/autobuild.yaml`, without secrets | It can be read, changed and shared. We tested that OpenSpec leaves the file alone |
 | Dashboard | A page on this computer only | No service, no account, nothing leaves the computer |
+| VS Code | An extension after the first release. It shows the page of the dashboard and does not replace it | Not everybody uses VS Code, a run goes on without an editor, and the screens would be web pages there too |
 | Pictures | On the first screen, in the status and in the report, not only on the page of a change | In our first build there were hundreds, and the owner did not know |
 | Website | GitHub Pages, in `site/` of the same repository. It explains a run with animated scenes in an isometric 3D view, drawn as SVG | Free, no server of our own, and the documents have one source. A 3D engine would be slower and harder to read aloud |
 | Language | TypeScript on Node, one package | The same as OpenSpec, so nothing new has to be installed |
@@ -73,31 +74,44 @@ Looked at on 2026-12-26. We read their pages and did not try them.
 
 What we want to do better: all questions first, proof instead of claims, live tests, protection of the computer, and Windows.
 
-**Before we build:** try Conflux on the trial project of `add-build-loop`. If it already does most of this well, helping that project is less work than a second one. The owner decides with the result.
+**Before we build:** try Conflux in `add-trial-project`. If it already does most of this well, helping that project is less work than a second one. The owner decides with the result.
 
 ## Build order
 
 | # | Change | What it adds | Needs |
 |---|---|---|---|
 | 1 | `add-project-scan` | The program itself, and the list of changes that are left | |
-| 2 | `set-up-github` | A private repository on GitHub, with checks on Windows, macOS and Linux | 1 |
+| 2 | `set-up-github` | A repository on GitHub, with checks on Windows, macOS and Linux | 1 |
 | 3 | `add-agent-sessions` | Run Claude Code without a person, through limits and crashes | 1 |
-| 4 | `add-safe-workspace` | Own copy, protection levels, only own programs are stopped | 2, 3 |
-| 5 | `add-build-plan` | Order, checks and approval in one file | 1, 4 |
-| 6 | `add-build-loop` | Build, check, fix, archive and commit each change | 5 |
-| 7 | `add-review-loop` | Independent reviews, stuck changes and second tries | 6 |
-| 8 | `add-live-testing` | Use the running project like a person, with evidence | 7 |
+| 4 | `add-codex-sessions` | Run a session with Codex too, under the same contract | 3 |
+| 5 | `add-website-scenes` | The website with the documents, and a run told in 3D pictures | 2 |
+| 6 | `add-scene-movement` | The pictures move at the pace of the visitor, and three short scenes | 5 |
+| 7 | `add-trial-project` | A small project to try every build on, and the try of Conflux | 1 |
+| 8 | `add-project-copy` | Own copy, results as a branch, and a watch over the programs of others | 2, 3 |
+| 9 | `add-safe-workspace` | Protection levels, blocked commands, only own programs are stopped | 8 |
+| 10 | `add-build-plan` | Order and approval in one file | 1, 3 |
+| 11 | `add-plan-checks` | Find the checks of a project, try them, and ask before one erases data | 8, 10 |
+| 12 | `add-build-loop` | Build, check, fix, archive and commit each change | 4, 7, 9, 11 |
+| 13 | `add-build-proofs` | No shortcuts, and a proven test for each scenario | 12 |
+| 14 | `add-review-loop` | Independent reviews until no serious problem is left | 12 |
+| 15 | `add-stuck-changes` | Go on without a stuck change, and try it once more | 14 |
+| 16 | `add-live-testing` | Use the running project like a person, with evidence | 13, 14 |
+| 17 | `add-live-pictures` | Pictures that prove the result, and a last check of the whole | 15, 16 |
 | | **Stop: build the trial project and one real project** | | |
-| 9 | `add-questions-first` | Ask everything before the start, and prove accounts and keys | 5, 8 |
-| 10 | `add-progress-dashboard` | The local dashboard and the written report, with pictures. `status` shows them too | 7, 8 |
-| 11 | `add-agent-skill` | Start it from every agent that OpenSpec supports | 9, 10 |
-| 12 | `add-codex-builder` | The second builder | 4, 7 |
-| 13 | `add-website` | A website on GitHub Pages that explains a run with animated 3D scenes | 2, 10, 11 |
-| 14 | `prepare-first-release` | Install with one command, on three systems, with documents. Last look before anything becomes public | 12, 13 |
+| 18 | `add-questions-first` | Ask everything before the start, and prove accounts and keys | 11, 17 |
+| 19 | `add-progress-dashboard` | The local dashboard and the written report, with pictures. `status` shows them too | 15, 17 |
+| 20 | `add-agent-skill` | Start it from every agent that OpenSpec supports | 18, 19 |
+| 21 | `add-codex-builder` | Codex as the builder or the reviewer of a run | 4, 9, 13, 14 |
+| 22 | `add-website` | The front page with real pictures and numbers, published on GitHub Pages | 2, 6, 19, 20 |
+| 23 | `prepare-first-release` | Install with one command, on three systems, with documents. Last look before anything becomes public | 21, 22 |
+| | **The first release** | | |
+| 24 | `add-vscode-extension` | The run in the status bar and a side panel of VS Code, and its results in the editor | 19, 23 |
+
+Changes that do not need each other can be built at the same time. Large ones were cut into parts for this, and because a small change needs fewer reviews. `add-safe-workspace` is built alone, because its tests stop programs on purpose.
 
 ## Open points for the owner
 
-Only a small part is needed early: an account for the private repository of `set-up-github` (point 5). Nothing else stops the first eight changes.
+Only a small part is needed early: an account for the private repository of `set-up-github` (point 5). `add-codex-sessions` needs Codex, installed by the owner and signed in with their ChatGPT plan. `add-trial-project` needs a yes to try Conflux with a real agent, and `add-build-loop` starts after the decision about point 3. Nothing else stops the changes before the stop.
 
 | # | Question | Recommendation |
 |---|---|---|
@@ -107,6 +121,7 @@ Only a small part is needed early: an account for the private repository of `set
 | 4 | May a tool like this start a person's own Claude Code with their subscription? | The terms do not answer it clearly, see docs/FACTS.md. Ask Anthropic before publishing. For own use nothing changes |
 | 5 | Where is it published, and by which account? | Decided on 2026-12-30: in a public repository of the owner's own account, so that tests on three systems are free and the main branch can be protected. The package is decided with `prepare-first-release` |
 | 6 | Which address does the website get? | The free one of GitHub Pages at first. A domain of its own can follow, and only one setting changes |
+| 7 | Where is the VS Code extension published, and by which account? | Only needed for `add-vscode-extension`. First as a file with each release, then in the store of VS Code and in Open VSX, both with accounts of the owner |
 
 ## Later
 

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { HOME } from './config.mjs';
 import { runInLinux } from './linux.mjs';
 import { stopFamily } from './processes.mjs';
+import { readOr, section } from './report.mjs';
 import { isTest, untested } from './scenarios.mjs';
 
 export const git = (...args) => {
@@ -13,10 +14,11 @@ export const git = (...args) => {
 };
 
 /** Runs a command and keeps the end of what it prints. */
-export const command = (line, { minutes = 20 } = {}) =>
+export const command = (line, { minutes = 20, cwd } = {}) =>
   new Promise((resolve) => {
     const child = spawn(line, {
       shell: true,
+      cwd,
       windowsHide: true,
       env: { ...process.env, FORCE_COLOR: '0' },
     });
@@ -44,35 +46,68 @@ const words = (tasks) =>
 
 export const NAMES = join(HOME, 'private-names.txt');
 
-/** The owner's private names. Without the list nothing can be checked, so that is an error. */
+/**
+ * The owner's private names. Without the list nothing can be checked, so that is an error.
+ * A line such as "public: some-account" names a word that everybody may see, although a private
+ * name is inside of it.
+ */
 export function privateNames() {
   if (!existsSync(NAMES))
     throw new Error(`${NAMES} is missing. Write one private name on each line, then start again.`);
-  return readFileSync(NAMES, 'utf8')
+  const lines = readFileSync(NAMES, 'utf8')
     .split(/\r?\n/)
-    .map((l) => l.trim())
+    .map((l) => l.trim().toLowerCase())
     .filter((l) => l && !l.startsWith('#'));
+  const open = lines.filter((l) => l.startsWith('public:')).map((l) => l.slice(7).trim());
+  return {
+    names: lines.filter((l) => !l.startsWith('public:')),
+    /** Whether the text still has a private name when the public words are taken out of it. */
+    isIn(text) {
+      const rest = open
+        .filter(Boolean)
+        .reduce((left, word) => left.replaceAll(word, '\0'), text.toLowerCase());
+      return this.names.some((n) => rest.includes(n));
+    },
+  };
 }
 
 /** Every place in the staged files, and in their names, that holds a private name. */
 function findPrivate() {
-  const names = privateNames();
-  if (!names.length) return [];
+  const list = privateNames();
+  if (!list.names.length) return [];
   const r = spawnSync(
     'git',
-    ['grep', '--cached', '-I', '-i', '-n', '-F', ...names.flatMap((n) => ['-e', n])],
+    ['grep', '--cached', '-I', '-i', '-n', '-F', ...list.names.flatMap((n) => ['-e', n])],
     { encoding: 'utf8', maxBuffer: 1 << 28, windowsHide: true },
   );
   const paths = git('ls-files', '--cached')
     .split('\n')
-    .filter((p) => names.some((n) => p.toLowerCase().includes(n.toLowerCase())));
+    .filter((p) => list.isIn(p));
   return [
     ...r.stdout
       .split('\n')
-      .filter(Boolean)
+      .filter((l) => l && list.isIn(l))
       .map((l) => l.slice(0, 200)),
     ...paths.map((p) => `the name of ${p}`),
   ];
+}
+
+/**
+ * The open tasks of a change. A session cannot do what needs a person or was refused to it. It names such
+ * a task under "Needs the owner", and the change is reviewed without it and then waits for the owner.
+ */
+export function openTasks(change, folder = '.') {
+  const dir = join(folder, 'openspec/changes', change);
+  const asked = section(readOr(`${dir}/evidence.md`), 'Needs the owner');
+  const open = readOr(`${dir}/tasks.md`)
+    .replace(/\r/g, '')
+    .split('\n')
+    .filter((l) => /^- \[ \]/.test(l));
+  const isOwners = (line) => {
+    const id = /^- \[ \] (\d+(?:\.\d+)*)/.exec(line)?.[1].replaceAll('.', '\\.');
+    return Boolean(id) && new RegExp(`\\btasks?\\b.*(?<![\\d.])${id}(?!\\.?\\d)`, 'i').test(asked);
+  };
+  return { owners: open.filter(isOwners), left: open.filter((l) => !isOwners(l)) };
 }
 
 const MAIL = /[\w.+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,}\b/gi;
@@ -90,9 +125,9 @@ export function honest(change, base) {
     const tasks = readFileSync(`${dir}/tasks.md`, 'utf8');
     if (words(tasks) !== words(git('show', `${base}:${dir}/tasks.md`)))
       problems.push('tasks.md: the wording of a task changed. Only ticks may change.');
-    const open = tasks.split('\n').filter((l) => /^- \[ \]/.test(l));
-    if (open.length)
-      problems.push(`tasks.md: ${open.length} tasks are not ticked:\n${open.join('\n')}`);
+    const { left } = openTasks(change);
+    if (left.length)
+      problems.push(`tasks.md: ${left.length} tasks are not ticked:\n${left.join('\n')}`);
     const evidence = `${dir}/evidence.md`;
     if (!existsSync(evidence) || !/## Checked live\s+[^\s#]/.test(readFileSync(evidence, 'utf8')))
       problems.push(`${evidence}: say under "Checked live" what you did with the running program.`);
@@ -220,18 +255,21 @@ export async function runChecks(change, base, { say, run = command, linux = runI
     );
     return false;
   };
-  const simple = (name, line, again) => step(name, line, () => run(line), again);
+  const simple = (name, line) => step(name, line, () => run(line));
 
   if (!(await simple('install', 'pnpm install --frozen-lockfile'))) return report();
   await simple('format', 'pnpm format:check');
   await simple('specs', 'pnpm specs');
-  await simple('lint, types and tests', 'pnpm check', true);
-  if (!failed.length)
-    await step(
-      'lint, types and tests on Linux',
-      'pnpm autobuild:linux',
-      () => linux('pnpm check'),
-      true,
-    );
+  // Both systems at the same time, so one round of repair gets the failures of both.
+  // Several changes can be tested at once, so this has much more time than it needs alone.
+  const long = { minutes: 60 };
+  const tests = 'lint, types and tests';
+  const onLinux = () =>
+    step(`${tests} on Linux`, 'pnpm autobuild:linux', () => linux('pnpm check', long), true);
+  const quickOnes = failed.length;
+  await Promise.all([
+    step(tests, 'pnpm check', () => run('pnpm check', long), true),
+    quickOnes ? undefined : onLinux(),
+  ]);
   return report();
 }

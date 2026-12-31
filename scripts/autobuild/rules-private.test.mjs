@@ -33,3 +33,19 @@ test('notices private names, mail addresses and secrets', () => {
     "'test@example.com', 'git@github.com:x/y.git', 'pnpm@10.26.2', 'actions/checkout@v4'\n",
   );
 });
+
+test('a public word may have a private name inside of it', () => {
+  const base = git('rev-parse', 'HEAD');
+  finish('a');
+  const list = read('.autobuild/private-names.txt');
+  put('LICENSE', 'Copyright (c) 2026 mySecretprojectAccount\n');
+  assert.match(honest('a', base).join('\n'), /Private names[\s\S]*LICENSE:1:/);
+  put('.autobuild/private-names.txt', `${list}public: mysecretprojectaccount\n`);
+  assert.deepEqual(honest('a', base), []);
+  // The private name itself is still found, also next to the public word and in the name of a file.
+  put('LICENSE', 'mySecretprojectAccount and Secretproject\n');
+  assert.match(honest('a', base).join('\n'), /Private names[\s\S]*LICENSE:1:/);
+  put('LICENSE', 'mySecretprojectAccount\n');
+  put('src/secretproject.ts', '\n');
+  assert.match(honest('a', base).join('\n'), /the name of src\/secretproject\.ts/);
+});

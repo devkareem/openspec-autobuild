@@ -1,16 +1,17 @@
 ## Why
 
-One builder ties everybody to one company, and hides which parts of the program only work with that agent. Codex can run without a person, has a sandbox on Windows itself, and is a good test of the contract.
+`add-codex-sessions` made Codex run a session. A whole run with it needs more: a choice in the plan, the same protection, and the proof that the result is checked and reviewed as strictly as with Claude Code. Two agents also make a better review, because a reviewer from another maker does not share the habits of the builder.
 
 ## What Changes
 
-- Add Codex as the second builder, with the same contract as Claude Code.
+- Let the plan name the builder.
 - Let the plan name a different agent for reviews than for building.
-- Describe how to add another builder.
+- Connect the sandbox of Codex with the protection levels.
+- Build the trial project with Codex, and with both agents together.
 
-Out of scope: more than these two builders.
+Out of scope: running a session with Codex (`add-codex-sessions`), and more than these two builders.
 
-Open point 4 matters here in a second form: OpenAI recommends an API key for automation, and advises against a ChatGPT login for public repositories.
+Depends on no open point. How Codex is signed in was decided for `add-codex-sessions`.
 
 ## Capabilities
 
@@ -23,4 +24,4 @@ None.
 
 ## Impact
 
-`src/agent-sessions/codex`. No change in the loops. If one is needed, the contract was wrong and is corrected first.
+`src/agent-sessions/codex`, and two fields in the plan. No change in the loops. If one is needed, the contract was wrong and is corrected first.

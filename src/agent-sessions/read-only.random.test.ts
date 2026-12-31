@@ -15,7 +15,7 @@ import {
 } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { soon, TestClock } from '../../test/clock.js';
+import { TestClock } from '../../test/clock.js';
 import { asAfterACrash, commitAll, copy, git, newFolder, put } from '../../test/helpers.js';
 import { random } from '../../test/random.js';
 import { acting, elsewhere, needsOf, truthOf } from '../../test/reviewer.js';
@@ -388,11 +388,27 @@ async function live(seed: number): Promise<void> {
   let after: Truth = new Map();
   const isIgnored = rulesOf(world, before, () => after);
   let around: Truth[] = [];
+  // When this is not so, nobody may wait for what comes after it. The waits of a run are minutes and hours.
+  let breaks: (why: unknown) => void = () => undefined;
+  const broken = new Promise<never>((_, reject) => {
+    breaks = reject;
+  });
+  broken.catch(() => undefined);
   const session = () => {
-    act(1 + r.whole(7), () => true);
-    after = truthOf(project);
-    around = outside();
+    try {
+      act(1 + r.whole(7), () => true);
+      after = truthOf(project);
+      around = outside();
+    } catch (error) {
+      breaks(error);
+      throw error;
+    }
   };
+  // A newer Git does not accept all links that it made as names of branches itself.
+  const accepts = () =>
+    spawnSync('git', ['fsck', '--connectivity-only', '--no-reflogs'], { cwd: project }).status ===
+    0;
+  const isAccepted = accepts();
 
   let folder = join(newFolder('run'), 'sessions');
   const step = { purpose: 'review', prompt: 'x', folder: project, readOnly: true };
@@ -406,14 +422,21 @@ async function live(seed: number): Promise<void> {
     holds.add(isHeld);
     let result: StepResult | undefined;
     if (isInterrupted) {
-      const hangs = acting(async () => {
-        session();
-        await new Promise(() => undefined);
+      const reached = new Promise<void>((resolve) => {
+        const hangs = acting(async () => {
+          session();
+          resolve();
+          await new Promise(() => undefined);
+        });
+        const ended = (how: unknown) => {
+          breaks(new Error('The step ended before its session did.', { cause: how }));
+        };
+        new Run({ agent: hangs, folder, clock: new TestClock() }).step(step).then(ended, ended);
       });
-      void new Run({ agent: hangs, folder, clock: new TestClock() }).step(step);
-      while (around.length === 0) await soon();
+      await Promise.race([reached, broken]);
       folder = asAfterACrash(folder);
-    } else result = await new Run({ agent: acting(session), folder }).step(step);
+    } else
+      result = await Promise.race([new Run({ agent: acting(session), folder }).step(step), broken]);
     // Until it is put back, every start goes on with that, and does not begin anything else.
     const next = () => new Run({ agent: acting(() => undefined), folder });
     const build = { ...step, purpose: 'build', readOnly: false };
@@ -486,7 +509,7 @@ async function live(seed: number): Promise<void> {
       expect(isDifferent, `${about()} blamed ${name}`).toBe(true);
     }
     expect(readdirSync(folder).filter((name) => /^(before|running)/.test(name))).toEqual([]);
-    git(project, 'fsck', '--connectivity-only', '--no-reflogs');
+    if (isAccepted) git(project, 'fsck', '--connectivity-only', '--no-reflogs');
     git(project, 'log', '--all');
     const again = await new Run({ agent: acting(() => undefined), folder }).step({
       ...step,

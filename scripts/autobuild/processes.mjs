@@ -12,16 +12,16 @@ const LIST = `Get-CimInstance Win32_Process | Where-Object { $_.CreationDate } |
 /** Every running program. Elsewhere than on Windows, a lost child gets a new parent, so age does not matter. */
 export function programs() {
   if (process.platform === 'win32') {
-    const { stdout } = spawnSync(
-      'powershell',
-      ['-NoProfile', '-NonInteractive', '-Command', LIST],
-      {
-        encoding: 'utf8',
-        maxBuffer: 1 << 28,
-        windowsHide: true,
-      },
-    );
-    return stdout?.trim() ? JSON.parse(stdout) : [];
+    // Something always runs, so an empty list is a failed question. Then nothing would be ended.
+    for (let tries = 0; tries < 3; tries++) {
+      const { stdout } = spawnSync(
+        'powershell',
+        ['-NoProfile', '-NonInteractive', '-Command', LIST],
+        { encoding: 'utf8', maxBuffer: 1 << 28, windowsHide: true },
+      );
+      if (stdout?.trim()) return JSON.parse(stdout);
+    }
+    return [];
   }
   const { stdout } = spawnSync('ps', ['-eo', 'pid=,ppid=,args='], { encoding: 'utf8' });
   return (stdout ?? '')

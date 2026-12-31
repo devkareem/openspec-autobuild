@@ -58,7 +58,7 @@ Checked on 2026-12-26, unless a line names another date. "Tested" means that we 
 | `codex exec` runs without a person. `--json` shows the progress, `codex exec resume <id>` continues, `--output-schema` gives a structured answer | Read: https://learn.chatgpt.com/docs/non-interactive-mode |
 | It starts read-only. Other modes are `workspace-write` and `danger-full-access` | Read: https://learn.chatgpt.com/codex/sandboxing |
 | It has a sandbox on Windows itself | Read: https://learn.chatgpt.com/codex/windows/windows-sandbox |
-| An API key is recommended for automation. The page advises against a ChatGPT login for public repositories | Read: the page on non-interactive mode |
+| An API key is recommended for automation on test computers. For public repositories, the page advises against bringing a ChatGPT login there, because its file works like a password. It says nothing against a ChatGPT plan on a person's own computer | Read: the page on non-interactive mode, and https://learn.chatgpt.com/docs/auth/ci-cd-auth |
 
 ## Git Bash on Windows
 
@@ -87,7 +87,7 @@ Tested on 2026-12-29 with Git 2.47.0 on Windows and in a Linux container.
 | `git status --porcelain -z --ignored=matching --untracked-files=all` names exactly what a rule ignores, a whole folder as one, and also empty ones. It says nothing about repositories inside of the project, and on Windows nothing about paths that are too long | Tested on 2026-12-30 with Git 2.39 and 2.47 |
 | `git status` compares the content of files, and starts the filters for that which the settings of the repository name, such as those of Git LFS. So a question can write files, and can start a program that somebody left in a repository | Tested on 2026-12-30 with Git 2.47, with a filter that writes a file |
 | `git ls-files --others --ignored --exclude-standard --directory` starts no filters. Like most commands, it starts the program in the setting `core.fsmonitor`, unless `-c core.fsmonitor=false` is given. It names the same, and also folders in which everything is ignored although no rule ignores the folder itself. `git check-ignore --no-index` tells those apart, when the name is given without the `/` at its end. With it, the rules inside of the folder decide too | Tested on 2026-12-30 with about 500 random folders and Git 2.39 and 2.47: together they say the same as `git status` |
-| A local `git clone` makes hard links to the files of all commits. When somebody writes into one of them in its place, it is damaged in the original too. With `--no-hardlinks`, nothing is shared. `add-safe-workspace` needs this, because its design says that a clone shares nothing | Tested on 2026-12-30 with Git 2.47 |
+| A local `git clone` makes hard links to the files of all commits. When somebody writes into one of them in its place, it is damaged in the original too. With `--no-hardlinks`, nothing is shared. `add-project-copy` needs this, because its design says that a clone shares nothing | Tested on 2026-12-30 with Git 2.47 |
 | `git status` writes `.git/index` anew when only the times of files are different. With `GIT_OPTIONAL_LOCKS=0` it does not. Git trusts the time of this file: when it is newer than a change that Git had not seen, the change can stay hidden | Tested on 2026-12-30 |
 | `refs/stash` is only the newest stash. The others, and all of their times, are only in its log. `git stash store` writes an entry again, with the time of `GIT_COMMITTER_DATE` | Tested on 2026-12-30 |
 | `git format-patch` writes a name with an accent as `=?UTF-8?q?M=C3=BCller?=`, as mails do, and breaks long ones in two | Tested |
@@ -125,13 +125,14 @@ Tested on 2026-12-30 with Windows PowerShell 5.1 and Node 22.24.
 
 ## Finding programs on Linux and macOS
 
-Tested on 2026-12-30 in a Linux container with Node 22.24. Nothing of this was tried on a Mac.
+Tested on 2026-12-30 in a Linux container with Node 22.24. Only the last line was tried on a Mac, on 2026-12-31 on the computers of GitHub.
 
 | Fact | How we know |
 |---|---|
 | A variable does not mark everything that a session starts. `env -i` starts a program without any, and a program can write over its own | Tested |
 | The limits of a program are passed on to everything that it starts, also after `env -i`, `setsid` and the end of the parent. `/proc/<number>/limits` shows them. The manual names the one for locks only for Linux 2.4.0 to 2.4.24, so an odd number there works as a mark today. Without special rights, nobody can raise it again | Tested with Debian. Read: https://man7.org/linux/man-pages/man2/getrlimit.2.html |
 | The shells do not agree on the letter for this limit: `ulimit -w` in dash, and `ulimit -x` in Bash | Tested |
+| Pausing programs with `SIGSTOP` can freeze a whole macOS computer while others start many programs, such as Git in our tests. It then answers nobody and leaves no log. So on macOS we end programs without pausing them first | Tested with all our tests: with pausing, 9 of 10 computers froze after about a minute, and without it none of 6. Why macOS does this is not known, and it was not tried on a computer of a person |
 
 ## GitHub
 

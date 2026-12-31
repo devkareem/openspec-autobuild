@@ -182,10 +182,11 @@ export async function endPrograms(
 
 /** Sends a signal to each program that is still the same one. */
 async function signal(programs: readonly Program[], name: 'SIGSTOP' | 'SIGKILL'): Promise<void> {
+  if (programs.length === 0) return;
+  // One question for all of them, so that as little time as possible passes before the last one.
+  const list = linux ? [] : await fromPs('-e').catch(() => []);
   for (const { pid, started } of programs) {
-    const now = linux
-      ? fromProc(pid)
-      : (await fromPs('-p', String(pid)).catch(() => [])).find((program) => program.pid === pid);
+    const now = linux ? fromProc(pid) : list.find((program) => program.pid === pid);
     if (now?.started !== started) continue;
     try {
       process.kill(pid, name);
@@ -300,8 +301,10 @@ export class ProgramTree {
 
   /** Ends all of them. Gives back those that it found, and those that are still there. */
   async stop(): Promise<{ found: Program[]; left: Program[] }> {
-    if (!windows) {
+    if (linux) {
       // Nobody can start another program, or end and lose its children, once all of them stand still.
+      // Not on macOS: the whole computer froze there when others started many programs at that time. What is
+      // started at the last moment is found by its mark there, in the next round.
       const still = new Set<string>();
       for (let round = 0; round < 50; round++) {
         const moving = (await this.look()).filter((p) => !still.has(`${p.pid} ${p.started}`));

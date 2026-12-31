@@ -70,6 +70,7 @@ export const settings = {
     environment: [
       '$defaults',
       'The repository is the owner’s own project on the owner’s computer: a command-line program that will become public later. The owner started this unattended run to build it step by step.',
+      'Several changes of this repository can be built at the same time, each by its own session in its own folder. The folders of the others are not part of this session.',
       'Another unattended build and several Docker projects of the owner run on this computer at the same time. They are not part of this run.',
       'Starting the project’s own program and tests, temporary Git repositories in the system’s temporary folder, and own containers with "docker run --rm" or "pnpm autobuild:linux" are routine.',
       'For the change add-agent-sessions, the owner allows a few tiny real sessions of Claude Code: "claude -p" with "--model haiku --max-budget-usd 1 --strict-mcp-config" in a temporary folder.',
@@ -146,6 +147,7 @@ export function session({
   resume,
   schema,
   readOnly,
+  cwd,
   log,
   say,
   silentMinutes = limits.silentMinutes,
@@ -176,6 +178,7 @@ export function session({
   ];
   return new Promise((resolve) => {
     const child = spawn(program, args, {
+      cwd,
       env: childEnv(),
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,

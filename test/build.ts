@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -26,6 +26,9 @@ export default function build(): () => Promise<void> {
     // No sample hooks. They would be most of the files of a small repository.
     GIT_TEMPLATE_DIR: '',
   });
+  // Git tidies up in the background after a commit or a fetch, and holds a lock for that moment. A test that
+  // looks at all files of a project would see the lock once and not again. "gc.auto" does not stop this.
+  writeFileSync(join(place, 'gitconfig'), '[maintenance]\n\tauto = false\n');
   // Vitest is still ending its workers then, so this may not block.
   return () => rm(place, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
