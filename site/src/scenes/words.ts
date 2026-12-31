@@ -53,7 +53,7 @@ const main: Words = {
         'They lie in your project, and nobody has built them yet.',
       ],
       changed: 'This is the start: four changes are planned.',
-      shows: { capability: 'project-scan', requirement: 'Unfinished changes are listed' },
+      shows: [{ capability: 'project-scan', requirement: 'Unfinished changes are listed' }],
       numbers: { finished: 0, reviews: 0, found: 0, repairs: 0 },
     },
     {
@@ -65,7 +65,10 @@ const main: Words = {
         'It changes nothing.',
       ],
       changed: 'You know that all four changes are ready.',
-      shows: { capability: 'project-scan', requirement: 'Readiness is explained' },
+      shows: [
+        { capability: 'project-scan', requirement: 'Readiness is explained' },
+        { capability: 'project-scan', requirement: 'A scan changes nothing' },
+      ],
       numbers: { finished: 0, reviews: 0, found: 0, repairs: 0 },
     },
     {
@@ -77,7 +80,10 @@ const main: Words = {
         'Each question comes with a recommended answer.',
       ],
       changed: 'Your answers are back, so the run can go on without you.',
-      shows: { capability: 'questions-first', requirement: 'All changes are read for questions' },
+      shows: [
+        { capability: 'questions-first', requirement: 'All changes are read for questions' },
+        { capability: 'questions-first', requirement: 'Each question can be answered fast' },
+      ],
       numbers: { finished: 0, reviews: 0, found: 0, repairs: 0 },
     },
     {
@@ -89,7 +95,11 @@ const main: Words = {
         'Nothing starts before you approve the plan.',
       ],
       changed: 'The plan has your mark. Now you can go away.',
-      shows: { capability: 'build-plan', requirement: 'Only an approved plan is run' },
+      shows: [
+        { capability: 'build-plan', requirement: 'Only an approved plan is run' },
+        { capability: 'build-plan', requirement: 'Each change has its place and reason' },
+        { capability: 'build-plan', requirement: 'The plan belongs to the person' },
+      ],
       numbers: { finished: 0, reviews: 0, found: 0, repairs: 0 },
     },
     {
@@ -100,7 +110,7 @@ const main: Words = {
         'Your files, your branch and your settings stay as they are.',
       ],
       changed: 'There are two projects now, and the run works only on the copy.',
-      shows: { capability: 'safe-workspace', requirement: 'The run has its own copy' },
+      shows: [{ capability: 'safe-workspace', requirement: 'The run has its own copy' }],
       numbers: { finished: 0, reviews: 0, found: 0, repairs: 0 },
     },
     {
@@ -111,7 +121,7 @@ const main: Words = {
         'Each change gets a session of its own.',
       ],
       changed: 'The first change is being built. The other three wait for their turn.',
-      shows: { capability: 'build-loop', requirement: 'Changes are built in order' },
+      shows: [{ capability: 'build-loop', requirement: 'Changes are built in order' }],
       numbers: { finished: 0, reviews: 0, found: 0, repairs: 0 },
     },
     {
@@ -123,7 +133,10 @@ const main: Words = {
         'The change goes back to the session, together with what the test said.',
       ],
       changed: 'The change needs a repair, and the counter for repairs goes up.',
-      shows: { capability: 'build-loop', requirement: 'Failed checks go back' },
+      shows: [
+        { capability: 'build-loop', requirement: 'Failed checks go back' },
+        { capability: 'build-loop', requirement: 'The program runs the checks itself' },
+      ],
       numbers: { finished: 0, reviews: 0, found: 0, repairs: 1 },
     },
     {
@@ -135,7 +148,11 @@ const main: Words = {
         'It finds a problem and sends it back.',
       ],
       changed: 'One review, one problem found, and one more repair.',
-      shows: { capability: 'review-loop', requirement: 'The reviewer did not build it' },
+      shows: [
+        { capability: 'review-loop', requirement: 'The reviewer did not build it' },
+        { capability: 'review-loop', requirement: 'Serious problems are reviewed again' },
+        { capability: 'live-testing', requirement: 'Web pages are used in a real browser' },
+      ],
       numbers: { finished: 0, reviews: 1, found: 1, repairs: 2 },
     },
     {
@@ -144,10 +161,14 @@ const main: Words = {
       text: [
         'A second review finds nothing serious, so the change is finished.',
         'It moves onto a branch in your project, and its picture appears on the dashboard.',
-        'Then the next change starts.',
       ],
       changed: 'The first of four changes is finished.',
-      shows: { capability: 'safe-workspace', requirement: 'Results come back as a branch' },
+      shows: [
+        { capability: 'safe-workspace', requirement: 'Results come back as a branch' },
+        { capability: 'review-loop', requirement: 'Serious problems are reviewed again' },
+        { capability: 'live-testing', requirement: 'Chosen pictures show the result' },
+        { capability: 'progress-dashboard', requirement: 'Pictures are on the first screen' },
+      ],
       numbers: { finished: 1, reviews: 2, found: 1, repairs: 2 },
     },
     {
@@ -159,7 +180,13 @@ const main: Words = {
         'The program never pushes or publishes anything.',
       ],
       changed: 'All four changes are on your branch, and one thing is left for you to do.',
-      shows: { capability: 'progress-dashboard', requirement: 'The state is clear at a glance' },
+      shows: [
+        { capability: 'progress-dashboard', requirement: 'The state is clear at a glance' },
+        { capability: 'progress-dashboard', requirement: 'What needs the person is in one place' },
+        { capability: 'run-report', requirement: 'Claims and proofs are kept apart' },
+        { capability: 'safe-workspace', requirement: 'Results come back as a branch' },
+        { capability: 'safe-workspace', requirement: 'Nothing leaves the computer' },
+      ],
       numbers: { finished: 4, reviews: 7, found: 5, repairs: 9 },
     },
   ],
@@ -178,10 +205,9 @@ const stuck: Words = {
         'The limit in your plan is reached, so the program stops trying for now.',
       ],
       changed: 'One change is stuck.',
-      shows: {
-        capability: 'review-loop',
-        requirement: 'A stuck change does not stop the others',
-      },
+      shows: [
+        { capability: 'review-loop', requirement: 'A stuck change does not stop the others' },
+      ],
     },
     {
       id: 'shelf',
@@ -191,10 +217,9 @@ const stuck: Words = {
         'The copy goes back to the last good state.',
       ],
       changed: 'Nothing is lost, and nothing half done is in the way.',
-      shows: {
-        capability: 'review-loop',
-        requirement: 'A stuck change does not stop the others',
-      },
+      shows: [
+        { capability: 'review-loop', requirement: 'A stuck change does not stop the others' },
+      ],
     },
     {
       id: 'others',
@@ -204,10 +229,9 @@ const stuck: Words = {
         'A change that needs it waits, and says what it waits for.',
       ],
       changed: 'The run goes on without you and without the stuck change.',
-      shows: {
-        capability: 'review-loop',
-        requirement: 'A stuck change does not stop the others',
-      },
+      shows: [
+        { capability: 'review-loop', requirement: 'A stuck change does not stop the others' },
+      ],
     },
     {
       id: 'again',
@@ -218,10 +242,7 @@ const stuck: Words = {
         'When it does not, the work stays on the shelf, and you decide.',
       ],
       changed: 'The change gets a second try with fresh eyes.',
-      shows: {
-        capability: 'review-loop',
-        requirement: 'A second try goes on with the work',
-      },
+      shows: [{ capability: 'review-loop', requirement: 'A second try goes on with the work' }],
     },
   ],
 };
@@ -237,7 +258,7 @@ const waiting: Words = {
         'The session has used that up in the middle of a change.',
       ],
       changed: 'The session stops, and its work is kept.',
-      shows: { capability: 'agent-sessions', requirement: 'A usage limit is waited out' },
+      shows: [{ capability: 'agent-sessions', requirement: 'A usage limit is waited out' }],
     },
     {
       id: 'clock',
@@ -247,10 +268,7 @@ const waiting: Words = {
         'The dashboard says that the run waits, and that it goes on by itself.',
       ],
       changed: 'Nothing moves but the clock.',
-      shows: {
-        capability: 'progress-dashboard',
-        requirement: 'The state is clear at a glance',
-      },
+      shows: [{ capability: 'progress-dashboard', requirement: 'The state is clear at a glance' }],
     },
     {
       id: 'on',
@@ -260,7 +278,7 @@ const waiting: Words = {
         'It still knows what it was doing.',
       ],
       changed: 'The run goes on where it was.',
-      shows: { capability: 'agent-sessions', requirement: 'A usage limit is waited out' },
+      shows: [{ capability: 'agent-sessions', requirement: 'A usage limit is waited out' }],
     },
   ],
 };
@@ -276,7 +294,7 @@ const outside: Words = {
         'Your files, your branches and the containers of your other projects stand outside.',
       ],
       changed: 'You can see what the run may touch, and what it may not.',
-      shows: { capability: 'safe-workspace', requirement: 'The run has its own copy' },
+      shows: [{ capability: 'safe-workspace', requirement: 'The run has its own copy' }],
     },
     {
       id: 'push',
@@ -287,7 +305,7 @@ const outside: Words = {
         'You find the try in the record.',
       ],
       changed: 'Nothing has left your computer.',
-      shows: { capability: 'safe-workspace', requirement: 'Nothing leaves the computer' },
+      shows: [{ capability: 'safe-workspace', requirement: 'Nothing leaves the computer' }],
     },
     {
       id: 'down',
@@ -298,7 +316,7 @@ const outside: Words = {
         'You read which one it was, when it stopped, and what the session did last.',
       ],
       changed: 'The run stands still until you have looked at it.',
-      shows: { capability: 'safe-workspace', requirement: 'Damage to others is noticed' },
+      shows: [{ capability: 'safe-workspace', requirement: 'Damage to others is noticed' }],
     },
     {
       id: 'level',
@@ -309,10 +327,9 @@ const outside: Words = {
         'Without a sandbox, the run starts only after a yes of its own.',
       ],
       changed: 'You decide, and you know what you decide.',
-      shows: {
-        capability: 'safe-workspace',
-        requirement: 'The protection level is shown and chosen',
-      },
+      shows: [
+        { capability: 'safe-workspace', requirement: 'The protection level is shown and chosen' },
+      ],
     },
   ],
 };

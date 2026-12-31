@@ -36,19 +36,27 @@ describe('The search for links that lead nowhere', () => {
       'docs/plan/index.html': document(
         'PLAN',
         `<h2 id="later">Later</h2><a href="MISSING.md">a</a><a data-link="PLAN.md#sooner" href="../plan/#sooner">b</a>
-         <img alt="a > b" src="pictures/gone.png"><a href="../../../outside.txt">c</a><a href="#nowhere">d</a>`,
+         <img alt="a > b" src="pictures/gone.png"><a href="../../../outside.txt">c</a><a href="#nowhere">d</a>
+         <a href="50%.html">e</a><a href="#50%">f</a><img src="pictures/there.PNG">`,
       ),
+      'docs/plan/pictures/there.png': 'picture',
       'docs/empty/a.txt': 'A folder without a page.',
       'docs/other/index.html': '<a href="../empty/">a</a>',
     });
     const page =
       'leads to a page that is not on the website. Correct it, or link to a full address.';
+    const advice = 'In a document, a link works as [words](address), and not as HTML.';
+    const file =
+      'is not on the website. Correct its name, or add it. In a document, a picture works as ![words](address), and not as HTML.';
     const heading = 'leads to a heading that is not there. Correct what is behind the #.';
     expect(checkPages(folder).sort()).toEqual([
-      `docs/PLAN.md: the file "pictures/gone.png" is not there. Correct its name, or add it.`,
+      `docs/PLAN.md: the file "pictures/gone.png" ${file}`,
+      `docs/PLAN.md: the file "pictures/there.PNG" ${file}`,
+      `docs/PLAN.md: the link "#50%" ${heading}`,
       `docs/PLAN.md: the link "#nowhere" ${heading}`,
-      `docs/PLAN.md: the link "../../../outside.txt" ${page}`,
-      `docs/PLAN.md: the link "MISSING.md" ${page}`,
+      `docs/PLAN.md: the link "../../../outside.txt" ${page} ${advice}`,
+      `docs/PLAN.md: the link "50%.html" ${page} ${advice}`,
+      `docs/PLAN.md: the link "MISSING.md" ${page} ${advice}`,
       `docs/PLAN.md: the link "PLAN.md#sooner" ${heading}`,
       `docs/other/index.html: the link "../empty/" ${page}`,
       `index.html: the link "/gone/" ${page}`,

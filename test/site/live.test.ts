@@ -31,7 +31,10 @@ beforeAll(async () => {
   // One step that is built today is only planned in this copy, and the other way around. So the test does
   // not depend on what is built on the day when it runs.
   const requirement = (name: string) => `### Requirement: ${name}\nIt SHALL work.\n`;
-  put(join(folder, 'openspec/specs/project-scan/spec.md'), requirement('Readiness is explained'));
+  put(
+    join(folder, 'openspec/specs/project-scan/spec.md'),
+    requirement('Readiness is explained') + requirement('A scan changes nothing'),
+  );
   put(
     join(folder, 'openspec/changes/add-list/specs/project-scan/spec.md'),
     `## ADDED Requirements\n\n${requirement('Unfinished changes are listed')}`,
@@ -39,7 +42,13 @@ beforeAll(async () => {
   rmSync(join(folder, 'openspec/changes/add-questions-first'), { recursive: true, force: true });
   put(
     join(folder, 'openspec/specs/questions-first/spec.md'),
-    requirement('All changes are read for questions'),
+    requirement('All changes are read for questions') +
+      requirement('Each question can be answered fast'),
+  );
+  // The branch of a run is there first. Reviews and pictures, about which the same step tells, are not.
+  put(
+    join(folder, 'openspec/specs/safe-workspace/spec.md'),
+    requirement('Results come back as a branch'),
   );
   const { code, err } = await build(folder);
   expect(err).toBe('');
@@ -162,6 +171,224 @@ describe('The main scene tells a whole run', () => {
   });
 });
 
+/** What a picture shows, measured on the screen and not read in the data of the scene. */
+interface Drawn {
+  id: string;
+  /** How large one unit of the scene is on the screen. */
+  scale: number;
+  things: {
+    id: string;
+    box: Rect;
+    /** The signs in it, by their form. */
+    has: string[];
+    colors: string[];
+    /** Whose drawing somebody sees in the middle of its sign. */
+    onTop: string | null;
+  }[];
+  ways: { from: Point; to: Point; has: string[] }[];
+  needs: { from: Point; to: Point }[];
+}
+interface Point {
+  x: number;
+  y: number;
+}
+const DRAWN = `[...document.querySelectorAll('.steps > li')].map((item) => {
+  item.scrollIntoView({ block: 'center' });
+  const picture = [...item.querySelectorAll('svg')].find((one) => one.getClientRects().length);
+  const at = (one) => (({ left, top, right, bottom }) => ({ left, top, right, bottom }))(one.getBoundingClientRect());
+  const middle = (one) => (({ left, top, right, bottom }) => ({ x: (left + right) / 2, y: (top + bottom) / 2 }))(at(one));
+  const along = (line, share) => {
+    const { x, y } = line.getPointAtLength(line.getTotalLength() * share).matrixTransform(line.getScreenCTM());
+    return { x, y };
+  };
+  const signs = (one) => ['yes', 'no', 'stripe', 'glass'].filter((name) => one.querySelector('.' + name));
+  return {
+    id: item.id.replace('step-', ''),
+    scale: picture.getBoundingClientRect().width / picture.viewBox.baseVal.width,
+    things: [...picture.querySelectorAll('[data-id]')].map((one) => {
+      const sign = one.querySelector('.yes, .no');
+      const { x, y } = middle(sign ?? one);
+      return {
+        id: one.dataset.id,
+        box: at(one),
+        has: signs(one),
+        colors: [...new Set([...one.querySelectorAll('path, circle, text')].map((part) => getComputedStyle(part).fill))],
+        onTop: document.elementFromPoint(x, y)?.closest('[data-id]')?.dataset.id ?? null,
+      };
+    }),
+    ways: [...picture.querySelectorAll('.way')].map((way) => ({
+      from: along(way.querySelector('.strip'), 0),
+      to: middle(way.querySelector('.head')),
+      has: signs(way.nextElementSibling),
+    })),
+    needs: [...picture.querySelectorAll('.need')].map((line) => ({ from: along(line, 0), to: along(line, 1) })),
+  };
+})`;
+
+const middleOf = ({ left, top, right, bottom }: Rect): Point => ({
+  x: (left + right) / 2,
+  y: (top + bottom) / 2,
+});
+/** How far a point is away from a thing. In it, that is nothing. */
+const away = ({ x, y }: Point, { left, top, right, bottom }: Rect) =>
+  Math.hypot(Math.max(left - x, 0, x - right), Math.max(top - y, 0, y - bottom));
+
+const rgb = (color: string) =>
+  `rgb(${(color.match(/[\da-f]{2}/g) ?? []).map((part) => parseInt(part, 16)).join(', ')})`;
+
+describe('The scene shows what the text says', () => {
+  // Both sections of each picture, and both themes.
+  const views: Options[] = [
+    { viewport: size(1280), colorScheme: 'dark' },
+    { ...PHONE, colorScheme: 'light' },
+  ];
+  /** The pictures of all steps, or of one with a way to its things. */
+  const drawn = (options: Options) =>
+    visit(options, async (page) => {
+      await page.goto('/');
+      await fontsAreThere(page);
+      return page.evaluate<Drawn[]>(DRAWN);
+    });
+  const pick = (all: Drawn[], id: string) => {
+    const picture = all.find((one) => one.id === id);
+    if (!picture) throw new Error(`The step "${id}" has no picture.`);
+    const thing = (name: string) => {
+      const found = picture.things.find((one) => one.id === name);
+      if (!found) throw new Error(`"${name}" is not in the picture of the step "${id}".`);
+      return found;
+    };
+    return { ...picture, thing };
+  };
+  const counters = (id: string) =>
+    visit({}, async (page) => {
+      await page.goto('/');
+      const all = await page.locator(`#step-${id} dl > div`).allInnerTexts();
+      return all.map((one) => one.replace(/\s+/g, ' ').trim());
+    });
+  const labelsOf = (options: Options, id: string) =>
+    visit(options, async (page) => {
+      await page.goto('/');
+      return page.locator(`#step-${id} svg:visible .label text`).allTextContents();
+    });
+
+  it('A failed check', async () => {
+    for (const view of views) {
+      const { thing, ways, scale } = pick(await drawn(view), 'checks');
+      const [change, closed, open] = [thing('recipes'), thing('tests'), thing('types')];
+      // The signs have other forms and not only other colors, and nothing covers them.
+      expect(closed.has).toEqual(['no', 'stripe']);
+      expect(open.has).toEqual(['yes']);
+      expect([closed.onTop, open.onTop]).toEqual(['tests', 'types']);
+      // The change has passed the open gate, and stands in front of the closed one.
+      const place = [closed, change, open].map(({ box }) => middleOf(box).x);
+      expect(place).toEqual(place.toSorted((one, two) => one - two));
+      expect(change.box.bottom).toBeGreaterThan(closed.box.bottom);
+      expect(change.box.bottom).toBeLessThan(open.box.bottom);
+      // One arrow leads from it back to the session, with the sign on it.
+      expect(ways).toHaveLength(1);
+      for (const { from, to, has } of ways) {
+        expect(away(from, change.box) / scale).toBeLessThan(40);
+        expect(away(to, thing('builder').box) / scale).toBeLessThan(40);
+        expect(has).toEqual(['no']);
+      }
+      expect(await labelsOf(view, 'checks')).toContain('Tests: failed');
+    }
+    expect(await counters('checks')).toContain('Repairs 1 was 0');
+  });
+
+  it('A review', async () => {
+    for (const view of views) {
+      const { things, thing, ways, scale } = pick(await drawn(view), 'review');
+      const [reviewer, builder] = [thing('reviewer'), thing('builder')];
+      // It is another one than the builder: it stands behind glass, and has other colors.
+      expect(reviewer.has).toEqual(['glass']);
+      expect(builder.has).toEqual([]);
+      const { reviewer: own, builder: other } =
+        look[view?.colorScheme === 'dark' ? 'dark' : 'light'];
+      expect(reviewer.colors).toEqual(expect.arrayContaining(own.map(rgb)));
+      expect(builder.colors).toEqual(expect.arrayContaining(other.map(rgb)));
+      for (const color of other) expect(reviewer.colors).not.toContain(rgb(color));
+      // The running project is next to it.
+      expect(away(middleOf(reviewer.box), thing('running').box) / scale).toBeLessThan(90);
+      // One arrow brings the problem to the builder.
+      expect(ways).toHaveLength(1);
+      for (const { from, to, has } of ways) {
+        expect(away(from, reviewer.box) / scale).toBeLessThan(40);
+        expect(away(to, builder.box) / scale).toBeLessThan(40);
+        expect(has).toEqual(['no']);
+      }
+      // The files are behind the wall, which goes around them, and the reviewer is outside of it.
+      const stones = things
+        .filter(({ id }) => id.startsWith('wall-'))
+        .map(({ box }) => middleOf(box));
+      const around = ({ box }: { box: Rect }) => {
+        const { x } = middleOf(box);
+        const low = box.bottom;
+        return [
+          stones.some((one) => one.x < x - 20 * scale),
+          stones.some((one) => one.x > x + 20 * scale),
+          stones.some((one) => one.y < low - 40 * scale),
+          stones.some((one) => one.y > low),
+        ];
+      };
+      expect(around(thing('copy'))).toEqual([true, true, true, true]);
+      expect(around(builder)).toEqual([true, true, true, true]);
+      expect(around(reviewer)).not.toEqual([true, true, true, true]);
+      expect(await labelsOf(view, 'review')).toContain('Reviewer: cannot edit');
+    }
+    expect(await counters('review')).toEqual([
+      'Changes finished 0',
+      'Reviews 1 was 0',
+      'Problems found 1 was 0',
+      'Repairs 2 was 1',
+    ]);
+  });
+
+  it('every picture has the things, arrows and lines of its step, where they belong', async () => {
+    for (const view of views)
+      for (const [index, picture] of (await drawn(view)).entries()) {
+        const step = main.steps[index];
+        if (!step) throw new Error('A picture has no step.');
+        const { things, ways, needs, scale, thing } = pick([picture], step.id);
+        expect(things.map(({ id }) => id).sort()).toEqual(step.things.map(({ id }) => id).sort());
+        expect(ways).toHaveLength(step.ways?.length ?? 0);
+        for (const [place, { from, to }] of (step.ways ?? []).entries()) {
+          const way = ways[place];
+          if (!way) throw new Error('A way has no arrow.');
+          const end = thing(to).box;
+          expect(away(way.to, end) / scale, `${step.id}: the tip is at ${to}`).toBeLessThan(40);
+          if (typeof from !== 'string') continue;
+          const start = thing(from).box;
+          expect(away(way.from, start) / scale, `${step.id}: it begins at ${from}`).toBeLessThan(
+            40,
+          );
+          expect(away(way.from, end)).toBeGreaterThan(away(way.to, end));
+        }
+        expect(needs).toHaveLength(step.needs?.length ?? 0);
+        for (const [place, { from, to }] of (step.needs ?? []).entries()) {
+          const line = needs[place];
+          if (!line) throw new Error('A need has no line.');
+          expect(away(line.from, thing(from).box) / scale, `${step.id}: ${from}`).toBeLessThan(10);
+          expect(away(line.to, thing(to).box) / scale, `${step.id}: ${to}`).toBeLessThan(10);
+        }
+      }
+  });
+
+  it('what a step is about has color, and everything else is plain', async () => {
+    for (const view of views) {
+      const theme = look[view?.colorScheme === 'dark' ? 'dark' : 'light'];
+      const plain = ['none', ...[...theme.plain, theme.plainOutline].map(rgb)];
+      for (const [index, { id: step, things }] of (await drawn(view)).entries())
+        for (const { id, colors } of things) {
+          const own = colors.filter((color) => !plain.includes(color));
+          if (main.steps[index]?.focus.includes(id))
+            expect(own.length, `${step}: ${id}`).toBeGreaterThan(0);
+          else expect(own, `${step}: ${id}`).toEqual([]);
+        }
+    }
+  });
+});
+
 describe('Each step has a still picture', () => {
   it('With a screen reader', async () => {
     for (const options of [{ viewport: size(1280) }, PHONE])
@@ -235,6 +462,28 @@ describe('Scenes can be read on a phone', () => {
     });
   });
 
+  it('also with larger letters', async () => {
+    await visit(PHONE, async (page) => {
+      await page.goto('/');
+      for (const width of [360, 414])
+        for (const percent of [100, 125, 150, 200]) {
+          await page.setViewportSize(size(width));
+          await page.addStyleTag({ content: `html { font-size: ${percent}% !important; }` });
+          const name = `${width} px and ${percent} %`;
+          expect(await sideways(page), name).toBe(0);
+          // Each text has the room that it needs, so none is cut and none runs into the next one.
+          expect(
+            await page.evaluate<string[]>(
+              `[...document.querySelectorAll('h1, h2, h3, h3 span, dt, dd, .state strong, .example, header a')]
+                .filter((one) => one.scrollWidth > one.clientWidth + 1 && one.clientWidth > 0)
+                .map((one) => one.textContent.trim())`,
+            ),
+            name,
+          ).toEqual([]);
+        }
+    });
+  });
+
   it('every thing is drawn inside of its own column, on which the order from back to front relies', async () => {
     // Each thing with every mark that it has in a scene.
     const drawings = new Map<string, string>();
@@ -283,11 +532,14 @@ describe('Each step names what it shows', () => {
         const state = page.locator(`#step-${id} .state`);
         expect(await state.isVisible()).toBe(true);
         const said = await state.innerText();
-        expect(said).toContain(`“${shows.requirement}”`);
-        const spec = join(folder, 'openspec/specs', shows.capability, 'spec.md');
-        const isBuilt =
-          existsSync(spec) &&
-          readFileSync(spec, 'utf8').includes(`### Requirement: ${shows.requirement}\n`);
+        for (const { requirement } of shows) expect(said).toContain(`“${requirement}”`);
+        const isBuilt = shows.every(({ capability, requirement }) => {
+          const spec = join(folder, 'openspec/specs', capability, 'spec.md');
+          return (
+            existsSync(spec) &&
+            readFileSync(spec, 'utf8').includes(`### Requirement: ${requirement}\n`)
+          );
+        });
         if (isBuilt) {
           expect(said).toContain('Built. The program can do this today.');
           expect(said).not.toContain('Planned');
@@ -302,6 +554,7 @@ describe('Each step names what it shows', () => {
         expect(await numbers.getByText(EXAMPLE, { exact: true }).isVisible()).toBe(true);
       }
       expect(states.slice(0, 3)).toEqual(['planned', 'built', 'built']);
+      expect(states[steps.findIndex(({ id }) => id === 'finished')]).toBe('planned');
       // A person reads at the top too that this is a plan.
       expect(await page.locator('main .notice').innerText()).toContain('Nothing is released yet.');
     });

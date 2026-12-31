@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkScenes } from '../../site/checks/scenes.ts';
 import type { StepWords } from '../../site/src/scenes/format.ts';
-import { requirementsOf } from '../../site/src/scenes/requirements.ts';
+import { requirementsOf, stepIsBuilt } from '../../site/src/scenes/requirements.ts';
 import { words } from '../../site/src/scenes/words.ts';
 import { newFolder, put, root } from '../helpers.js';
 
@@ -31,7 +31,9 @@ describe('The texts of all four scenes', () => {
     for (const one of [...step.text, step.changed]) expect(one).toMatch(/^\p{Lu}.*\.$/u);
   });
 
-  it('name a requirement that is there', () => {
+  it('name requirements that are there', () => {
+    for (const [, { steps }] of scenes)
+      for (const { title, shows } of steps) expect(shows.length, title).toBeGreaterThan(0);
     expect(checkScenes(root)).toEqual([]);
   });
 
@@ -49,12 +51,12 @@ describe('The texts of all four scenes', () => {
 });
 
 describe('Each step names what it shows', () => {
-  const step = (requirement: string): StepWords => ({
+  const step = (...names: string[]): StepWords => ({
     id: 'one',
     title: 'One step',
     text: ['It shows something.'],
     changed: 'Something changed.',
-    shows: { capability: 'greeting', requirement },
+    shows: names.map((requirement) => ({ capability: 'greeting', requirement })),
   });
   const folder = newFolder();
   const spec = (heading: string, ...names: string[]) =>
@@ -86,9 +88,20 @@ describe('Each step names what it shows', () => {
     expect(state('Says hello', 'farewell')).toBeUndefined();
   });
 
+  it('is built only when everything is built that it tells about', () => {
+    const find = requirementsOf(folder);
+    const isBuilt = (...names: string[]) => stepIsBuilt(step(...names), find);
+    expect(isBuilt('Says hello', 'Is polite')).toBe(true);
+    expect(isBuilt('Says hello', 'Can sing')).toBe(false);
+    expect(isBuilt('Can sing', 'Says hello')).toBe(false);
+  });
+
   it('A requirement is gone', () => {
     const scenes = {
-      main: { title: 'A scene', steps: [step('Says hello'), step('Says goodbye')] },
+      main: {
+        title: 'A scene',
+        steps: [step('Says hello', 'Can sing'), step('Is polite', 'Says goodbye')],
+      },
     };
     expect(checkScenes(folder, scenes)).toEqual([
       'The step "One step" of the scene "A scene" shows the requirement "Says goodbye" of greeting, which is not in openspec/specs or a planned change. Give the step the new name, or change what it tells.',

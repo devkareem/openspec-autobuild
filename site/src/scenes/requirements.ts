@@ -2,7 +2,7 @@
 // change that is not archived yet is planned.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Shown } from './format.ts';
+import type { Shown, StepWords } from './format.ts';
 
 export type State = 'built' | 'planned';
 
@@ -32,3 +32,7 @@ export function requirementsOf(repository: string): (shown: Shown) => State | un
     if (change !== 'archive') namesIn(join(changes, change, 'specs'), 'planned', found);
   return ({ capability, requirement }) => found.get(`${capability}/${requirement}`);
 }
+
+/** A step tells several things at once. As long as one of them is planned, the whole step is. */
+export const stepIsBuilt = ({ shows }: StepWords, find: (shown: Shown) => State | undefined) =>
+  shows.every((shown) => find(shown) === 'built');

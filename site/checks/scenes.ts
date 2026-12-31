@@ -10,11 +10,13 @@ export function checkScenes(
 ): string[] {
   const find = requirementsOf(repository);
   return Object.values(scenes).flatMap(({ title, steps }) =>
-    steps
-      .filter(({ shows }) => find(shows) === undefined)
-      .map(
-        ({ title: step, shows }) =>
-          `The step "${step}" of the scene "${title}" shows the requirement "${shows.requirement}" of ${shows.capability}, which is not in openspec/specs or a planned change. Give the step the new name, or change what it tells.`,
-      ),
+    steps.flatMap(({ title: step, shows }) =>
+      shows
+        .filter((shown) => find(shown) === undefined)
+        .map(
+          ({ capability, requirement }) =>
+            `The step "${step}" of the scene "${title}" shows the requirement "${requirement}" of ${capability}, which is not in openspec/specs or a planned change. Give the step the new name, or change what it tells.`,
+        ),
+    ),
   );
 }

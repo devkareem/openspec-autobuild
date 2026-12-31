@@ -17,7 +17,8 @@ export interface StepWords {
   text: readonly string[];
   /** What is different after this step, in one or two short sentences. */
   changed: string;
-  shows: Shown;
+  /** Everything in the program that the step tells about. */
+  shows: readonly Shown[];
   numbers?: Readonly<Record<Counter, number>>;
 }
 

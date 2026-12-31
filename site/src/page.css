@@ -81,7 +81,8 @@ header .name {
 }
 header nav {
   display: flex;
-  gap: 1.5rem;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
 }
 header [aria-current] {
   font-weight: 600;
@@ -90,14 +91,14 @@ header [aria-current] {
 .skip {
   position: absolute;
   left: 1rem;
-  top: -4rem;
+  top: 0.5rem;
   z-index: 1;
   padding: 0.6rem 1rem;
   background: var(--label);
   color: var(--label-ink);
 }
-.skip:focus {
-  top: 0.5rem;
+.skip:not(:focus) {
+  clip-path: inset(50%);
 }
 footer {
   margin-top: 5rem;
@@ -176,6 +177,8 @@ svg.part {
 
 .words h3 {
   display: flex;
+  /* Only a word that is wider than the screen is broken. */
+  overflow-wrap: anywhere;
   gap: 0.75rem;
   align-items: center;
   margin: 0 0 0.9rem;
@@ -218,7 +221,8 @@ svg.part {
 }
 .picture dl {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* As many next to each other as there is room for, also with larger letters. */
+  grid-template-columns: repeat(auto-fit, minmax(4.3rem, 1fr));
   gap: 0.5rem;
   margin: 0;
   padding: 1rem 1.25rem 0;
