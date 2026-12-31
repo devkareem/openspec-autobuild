@@ -16,4 +16,4 @@
 
 ## 4. Integration
 
-- [ ] 4.1 Do the same tiny task with both agents in a sample project, compare the two records, run all checks and compare the result with every scenario of the spec
+- [x] 4.1 Do the same tiny task with both agents in a sample project, compare the two records, run all checks and compare the result with every scenario of the spec

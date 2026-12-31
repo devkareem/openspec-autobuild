@@ -1,6 +1,6 @@
 ## Different from the plan
 
-- Task 4.1 is not ticked, because one part of it was never done: the same task with both real agents in one run each. The automatic safety check of the sessions that built this refused it three times. The session that went on with the saved work did not try it a fourth time, because the check also forbids to get the same done in another way. The other parts are done, see "Checked live". See also "Needs the owner".
+- The same task with both real agents (task 4.1) was not done by the session that built this. The automatic safety check refused it three times. The owner then allowed one run with each agent, and it was started for them from outside of the build. See "Checked live".
 - The proposal names only `src/agent-sessions/codex` and docs/add-a-builder.md. The contract did not fit everywhere, so it was corrected first. design.md lists each point. All of them only add something, and Claude Code passes the same tests.
 - The files are `codex.ts` and `codex-output.ts` and not a folder `codex`, because Claude Code has `claude-code.ts` and `claude-output.ts`.
 - The advice from before the start said that "no cost" needs no new code. But the record of a run with Codex said "The agents reported 0.00 dollars so far", which is a number for something that nobody knows. Now it says that the cost is not known, and in `sessions.json` it is `null`.
@@ -54,13 +54,14 @@
 - For the random test that failed: asked the real Git what it ignores, with six kinds of links, on Windows and Linux. Repeated seed 534474344: it failed before and passes now. Played a sharper round on Windows in a copy that was thrown away, with almost only links under ignored names: the old model failed in all three parts, and the new one passed 90 lives. Then ordinary rounds: 54 lives on Windows, and 180 and 450 on Linux. A round of 900 on Linux did not end within the ten minutes that a test may take, because that is too many for it.
 - After the reader was changed, ran `builder` once more with both real agents, in a folder with a space, an accent, Chinese letters, `&` and `%` in its name: both ready after 11 seconds, and nothing was left in the folder. Played 600,000 random orders of recorded lines. Broke five places of the reader on purpose, each in a copy: the tests noticed all five.
 - Ran the 27 test files of the sessions, of the command line and in `test` on Linux, in two parts at the same time: 453 tests passed. 6 were skipped, because they are only for Windows. None of these came with this change.
-- After the first review, with the stand-ins and the compiled program: ran `builder` and read all of its text. A test starts it with a `codex` that does not answer until Claude Code was shown, so it can only end when nobody waits for the other one. Ran the script for the owner below as it stands there, once with two agents that do the task, and once with a Codex whose key is refused. It then named the reason and the folder of the record. Broke eight of the repaired places on purpose, each in a copy: the tests noticed all eight. The real agents were not started again.
+- After the first review, with the stand-ins and the compiled program: ran `builder` and read all of its text. A test starts it with a `codex` that does not answer until Claude Code was shown, so it can only end when nobody waits for the other one. Ran the script of the same task with stand-ins, once with two agents that do the task, and once with a Codex whose key is refused. It then named the reason and the folder of the record. Broke eight of the repaired places on purpose, each in a copy: the tests noticed all eight. The real agents were not started again.
 - After the second review: a random test gives random terminals to whole runs with the stand-in of each agent, which print any of the variables at any time, also in errors and in the check. No secret may be in any file of the run, in its result, in its steps or in a message. Everything else has to be there, and no variable of an outer session may arrive. It failed at once before the repair, and passed 25 lives for each agent after it. Broke six of the repaired places on purpose, each in a copy: the tests noticed all six. The names that the test knows stand in the installed Claude Code 2.1.358 and Codex 0.180.0. I read only names, and no value.
+- **The same task with both real agents, on 2026-12-31 on Windows,** with the owner's yes: "Create the file hello.txt with only the word hello in it", each in a new temporary folder with the sample project `three-changes` and the compiled program. Claude Code 2.1.358 (Haiku, with a limit of 1 dollar) was done in 4 seconds and Codex 0.180.0 (ChatGPT login) in 16. Both files hold `hello` and nothing else was added to either project. Both records have the same parts, with agent and version. Claude Code reported less than 0.01 dollars. For Codex the text says "cost not known", and `sessions.json` has `null`. No program was left behind. The folders were deleted afterward.
 - Compared the result with every scenario of the spec, for task 4.1:
 
 | Scenario | Shown by a test | With the real Codex |
 |---|---|---|
-| The same task with both | Yes, with recorded output: both records have the same parts, with agent and version | **No.** Only `builder` ran with both real agents, and it writes no record |
+| The same task with both | Yes, with recorded output: both records have the same parts, with agent and version | Yes, on Windows on 2026-12-31: one run with each agent, and both records have the same parts |
 | Going on after a crash | Yes: after a crash, after a restart, and when the session is not known any more | The program, with a small server and a made-up key: after our program had ended without a word |
 | A usage limit of Codex | Yes: six limits in a row, and the same session finishes | The program, with a small server and a made-up key: one limit |
 | Something is not reported | Yes: "cost not known", and no number | Yes, in both runs with the small server |
@@ -69,38 +70,4 @@
 
 ## Needs the owner
 
-- **Task 4.1: the same tiny task with both real agents.** The safety check refused to let a session start whole runs with real agents: once for a task that edits a file, once for one that only reads, and once for a question that needs no tool at all. So either do it yourself, or allow it for a session with a permission rule. It takes about a minute and a little of both plans, and it can be done at any time before `add-codex-builder`. Save this as `same-task.mjs` in the folder of the repository, run `pnpm build` and then `node same-task.mjs`, and delete the file again:
-
-  ```js
-  import { cpSync, existsSync, mkdtempSync, readFileSync } from 'node:fs';
-  import { tmpdir } from 'node:os';
-  import { join } from 'node:path';
-  import { claudeCode, codex, Run, stateAsText } from './dist/agent-sessions/index.js';
-
-  // The names of all parts, without the programs that an agent left behind. Only some sessions have those.
-  const partsOf = (value, at = '') =>
-    Object.entries(value && typeof value === 'object' ? value : {})
-      .filter(([key]) => key !== 'left')
-      .flatMap(([key, inner]) => [at + key, ...partsOf(inner, `${at}${key}.`)]);
-
-  const place = mkdtempSync(join(tmpdir(), 'same-task-'));
-  const prompt = 'Create the file hello.txt with only the word hello in it.';
-  const records = [];
-  for (const agent of [claudeCode(), codex()]) {
-    const [project, folder] = ['project', 'run'].map((name) => join(place, agent.name, name));
-    cpSync('test/samples/three-changes', project, { recursive: true });
-    const onState = (state) => console.log(`[${agent.name}] ${stateAsText(state)}`);
-    const run = new Run({ agent, folder, onState });
-    const result = await run.step({ purpose: 'say hello', prompt, folder: project });
-    console.log(`\n${readFileSync(join(folder, 'sessions.txt'), 'utf8')}`);
-    const file = join(project, 'hello.txt');
-    const isRight = existsSync(file) && readFileSync(file, 'utf8').trim() === 'hello';
-    if (result.outcome === 'done' && isRight) records.push(partsOf(run.record).join(' '));
-    else console.log(`${agent.name} did not do the task (${result.outcome}). See ${folder}\n`);
-  }
-  if (records.length < 2) console.log('There are no two records to compare.');
-  else if (records[0] === records[1]) console.log('Both records have the same parts.');
-  else console.log(`The records have different parts:\n${records.join('\n')}`);
-  ```
-
-  When both are done, each record names its agent and version, and the last line says that the parts are the same, task 4.1 can be ticked. When an agent does not do the task, the script says why. This script was tried with the two stand-ins of the tests, and not with the real agents.
+Nothing is left. The owner allowed the last part of task 4.1 on 2026-12-31, and it was done.
