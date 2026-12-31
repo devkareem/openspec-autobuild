@@ -60,6 +60,7 @@ Somebody who has several OpenSpec changes planned and ready to apply, and a codi
 | Result | A branch in the person's repository, never a push | They decide what is published |
 | Settings | `openspec/autobuild.yaml`, without secrets | It can be read, changed and shared. We tested that OpenSpec leaves the file alone |
 | Dashboard | A page on this computer only | No service, no account, nothing leaves the computer |
+| VS Code | An extension after the first release. It shows the page of the dashboard and does not replace it | Not everybody uses VS Code, a run goes on without an editor, and the screens would be web pages there too |
 | Pictures | On the first screen, in the status and in the report, not only on the page of a change | In our first build there were hundreds, and the owner did not know |
 | Website | GitHub Pages, in `site/` of the same repository. It explains a run with animated scenes in an isometric 3D view, drawn as SVG | Free, no server of our own, and the documents have one source. A 3D engine would be slower and harder to read aloud |
 | Language | TypeScript on Node, one package | The same as OpenSpec, so nothing new has to be installed |
@@ -90,7 +91,7 @@ What we want to do better: all questions first, proof instead of claims, live te
 | 9 | `add-safe-workspace` | Protection levels, blocked commands, only own programs are stopped | 8 |
 | 10 | `add-build-plan` | Order and approval in one file | 1, 3 |
 | 11 | `add-plan-checks` | Find the checks of a project, try them, and ask before one erases data | 8, 10 |
-| 12 | `add-build-loop` | Build, check, fix, archive and commit each change | 7, 9, 11 |
+| 12 | `add-build-loop` | Build, check, fix, archive and commit each change | 4, 7, 9, 11 |
 | 13 | `add-build-proofs` | No shortcuts, and a proven test for each scenario | 12 |
 | 14 | `add-review-loop` | Independent reviews until no serious problem is left | 12 |
 | 15 | `add-stuck-changes` | Go on without a stuck change, and try it once more | 14 |
@@ -100,9 +101,11 @@ What we want to do better: all questions first, proof instead of claims, live te
 | 18 | `add-questions-first` | Ask everything before the start, and prove accounts and keys | 11, 17 |
 | 19 | `add-progress-dashboard` | The local dashboard and the written report, with pictures. `status` shows them too | 15, 17 |
 | 20 | `add-agent-skill` | Start it from every agent that OpenSpec supports | 18, 19 |
-| 21 | `add-codex-builder` | Codex as the builder or the reviewer of a run | 4, 9, 14 |
+| 21 | `add-codex-builder` | Codex as the builder or the reviewer of a run | 4, 9, 13, 14 |
 | 22 | `add-website` | The front page with real pictures and numbers, published on GitHub Pages | 2, 6, 19, 20 |
 | 23 | `prepare-first-release` | Install with one command, on three systems, with documents. Last look before anything becomes public | 21, 22 |
+| | **The first release** | | |
+| 24 | `add-vscode-extension` | The run in the status bar and a side panel of VS Code, and its results in the editor | 19, 23 |
 
 Changes that do not need each other can be built at the same time. Large ones were cut into parts for this, and because a small change needs fewer reviews. `add-safe-workspace` is built alone, because its tests stop programs on purpose.
 
@@ -118,6 +121,7 @@ Only a small part is needed early: an account for the private repository of `set
 | 4 | May a tool like this start a person's own Claude Code with their subscription? | The terms do not answer it clearly, see docs/FACTS.md. Ask Anthropic before publishing. For own use nothing changes |
 | 5 | Where is it published, and by which account? | Decided on 2026-12-30: in a public repository of the owner's own account, so that tests on three systems are free and the main branch can be protected. The package is decided with `prepare-first-release` |
 | 6 | Which address does the website get? | The free one of GitHub Pages at first. A domain of its own can follow, and only one setting changes |
+| 7 | Where is the VS Code extension published, and by which account? | Only needed for `add-vscode-extension`. First as a file with each release, then in the store of VS Code and in Open VSX, both with accounts of the owner |
 
 ## Later
 
