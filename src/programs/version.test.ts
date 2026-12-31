@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { OLDEST, TESTED } from './find.js';
-import { findVersion, isOlder } from './version.js';
+import { OLDEST, TESTED } from '../openspec/index.js';
+import { findVersion, isOlder } from './index.js';
 
 it('compares versions by their numbers', () => {
   const inOrder = ['1.17.0', '2.0.0-beta.1', '2.0.0', '2.0.1', '2.4.2', '2.10.0', '10.0.0'];

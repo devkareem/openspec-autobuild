@@ -1,6 +1,6 @@
 # OpenSpec Autobuild
 
-**This is a plan and its first piece, and nothing is released yet.** The program will build, test and review your planned OpenSpec changes one after another, while you are away. So far it can only list the changes that are left.
+**This is a plan and its first piece, and nothing is released yet.** The program will build, test and review your planned OpenSpec changes one after another, while you are away. So far it can list the changes that are left, and try the coding agent that will do the work.
 
 To try that, you need Node 22.20 or newer, pnpm, Git, and OpenSpec 2.0.0 or newer in your project or on your computer. In a copy of this repository:
 
@@ -16,6 +16,14 @@ node <folder of this repository>/dist/cli/index.js scan
 ```
 
 It lists every unfinished change with its state, its tasks, and what stops it. It changes nothing. With `--json`, agents and scripts get the same as JSON.
+
+To see if Claude Code can work on this computer without you:
+
+```bash
+node <folder of this repository>/dist/cli/index.js builder
+```
+
+It starts one tiny session with your own sign-in, and says if everything is ready, or what is missing and what to do. This uses a little of your plan, about one cent at the prices of the API. If an API key is set in the terminal, it says which of the two pays. With `--pays key` the key does.
 
 ## How it will work
 

@@ -1,8 +1,15 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Problem } from '../messages/index.js';
-import { findOnPath, whyItFailed, run, type Answer } from '../programs/index.js';
-import { findVersion, isOlder } from './version.js';
+import {
+  findOnPath,
+  findVersion,
+  isOlder,
+  run,
+  whyItFailed,
+  type Answer,
+} from '../programs/index.js';
+
 
 const PACKAGE = '@fission-ai/openspec';
 
