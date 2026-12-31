@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { soon, TestClock } from '../../test/clock.js';
-import { asAfterACrash, commitAll, git, newFolder, put, root } from '../../test/helpers.js';
+import { commitAll, git, newFolder, put, root } from '../../test/helpers.js';
 import { needsOf } from '../../test/reviewer.js';
 import { spokeAs, stillRunning } from '../../test/running.js';
 import {
@@ -56,10 +56,16 @@ async function interrupt(
   await ended;
 }
 
-/** What the program has written down about its session so far. Only a copy, because it has the run. */
+/**
+ * What the program has written down about its session so far. It has the run, so this looks at a copy. Only of
+ * the database, because it replaces the files next to it at any time.
+ */
 async function tracesIn(folder: string): Promise<Traces | undefined> {
-  const store = new Store(asAfterACrash(folder));
+  const copy = newFolder('copy');
+  const store = new Store(copy);
   try {
+    for (const name of ['run.db', 'run.db-journal'])
+      if (existsSync(join(folder, name))) copyFileSync(join(folder, name), join(copy, name));
     await store.open();
     return store.read('traces') as Traces | undefined;
   } catch {

@@ -1,27 +1,37 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { Problem } from '../messages/index.js';
 
+const windows = process.platform === 'win32';
+
 /**
- * Writes a file so that nobody ever sees half of it, also after a crash. Other programs may be reading
- * it, and Windows does not let us replace it in that moment.
+ * Windows refuses a file for a moment while another program works with it: to whoever wants to replace it
+ * while it is read, and now and then also to whoever wants to read it while it is replaced. On other systems,
+ * a refusal does not pass by itself.
  */
-export function writeWhole(file: string, text: string): void {
-  writeFileSync(`${file}.new`, text, { mode: 0o600 });
+function patiently<Value>(work: () => Value): Value {
   for (let tries = 1; ; tries++)
     try {
-      renameSync(`${file}.new`, file);
-      return;
+      return work();
     } catch (error) {
       const { code = '' } = error as NodeJS.ErrnoException;
-      // Together about 20 seconds, because on a busy computer others need long for reading too.
-      if (tries === 40 || !/^(EPERM|EACCES|EBUSY)$/.test(code)) throw error;
+      // Together about 20 seconds, because on a busy computer others need long too.
+      if (!windows || tries === 40 || !/^(EPERM|EACCES|EBUSY)$/.test(code)) throw error;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * tries);
     }
 }
 
+/** Writes a file so that nobody ever sees half of it, also after a crash. */
+export function writeWhole(file: string, text: string): void {
+  writeFileSync(`${file}.new`, text, { mode: 0o600 });
+  patiently(() => {
+    renameSync(`${file}.new`, file);
+  });
+}
+
+/** Undefined when it is not there. */
 export function textOf(file: string): string | undefined {
   try {
-    return readFileSync(file, 'utf8');
+    return patiently(() => readFileSync(file, 'utf8'));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw error;

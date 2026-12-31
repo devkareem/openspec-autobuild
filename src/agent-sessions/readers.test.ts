@@ -3,23 +3,26 @@
 import { spawn } from 'node:child_process';
 import {
   chmodSync,
+  closeSync,
   existsSync,
+  openSync,
   readdirSync,
   readFileSync,
   readlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { soon, TestClock } from '../../test/clock.js';
-import { newFolder } from '../../test/helpers.js';
+import { newFolder, root } from '../../test/helpers.js';
 import { scriptedAdapter, writeScript } from '../../test/scripted-agent/index.js';
 import type { ScriptedCall } from '../../test/scripted-agent/index.js';
 import { give, waitFor } from '../../test/scripted-agent/play.js';
 import { createAgent } from './adapter.js';
 import type { Agent } from './contract.js';
 import { Run } from './run.js';
-import { Growing } from './shown.js';
+import { Growing, show } from './shown.js';
 
 const windows = process.platform === 'win32';
 
@@ -147,6 +150,82 @@ describe('Every session is recorded', () => {
     expect(text('sessions.txt')).toMatch(/^No session is running\./);
   });
 
+  it('and a program that reads it never sees half of it', async () => {
+    const folder = newFolder();
+    const [program, person] = ['sessions.json', 'sessions.txt'].map((name) => join(folder, name));
+    if (!program || !person) return;
+    // Long and short in turn, so that a mix of both cannot be read.
+    const write = (i: number) =>
+      show(
+        { file: program, text: JSON.stringify({ i, list: 'x'.repeat(i % 2 ? 30_000 : 10) }) },
+        { file: person, text: `${i}` },
+      );
+    write(0);
+    const module = pathToFileURL(join(root, 'dist/agent-sessions/run.js')).href;
+    // Two read the file by themselves. Windows can refuse it to them in the moment in which it is replaced, and
+    // says so. That is no half of a text, and they try again. The third one asks this program for the record,
+    // and never gets an error.
+    const code = (isOurs: boolean) => `
+      import { existsSync, readFileSync } from 'node:fs';
+      const { Run } = await import(${JSON.stringify(module)});
+      const run = new Run({ agent: { name: 'x', secrets: {} }, folder: '.' });
+      const read = () => ${isOurs ? 'run.record' : "JSON.parse(readFileSync('sessions.json', 'utf8'))"};
+      const wrong = [];
+      let [last, reads, refused] = [-1, 0, 0];
+      console.log('reads');
+      while (!existsSync('stop')) {
+        try {
+          const { i } = read();
+          reads++;
+          if (!(i >= last)) wrong.push('older than before, or something else: ' + i);
+          last = i;
+        } catch (error) {
+          const isRefused = error.code === 'EPERM' && error.syscall === 'open';
+          if (${windows && !isOurs} && isRefused) refused++;
+          else wrong.push(String(error));
+        }
+      }
+      console.log(JSON.stringify({ reads: reads > 0, wrong: wrong.slice(0, 5) }), refused);`;
+    const readers = [false, false, true].map((isOurs) => {
+      const child = spawn(process.execPath, ['--input-type=module', '-e', code(isOurs)], {
+        ...{ cwd: folder, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] },
+      });
+      let out = '';
+      child.stdout.setEncoding('utf8').on('data', (text: string) => (out += text));
+      const ended = new Promise<string>((resolve) =>
+        child.once('close', () => {
+          resolve(out);
+        }),
+      );
+      const begun = new Promise((resolve) => child.stdout.once('data', resolve));
+      return { ended, begun: Promise.race([begun, ended]) };
+    });
+    await Promise.all(readers.map(({ begun }) => begun));
+    let shown = 0;
+    for (let i = 1; i <= 1500; i++) {
+      if (write(i)) shown++;
+      if (i % 50 === 0) await soon();
+    }
+    writeFileSync(join(folder, 'stop'), '');
+    for (const { ended } of readers)
+      expect(await ended).toMatch(/^reads\n\{"reads":true,"wrong":\[\]\} \d+\n$/);
+    // Readers can be in the way, but not all the time.
+    expect(shown).toBeGreaterThan(0);
+    expect(write(1501)).toBe(true);
+    expect(readdirSync(folder).sort()).toEqual(['sessions.json', 'sessions.txt', 'stop']);
+  });
+
+  it.skipIf(!windows)('and whoever asks this program for the record waits for others', async () => {
+    const { run, step, file } = setUp([[{ end: { text: 'Done.', cost: 1 } }]]);
+    await run.step(step);
+    // Nobody else may even read it now, as when it is just being replaced, only for longer.
+    const code = `$h = [IO.File]::Open('${file('sessions.json')}', 'Open', 'Read', 'None'); 'held'; Start-Sleep 1; $h.Close()`;
+    const reader = spawn('powershell', ['-NoProfile', '-Command', code], { windowsHide: true });
+    await new Promise((resolve) => reader.stdout.once('data', resolve));
+    const other = new Run({ agent: createAgent(scriptedAdapter('never used')), folder: file('.') });
+    expect(other.record.sessions).toHaveLength(1);
+  });
+
   it('and nothing is written to a file that is closed', () => {
     const folder = newFolder();
     const first = new Growing(folder, ['first.log']);
@@ -186,12 +265,30 @@ describe('Every session is recorded', () => {
   });
 
   it('while a file next to it that nobody can change is no reason to stop', async () => {
-    const { run, step, file, script } = setUp([lines(1)]);
+    const { run, step, file, script, text } = setUp([lines(1)]);
     writeFileSync(file('sessions.json.new'), 'somebody else');
     chmodSync(file('sessions.json.new'), 0o444);
     const result = run.step(step);
     give(script, 'line 0 may come');
     expect(await result).toMatchObject({ outcome: 'done' });
-    chmodSync(file('sessions.json.new'), 0o644);
+    // It does not stay in the way either.
+    expect(existsSync(file('sessions.json.new'))).toBe(false);
+    expect(JSON.parse(text('sessions.json'))).toMatchObject({ state: { is: 'resting' } });
+  });
+
+  it('and as long as somebody has it open, programs see the old text and not a mix', () => {
+    const folder = newFolder();
+    const [program = '', person = ''] = ['x.json', 'x.txt'].map((name) => join(folder, name));
+    const write = (text: string) => show({ file: program, text }, { file: person, text });
+    expect(write('the first text, which is longer')).toBe(true);
+    const fd = openSync(program, 'r');
+    // Windows does not allow to replace it now, and the others do.
+    expect(write('second')).toBe(!windows);
+    const old = windows ? 'the first text, which is longer' : 'second';
+    expect([program, person].map((file) => readFileSync(file, 'utf8'))).toEqual([old, 'second']);
+    closeSync(fd);
+    expect(write('third')).toBe(true);
+    expect(readFileSync(program, 'utf8')).toBe('third');
+    expect(readdirSync(folder)).toEqual(['x.json', 'x.txt']);
   });
 });

@@ -95,7 +95,8 @@ const COPY = `
 
 /**
  * What is on the disk when the program that works on a run ends in this moment. It is a copy, because the
- * system does not let go of the real one as long as that program is there, and here it is the test itself.
+ * system does not let go of the real one as long as that program is there, and here it is the test itself. So
+ * nothing in it changes while it is copied.
  * Another program makes it: on Linux, a program loses the lock of a file when it closes that file once more.
  */
 export function asAfterACrash(run: string): string {

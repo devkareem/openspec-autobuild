@@ -9,7 +9,7 @@ import type { AgentEvent, Failure, Result } from './contract.js';
 import { Growing, show } from './shown.js';
 import type { Store } from './store.js';
 import { clockTime, firstLine, sentence, sessionsAsText } from './text.js';
-import { isJson, textOf } from './whole-file.js';
+import { textOf } from './whole-file.js';
 
 /** What a person has to do before the run can go on. */
 export interface NeedsYou {
@@ -104,7 +104,7 @@ export class Records {
   /** This changes nothing apart from making the folder, so others can open a run at any time. */
   constructor(folder: string, store: Store, now: () => number) {
     try {
-      mkdirSync(folder, { recursive: true });
+      mkdirSync(folder, { recursive: true, mode: 0o700 });
     } catch (error) {
       throw new Problem(
         `The folder of the run cannot be made: ${error instanceof Error ? error.message : folder}`,
@@ -120,13 +120,15 @@ export class Records {
   get record(): RunRecord {
     if (this.#record) return this.#record;
     const file = join(this.folder, RECORD);
-    const text = textOf(file);
-    if (text === undefined) return this.#empty();
-    if (isJson(text)) return JSON.parse(text) as RunRecord;
-    throw new Problem(
-      `The file ${file} cannot be read.`,
-      'Try again. It is only a copy, and the next step of the run writes it anew.',
-    );
+    try {
+      const text = textOf(file);
+      return text === undefined ? this.#empty() : (JSON.parse(text) as RunRecord);
+    } catch (error) {
+      throw new Problem(
+        `The file ${file} cannot be read: ${error instanceof Error ? error.message : String(error)}`,
+        'Try again. It is only a copy, and the next step of the run writes it anew.',
+      );
+    }
   }
 
   #empty(): RunRecord {

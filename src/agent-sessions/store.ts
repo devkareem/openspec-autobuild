@@ -5,6 +5,7 @@
 // program has it, nobody else can keep it from writing. The files that people and other programs read are
 // only copies.
 import type { DatabaseSync } from 'node:sqlite';
+import { closeSync, openSync } from 'node:fs';
 import { join, toNamespacedPath } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Problem } from '../messages/index.js';
@@ -21,6 +22,19 @@ const TRIES_WHEN_BUSY = 10;
 /** Something like a virus scanner or a backup can hold the file for some seconds. */
 const TRIES_WHEN_HELD = 100;
 
+/**
+ * Makes the file when it is not there, so that only the person may read it. SQLite would let everybody, and
+ * it gives the second file that it needs the same rights. An existing file must not be opened here: on Linux,
+ * closing it would take the lock from another `Store` in this program.
+ */
+function makePrivate(file: string): void {
+  try {
+    closeSync(openSync(file, 'wx', 0o600));
+  } catch {
+    // It is there already. If something else is wrong, SQLite says so.
+  }
+}
+
 function openWithSqlite(file: string): DatabaseSync {
   // Node prints a warning for programmers when somebody uses this for the first time, because its form can
   // still change. A person who starts a run can do nothing with that.
@@ -30,8 +44,7 @@ function openWithSqlite(file: string): DatabaseSync {
     const sqlite = process.getBuiltinModule('node:sqlite') as
       typeof import('node:sqlite') | undefined;
     if (!sqlite) throw new Error('This Node comes without SQLite.');
-    // With this form, Windows takes paths of every length.
-    return new sqlite.DatabaseSync(toNamespacedPath(file));
+    return new sqlite.DatabaseSync(file);
   } finally {
     if (real) Object.defineProperty(process, 'emitWarning', real);
     else Reflect.deleteProperty(process, 'emitWarning');
@@ -71,7 +84,10 @@ export class Store {
   }
 
   #openOnce(): void {
-    const db = openWithSqlite(this.file);
+    // With this form, Windows takes paths of every length.
+    const file = toNamespacedPath(this.file);
+    makePrivate(file);
+    const db = openWithSqlite(file);
     try {
       // In this mode, SQLite keeps the lock until the file is closed. Nothing is written yet, because
       // somebody could have to put back a file that is broken or gone. But it has to be possible: when

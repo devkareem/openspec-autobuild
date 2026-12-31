@@ -1,12 +1,12 @@
 // What several programs do with it at the same time is in claim.random.test.ts.
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, toNamespacedPath } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { soon } from '../../test/clock.js';
-import { newFolder, root } from '../../test/helpers.js';
-import { acting } from '../../test/reviewer.js';
+import { git, newFolder, put, root } from '../../test/helpers.js';
+import { acting, project, review } from '../../test/reviewer.js';
 import { Run } from './run.js';
 import { Store } from './store.js';
 
@@ -96,6 +96,29 @@ describe('What a run has to know itself', () => {
     expect(new Run({ agent: acting(() => undefined), folder }).cost).toBe(1);
   });
 
+  it.skipIf(process.platform === 'win32')('and only the person may read any of it', async () => {
+    const run = join(newFolder('run'), 'sessions');
+    /** Every file and folder of the run that others may use in any way. */
+    const open = () =>
+      ['.', ...readdirSync(run, { recursive: true }).map(String)].filter(
+        (name) => (lstatSync(join(run, name)).mode & 0o077) !== 0,
+      );
+    let during: string[] | undefined;
+    const { setAside } = await review(
+      project(),
+      (folder) => {
+        put(join(folder, 'both.txt'), 'changed');
+        git(folder, 'add', 'both.txt');
+        during = open();
+        // While it works, SQLite has a second file, with what was there before.
+        expect(readdirSync(run)).toContain('run.db-journal');
+      },
+      { folder: run },
+    );
+    expect(setAside).toContain('both.txt');
+    expect([during, open()]).toEqual([[], []]);
+  });
+
   it('or nobody works on the run, and the person learns why', async () => {
     const agent = acting(() => {
       throw new Error('Nobody may start.');
@@ -136,7 +159,7 @@ describe('What a run has to know itself', () => {
     // Whatever somebody does to it, the run goes on with what it knows itself.
     const file = join(folder, 'sessions.json');
     writeFileSync(file, readFileSync(file, 'utf8').replace(',', ''));
-    expect(() => run().record).toThrow(`The file ${file} cannot be read.`);
+    expect(() => run().record).toThrow(`The file ${file} cannot be read: `);
     expect(await run().step(step)).toMatchObject({ outcome: 'done', session: 2 });
     expect(run().record.sessions).toHaveLength(2);
   });

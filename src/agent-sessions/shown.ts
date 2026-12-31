@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
-/** Writes over the old text, so that whoever follows the file goes on seeing it. */
+/** For people. Writes over the old text, so that whoever follows the file goes on seeing it. */
 function overwrite(file: string, text: string): void {
   const fd = openSync(file, constants.O_WRONLY | constants.O_CREAT, 0o600);
   try {
@@ -25,14 +25,15 @@ function overwrite(file: string, text: string): void {
   }
 }
 
-/** For programs, which must never see half of it. */
+/**
+ * For programs, which must never see half of it. When somebody has it open now, Windows does not allow this.
+ * Then the old text stays, because writing over it could be seen by the next one who reads.
+ */
 function replace(file: string, text: string): void {
-  writeFileSync(`${file}.new`, text, { mode: 0o600 });
   try {
+    writeFileSync(`${file}.new`, text, { mode: 0o600 });
     renameSync(`${file}.new`, file);
-  } catch {
-    // Somebody has it open. Then it is better to have the new text there than none at all.
-    overwrite(file, text);
+  } finally {
     rmSync(`${file}.new`, { force: true });
   }
 }
