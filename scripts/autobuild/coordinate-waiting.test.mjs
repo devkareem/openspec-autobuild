@@ -31,8 +31,10 @@ test('what needs an answer or a stuck change waits, and the rest is finished', a
   behave(`
     export const answer = (c) => {
       if (c.name === 'c' && !c.prompt.includes('The owner says: Green')) throw new Error('no answer');
+      if (c.name === 'c' && !c.prompt.includes('it fits the specs: Use a copy.')) throw new Error('no advice');
     };`);
-  const later = await build([one('a'), one('b', ['a']), one('c', [], { questions })], {
+  const c = one('c', [], { questions, simpler: 'Use a copy.' });
+  const later = await build([one('a'), one('b', ['a']), c], {
     retry: true,
   });
   assert.deepEqual(states(later), { a: 'done', b: 'done', c: 'done' });

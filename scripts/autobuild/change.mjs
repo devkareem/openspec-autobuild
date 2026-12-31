@@ -4,6 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { git } from './checks.mjs';
 import { HOME, limits } from './config.mjs';
+import { makeCopy, removeCopy } from './copy.mjs';
 import * as ask from './prompts.mjs';
 import { readOr, section, time } from './report.mjs';
 import { untested } from './scenarios.mjs';
@@ -14,6 +15,8 @@ const MINUTE = 60_000;
 
 /** The change cannot be finished within the limits. Its work is kept. */
 export class Stuck extends Error {}
+/** Reviews still find serious problems. More of the same did not help, so the owner decides. */
+export class Enough extends Stuck {}
 /** Somebody asked to stop, or something needs a look first. */
 export class Stopped extends Error {}
 
@@ -42,6 +45,13 @@ const list = (problems) =>
     )
     .join('\n');
 
+/** How long the sessions and checks of a change have worked, without waiting for the usage limit. */
+export const worked = (s) => Object.values(s?.spent ?? {}).reduce((sum, ms) => sum + ms, 0);
+const spend = (s, what, ms) => {
+  s.spent ??= {};
+  s.spent[what] = (s.spent[what] ?? 0) + ms;
+};
+
 const contains = (commit) => git('merge-base', commit, 'HEAD') === commit;
 
 /** With nobody else, there is nothing to wait for and nothing to bring in. */
@@ -61,6 +71,7 @@ export function worker({
   archive,
   wait,
   turn = nobodyElse,
+  copy = { make: makeCopy, remove: removeCopy },
 }) {
   let current = '';
   const doing = (title) => {
@@ -83,17 +94,18 @@ export function worker({
     s,
     title,
     prompt,
-    { fresh = false, resume, anew = prompt, ...options } = {},
+    { fresh = false, resume, anew = prompt, shown = title, ...options } = {},
   ) {
     let id = fresh ? resume : s.session;
     let next = prompt;
     let busy = 0;
+    let worked = 0;
     for (let failures = 0; ;) {
       stopIfAsked();
       s.talks = (s.talks ?? 0) + 1;
       const log = join(HOME, 'logs', `${name}-${String(s.talks).padStart(2, '0')}-${title}.jsonl`);
       say(`session: ${title}${id ? ' (goes on)' : ''}`);
-      doing(title);
+      doing(shown);
       const started = Date.now();
       const r = await session({
         ...options,
@@ -110,14 +122,18 @@ export function worker({
         s.costs[r.sessionId] = r.cost;
       }
       id = r.sessionId;
-      if (!fresh) s.session = id;
+      worked += Date.now() - started;
+      if (!fresh) {
+        s.session = id;
+        spend(s, title === 'build' ? 'building' : 'repairs', Date.now() - started);
+      }
       state.needs = '';
       save();
       if (git('rev-parse', '--abbrev-ref', 'HEAD') !== branch)
         throw new Error(
           `The session "${title}" of ${name} left the branch ${branch}. Look at it before you go on.`,
         );
-      if (r.ok && (!options.schema || r.data)) return r;
+      if (r.ok && (!options.schema || r.data)) return { ...r, worked };
 
       const why = (r.why || 'no usable answer').slice(0, 300);
       if (r.kind === 'owner')
@@ -125,7 +141,7 @@ export function worker({
       if (r.kind === 'limit' || r.kind === 'owner' || (r.kind === 'busy' && busy++ < 72)) {
         const ms = waitFor(r.kind, r.window);
         say(`waits until ${stamp(Date.now() + ms)}: ${why}`);
-        doing(`waits until ${stamp(Date.now() + ms)}, then goes on with ${title}`);
+        doing(`waits until ${stamp(Date.now() + ms)}, then goes on with ${shown}`);
         await wait(ms);
       } else {
         // A long session that broke did some work, so this is a new problem and not the same one again.
@@ -152,7 +168,9 @@ export function worker({
     for (let round = 0; ; round++) {
       stopIfAsked();
       doing('checks');
+      const started = Date.now();
       const { report, notChecked } = await runChecks(what, s.base, { say });
+      spend(s, 'checks', Date.now() - started);
       s.notChecked = notChecked;
       if (!report) return;
       if (round >= limits.fixRounds)
@@ -167,43 +185,92 @@ export function worker({
   function setAside(name, s) {
     if (!git('status', '--porcelain')) return;
     git('add', '-A');
-    const file = join(HOME, `left-by-review-${name}-${s.talks}.patch`);
+    const file = join(HOME, `left-by-review-${name}-${s.reviews + 1}.patch`);
     writeFileSync(file, `${git('diff', '--cached', '--binary')}\n`);
     git('reset', '--hard', '--quiet');
-    say(`the reviewer changed files. They were put back, and are kept in ${file}`);
+    say(`a reviewer changed files. They were put back, and are kept in ${file}`);
   }
 
-  async function review(name, s) {
-    const title = `review-${s.reviews + 1}`;
-    const known = s.problems.filter((p) => p.state !== 'fixed');
-    const { all } = untested(name);
-    const task = ask.review(name, list(known), s.base);
-    const options = { fresh: true, readOnly: true, schema: ask.reviewSchema, anew: task };
-    s.reviewing = true;
-    let r = await talk(name, s, title, task, options);
-    setAside(name, s);
-    const missing = [
-      ...all.filter(
-        (full) => !r.data.scenarios.some((x) => x.scenario.includes(full.split(' > ')[1])),
-      ),
-      ...known.filter((p) => !r.data.earlier.some((e) => e.id === p.id)).map((p) => p.id),
-    ];
-    if (missing.length) {
-      say(
-        `the review leaves out ${missing.length} scenarios or earlier problems, so it is asked once more`,
-      );
-      const more = ask.reviewRest(missing.map((m) => `- ${m}`).join('\n'));
-      r = await talk(name, s, `${title}-rest`, more, { ...options, resume: r.sessionId });
-      setAside(name, s);
+  /** Removes the copy of a reviewer. One that something still uses stays, and the log names it. */
+  async function removeOld(s, folder) {
+    if (!(await copy.remove(folder))) say(`could not remove the copy ${folder}`);
+    s.copies = s.copies.filter((f) => f !== folder);
+    save();
+  }
+
+  /** One reviewer in a copy of its own. Asked once more when the answer leaves something out. */
+  async function askOne(name, s, look, known) {
+    const title = `review-${s.reviews + 1}${look ? `-${look}` : ''}`;
+    // Only the first of several reviewers looks at the earlier problems and at every scenario.
+    const complete = !look || look === 'promises';
+    const earlier = complete ? known : [];
+    const task = look
+      ? ask.review(name, look, list(earlier), s.base)
+      : ask.reviewRepairs(name, list(earlier), s.base, s.looked);
+    const { folder, why } = await copy.make(`${name}-${title}`);
+    (s.copies ??= []).push(folder);
+    save();
+    if (why) say(`the copy for ${title} has no packages: ${why.slice(-300)}`);
+    try {
+      const options = {
+        ...{ fresh: true, readOnly: true, schema: ask.reviewSchema, anew: task, cwd: folder },
+        shown: `review-${s.reviews + 1}${look ? ', three at the same time' : ''}`,
+      };
+      let r = await talk(name, s, title, task, options);
+      let { worked } = r;
+      const missing = [
+        ...(look === 'promises' ? untested(name).all : []).filter(
+          (full) => !r.data.scenarios.some((x) => x.scenario.includes(full.split(' > ')[1])),
+        ),
+        ...earlier.filter((p) => !r.data.earlier.some((e) => e.id === p.id)).map((p) => p.id),
+      ];
+      if (missing.length) {
+        say(`${title} leaves out ${missing.length} scenarios or earlier problems, so it is asked again`);
+        const more = ask.reviewRest(missing.map((m) => `- ${m}`).join('\n'));
+        r = await talk(name, s, `${title}-rest`, more, { ...options, resume: r.sessionId });
+        worked += r.worked;
+      }
+      return { ...r.data, worked };
+    } finally {
+      await removeOld(s, folder);
     }
+  }
+
+  /**
+   * The first review of a try is done by several sessions at the same time, each with a part of its own.
+   * Later ones look at the repairs only, because everything else was seen before.
+   */
+  async function review(name, s) {
+    const known = s.problems.filter((p) => p.state !== 'fixed');
+    const looks = s.reviews ? [''] : Object.keys(ask.looks);
+    s.reviewing = true;
+    // What one has answered stays when the run ends before the others are done, unless the work changed.
+    const of = git('rev-parse', 'HEAD');
+    if (s.answers?.of !== of) s.answers = { of, by: {} };
+    const { by } = s.answers;
+    save();
+    const all = await Promise.allSettled(
+      looks.map(async (look) => {
+        by[look] ??= await askOne(name, s, look, known);
+        save();
+      }),
+    );
+    setAside(name, s);
+    const failed = all.find((r) => r.status === 'rejected');
+    if (failed) throw failed.reason;
+    const answers = looks.map((look) => ({ look, ...by[look] }));
     s.reviewing = false;
     s.reviews += 1;
-    s.live = r.data.whatIRan;
+    s.looked = of;
+    spend(s, 'reviews', Math.max(...answers.map((a) => a.worked)));
+    s.live = answers
+      .map((a) => (a.look ? `Review of the ${ask.partOf[a.look]}: ${a.whatIRan}` : a.whatIRan))
+      .join('\n\n');
     for (const p of known) {
-      const answer = r.data.earlier.find((e) => e.id === p.id);
+      const answer = answers[0].earlier.find((e) => e.id === p.id);
       if (answer) p.state = answer.fixed ? 'fixed' : 'open';
     }
-    for (const p of r.data.problems) {
+    for (const p of answers.flatMap((a) => a.problems)) {
       // Without steps to see it, a problem is only a note.
       const severity = p.howToSeeIt.trim() ? p.severity : 'could';
       s.problems.push({
@@ -214,6 +281,7 @@ export function worker({
         state: 'open',
       });
     }
+    delete s.answers;
     const open = s.problems.filter((p) => p.state === 'open');
     const must = open.filter((p) => p.severity === 'must');
     if (must.length) s.serious += 1;
@@ -293,6 +361,8 @@ export function worker({
       turn.give();
       await talk(name, s, 'bring-together', ask.bringTogether(name, files, s.base));
       s.reviewed = false;
+      // Seen from the last review, the work of the other change would look like a repair.
+      delete s.looked;
     }
     await checksUntilGood(name, name, s);
     commit(`${name}: brought together with newer work`);
@@ -312,9 +382,9 @@ export function worker({
         save();
         return;
       }
-      if (s.reviews >= limits.reviews)
-        throw new Stuck(
-          `After ${s.reviews} reviews, serious problems are still there:\n\n${list(must)}`,
+      if (s.serious >= limits.reviews || worked(s) >= limits.hours * 60 * MINUTE)
+        throw new Enough(
+          `After ${s.reviews} reviews and ${time(worked(s))} of work, serious problems are still there:\n\n${list(must)}`,
         );
       let prompt = ask.fixProblems(name, list(open), s.serious >= limits.stepBackFrom);
       if (s.serious >= limits.newSessionAfter && !s.renewed) {
@@ -353,6 +423,7 @@ export function worker({
     // Stopped in the middle of a review. The work was committed before, so what is left is not part of it.
     if (s.reviewing) setAside(name, s);
     s.reviewing = false;
+    for (const folder of s.copies ?? []) await removeOld(s, folder);
 
     if (s.kept && !s.back) {
       s.back = { conflicts: takeBack(name, s) };
@@ -402,16 +473,19 @@ export function worker({
   }
 
   /** Keeps unfinished work on its own branch, and goes back to where the change began. */
-  function putAside(name, { message: why }) {
+  function putAside(name, error) {
+    const why = error.message;
     turn.give();
     const s = state.changes[name];
     const kept = `stuck/${name}-${Date.now().toString(36)}`;
     git('switch', '--quiet', '-c', kept);
     commit(`${name}: stuck`, true);
     git('switch', '--quiet', '-C', branch, s.base);
-    const { tries = 0, reviews, started, problems, costs, talks } = s;
+    const { reviews, started, problems, costs, talks, spent } = s;
+    // A session that broke gets a second try by itself. After too many reviews, only the owner starts one.
+    const tries = error instanceof Enough ? limits.tries : (s.tries ?? 0) + 1;
     state.changes[name] = {
-      ...{ status: 'stuck', why, kept, tries: tries + 1, reviews, started, problems, costs, talks },
+      ...{ status: 'stuck', why, kept, tries, reviews, started, problems, costs, talks, spent },
       ended: Date.now(),
     };
     save();

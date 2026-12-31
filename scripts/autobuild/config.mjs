@@ -18,14 +18,17 @@ export const cannotTestHere = {};
 export const limits = {
   /** Changes that are built at the same time, when the plan allows it. */
   atOnce: 3,
-  /** Rounds of fixing after failed checks, and independent reviews, before a change counts as stuck. */
+  /** Rounds of fixing after failed checks before a change counts as stuck. */
   fixRounds: 5,
-  reviews: 8,
+  /** Reviews that found serious problems. After the last one, the owner decides how it goes on. */
+  reviews: 4,
+  /** Hours of work on one change, without waiting for the usage limit. No repair starts after them. */
+  hours: 8,
   /** From this review with serious problems on, a session looks for the shared cause first. */
-  stepBackFrom: 3,
+  stepBackFrom: 2,
   /** After this many reviews with serious problems, a new session takes over the fixing. */
-  newSessionAfter: 5,
-  /** Tries of one change, each by a new session that goes on with the saved work. */
+  newSessionAfter: 3,
+  /** Tries of a change whose sessions broke, each by a new one that goes on with the saved work. */
   tries: 2,
   /** A session that shows no sign of life for this long is stopped and continued. */
   silentMinutes: 50,

@@ -33,6 +33,7 @@ export async function runLane({
   runChecks = realChecks,
   archive = archiveChange,
   wait = restUntil,
+  copy,
 }) {
   mkdirSync(join(HOME, 'logs'), { recursive: true });
   rmSync(STOP, { force: true });
@@ -45,7 +46,7 @@ export async function runLane({
   const branch = branchOf(name);
   if (git('rev-parse', '--abbrev-ref', 'HEAD') !== branch)
     throw new Error(`This folder has to be on the branch ${branch}.`);
-  const tools = { session, runChecks, archive, wait, turn };
+  const tools = { session, runChecks, archive, wait, turn, copy };
   const { build, putAside, stopIfAsked } = worker({ state, save, say, branch, ...tools });
   try {
     if (retry && state.changes[name]?.status === 'stuck')
@@ -56,7 +57,9 @@ export async function runLane({
       if (s?.status === 'stuck') {
         if (s.tries >= limits.tries) break;
         const { why, kept, tries, started, problems, costs, talks } = s;
-        state.changes[name] = { why, kept, tries, started, problems, costs, talks };
+        // When the owner starts it again, it gets the whole time again.
+        const spent = retry ? {} : s.spent;
+        state.changes[name] = { why, kept, tries, started, problems, costs, talks, spent };
       }
       try {
         await build(name);

@@ -147,6 +147,7 @@ export function session({
   resume,
   schema,
   readOnly,
+  cwd,
   log,
   say,
   silentMinutes = limits.silentMinutes,
@@ -177,6 +178,7 @@ export function session({
   ];
   return new Promise((resolve) => {
     const child = spawn(program, args, {
+      cwd,
       env: childEnv(),
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,

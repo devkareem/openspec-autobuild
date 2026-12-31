@@ -58,6 +58,10 @@ async function openLane(change, known, prepare) {
   mkdirSync(join(folder, HOME), { recursive: true });
   copyFileSync(NAMES, join(folder, NAMES));
   const answers = change.questions.map((q) => `- ${q.question}\n  The owner says: ${q.answer}`);
+  if (change.simpler)
+    answers.push(
+      `- Advice from before the start, by a session that read all changes. Take this way where it fits the specs: ${change.simpler}`,
+    );
   writeFileSync(join(folder, ANSWERS), answers.join('\n'));
   if (known?.status && !readState(folder, null)) writeState({ changes: { [name]: known } }, folder);
   const installed = await prepare(folder);

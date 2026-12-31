@@ -226,14 +226,16 @@ export async function runChecks(change, base, { say, run = command, linux = runI
   if (!(await simple('install', 'pnpm install --frozen-lockfile'))) return report();
   await simple('format', 'pnpm format:check');
   await simple('specs', 'pnpm specs');
-  // Several changes can be tested at the same time, so this has much more time than it needs alone.
-  await step('lint, types and tests', 'pnpm check', () => run('pnpm check', { minutes: 60 }), true);
-  if (!failed.length)
-    await step(
-      'lint, types and tests on Linux',
-      'pnpm autobuild:linux',
-      () => linux('pnpm check', { minutes: 60 }),
-      true,
-    );
+  // Both systems at the same time, so one round of repair gets the failures of both.
+  // Several changes can be tested at once, so this has much more time than it needs alone.
+  const long = { minutes: 60 };
+  const tests = 'lint, types and tests';
+  const onLinux = () =>
+    step(`${tests} on Linux`, 'pnpm autobuild:linux', () => linux('pnpm check', long), true);
+  const quickOnes = failed.length;
+  await Promise.all([
+    step(tests, 'pnpm check', () => run('pnpm check', long), true),
+    quickOnes ? undefined : onLinux(),
+  ]);
   return report();
 }

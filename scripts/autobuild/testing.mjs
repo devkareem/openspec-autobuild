@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { honest } from './checks.mjs';
 import { kindOf } from './claude.mjs';
+import { makeCopy, removeCopy } from './copy.mjs';
 import { runLane } from './lane.mjs';
 import { writeReport } from './report.mjs';
 
@@ -90,6 +91,17 @@ export const problem = (severity, title = 'Wrong total') => ({
   howToSeeIt: 'Run it',
 });
 
+/** The titles of the first round, in which three sessions review at the same time. */
+export const FIRST = ['review-1-promises', 'review-1-use', 'review-1-harm'];
+/** The small repository has no packages to install. */
+export const realCopy = {
+  make: (name) => makeCopy(name, { prepare: async () => {} }),
+  remove: removeCopy,
+};
+
+/** Most tests are not about the copies, and are quicker without them. */
+const noCopy = { make: async () => ({ folder: process.cwd(), why: '' }), remove: async () => true };
+
 /** Archives without OpenSpec, because the small repository has none. */
 export const archive = async (name) => {
   mkdirSync('openspec/changes/archive', { recursive: true });
@@ -113,6 +125,7 @@ export const setup = (answer, options = {}) => {
         name: 'a',
         wait: async (ms) => void waits.push(ms),
         archive,
+        copy: noCopy,
         runChecks: checks,
         session: async (call) => {
           const [, name, title] = /autobuild (\S+): (.+)/.exec(call.name);

@@ -89,7 +89,8 @@ export function combine(answer, documented, finished) {
         .map((change) => ({ change, why: 'It is in docs/PRODUCT.md.', by: 'document' })),
     ].filter((n) => !finished.includes(n.change));
     const questions = c.questions.map((q) => ({ ...q, answer: '' }));
-    return { name: c.name, needs, alone: c.alone, files: c.files, questions };
+    const { name, alone, files, simpler = '', split = '' } = c;
+    return { name, needs, alone, files, simpler, split, questions };
   });
 }
 
@@ -204,6 +205,13 @@ export function show(plan, atOnce = limits.atOnce) {
   });
   if (both.length)
     lines.push('', 'Files that both will change. The script brings them together:', ...both);
+  for (const [key, title] of [
+    ['simpler', 'Could be simpler. The session that builds it gets this advice:'],
+    ['split', 'Could be cut in two. Only you can do that:'],
+  ]) {
+    const some = changes.filter((c) => c[key]);
+    if (some.length) lines.push('', title, ...some.map((c) => `  ${c.name}: ${c[key]}`));
+  }
   const asked = changes.filter((c) => c.questions.some((q) => !q.answer.trim()));
   if (asked.length)
     lines.push('', `Questions. A change waits until its answers are in ${PLAN}, under "answer":`);

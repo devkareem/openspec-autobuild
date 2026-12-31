@@ -5,14 +5,16 @@
 //   pnpm autobuild:status     what is happening now
 //   pnpm autobuild:stop       stop after the current steps (--now: at once)
 //
-// For each change: a session builds it, this script runs all checks itself, a new session reviews it,
-// and serious problems go back until none is left. Then it is brought together with what others
-// finished, archived, and committed on a local branch. Nothing is ever pushed.
+// For each change: a session builds it, and this script runs all checks itself. Three new sessions review
+// it at the same time, each in a copy of its own. Serious problems go back, and the repairs are reviewed
+// until none is left. Then it is brought together with what others finished, archived, and committed on
+// a local branch. Nothing is ever pushed.
 //
 //   plan.mjs        which change needs which, and what can start now
 //   coordinate.mjs  a folder, a branch and a program for each change, and one result
 //   lane.mjs        one change in its own folder, with its second try
 //   change.mjs      the way of one change, from the first session to the commit
+//   copy.mjs        the copy of the project that a reviewer works in
 //
 // This is the script that builds the first version of the program. The program will replace it.
 import { spawn, spawnSync } from 'node:child_process';
@@ -30,7 +32,7 @@ import { removeOwn } from './linux.mjs';
 import { finishedChanges, makePlan, outOfDate, PLAN, readPlan, show } from './plan.mjs';
 import { programs, stopFamily } from './processes.mjs';
 import { planOf, planSchema } from './prompts.mjs';
-import { cost, readOr, REPORT, time, word } from './report.mjs';
+import { cost, readOr, REPORT, spentOn, time, word } from './report.mjs';
 
 /** Asks Windows not to sleep while this script runs. It changes no settings. */
 function stayAwake() {
@@ -76,6 +78,7 @@ function status() {
     const facts = [
       s.started ? time((s.ended ?? Date.now()) - s.started) : '',
       s.reviews ? `${s.reviews} reviews` : '',
+      spentOn(s),
       small ? `${small} small problems on the list` : '',
       s.costs ? `$${cost(s).toFixed(0)} at API prices` : '',
     ].filter(Boolean);

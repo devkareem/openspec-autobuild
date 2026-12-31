@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { STOP } from './change.mjs';
 import { turnFrom } from './autobuild.mjs';
 import { runLane } from './lane.mjs';
-import { archive, checks, good, normal } from './testing.mjs';
+import { archive, checks, good, normal, realCopy } from './testing.mjs';
 
 const [name, log, ...flags] = process.argv.slice(2);
 const main = dirname(dirname(log));
@@ -24,6 +24,7 @@ try {
     retry: flags.includes('--retry'),
     turn: turnFrom(process),
     wait: async () => {},
+    copy: realCopy,
     archive: async (change) => {
       await archive(change);
       await beforeCommit(name);

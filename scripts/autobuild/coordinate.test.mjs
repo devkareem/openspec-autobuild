@@ -21,7 +21,7 @@ test('builds what does not need each other at the same time, and the rest after 
   assert.deepEqual(states(state), { a: 'done', b: 'done', c: 'done' });
   assert.match(state.end, /All 3 changes are finished/);
   const seen = events();
-  assert.ok(seen.indexOf('begin b build') > seen.indexOf('end a review-1'));
+  assert.ok(seen.indexOf('begin b build') > seen.indexOf('end a review-1-harm'));
 
   assert.equal(git('rev-parse', '--abbrev-ref', 'HEAD'), 'build/pending');
   assert.equal(git('status', '--porcelain'), '');

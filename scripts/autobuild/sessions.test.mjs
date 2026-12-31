@@ -18,10 +18,10 @@ import {
 
 beforeEach(newLane);
 
-test('from the third serious review on, looks for the shared cause, and after the fifth a new session takes over', async () => {
+test('from the second serious review on, looks for the shared cause, and after the third a new session takes over', async () => {
   const it = setup((c) => {
-    const at = Number(/^review-(\d)$/.exec(c.title)?.[1] ?? 9);
-    if (at < 7) return verdict(c.call, c.name, [problem('must', `Bug ${at}`)]);
+    const at = c.title === 'review-1-use' ? 1 : Number(/^review-(\d)$/.exec(c.title)?.[1] ?? 9);
+    if (at < 4) return verdict(c.call, c.name, [problem('must', `Bug ${at}`)]);
     return { ...(normal(c) ?? good()), sessionId: c.resume ?? `from-${c.title}` };
   });
   const state = await it.go();
@@ -30,22 +30,23 @@ test('from the third serious review on, looks for the shared cause, and after th
   const fixes = it.calls.filter((c) => c.title.startsWith('fix-review'));
   assert.deepEqual(
     fixes.map((c) => /have in common/.test(c.prompt)),
-    [false, false, true, true, true, true],
+    [false, true, true],
   );
   assert.deepEqual(
     fixes.map((c) => c.resume),
-    ['from-build', 'from-build', 'from-build', 'from-build', undefined, 'from-fix-review-5'],
+    ['from-build', 'from-build', undefined],
   );
-  assert.match(fixes[4].prompt, /You take over[\s\S]*Bug 5[\s\S]*worked on:[\s\S]*Bug 1/);
+  assert.match(fixes[2].prompt, /You take over[\s\S]*Bug 3[\s\S]*worked on:[\s\S]*Bug 1/);
   assert.equal(a.tries, undefined, 'it does not count as a second try');
-  assert.match(oneReport(state), /A new session took over after review 5/);
+  assert.match(oneReport(state), /A new session took over after review 3/);
 });
 
 test('counts only the last cost of each session', async () => {
   let builder = 0;
   const it = setup((c) => {
-    if (c.title === 'review-1')
-      return { ...verdict(c.call, c.name, [problem('must')]), sessionId: 'r1', cost: 5 };
+    const part = /^review-1-(.+)$/.exec(c.title)?.[1];
+    if (part)
+      return { ...verdict(c.call, c.name, [problem('must')]), sessionId: `r1-${part}`, cost: 5 };
     if (c.title === 'review-2') return { ...verdict(c.call, c.name), sessionId: 'r2', cost: 7 };
     finish(c.name);
     if (c.title === 'build' && c.count === 1) return good(null, { sessionId: 'b', cost: 10 });
@@ -53,8 +54,11 @@ test('counts only the last cost of each session', async () => {
     return good(null, { sessionId: 'b', cost: 30 });
   });
   const state = await it.go();
-  assert.deepEqual(state.changes.a.costs, { b: 30, r1: 5, r2: 7 });
-  assert.match(oneReport(state), /\$42/);
+  assert.deepEqual(state.changes.a.costs, {
+    ...{ b: 30, 'r1-promises': 5, 'r1-use': 5, 'r1-harm': 5 },
+    r2: 7,
+  });
+  assert.match(oneReport(state), /\$52/);
 });
 
 test('waits for the usage window without counting it, and goes on with the same session', async () => {

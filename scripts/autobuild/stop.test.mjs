@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { beforeEach, test } from 'node:test';
-import { newLane, git, put, setup, normal } from './testing.mjs';
+import { FIRST, newLane, git, problem, put, realCopy, setup, normal, verdict } from './testing.mjs';
 
 beforeEach(newLane);
 
@@ -15,7 +15,28 @@ test('stops when asked and goes on later with the same session', async () => {
   assert.match(state.end, /Stopped, as asked/);
   const later = setup(normal);
   assert.equal((await later.go()).changes.a.status, 'done');
-  assert.deepEqual(later.titles(), ['review-1']);
+  assert.deepEqual(later.titles(), FIRST);
+});
+
+test('a reviewer that has answered is not asked again after the run ended', async () => {
+  let copyOfUse = '';
+  const it = setup((c) => {
+    if (c.title === 'review-1-promises') return verdict(c.call, c.name, [problem('should', 'Slow')]);
+    if (c.title !== 'review-1-use') return normal(c);
+    copyOfUse = c.cwd;
+    throw new Error('the computer went off');
+  });
+  await assert.rejects(it.go({ copy: realCopy }), /went off/);
+  assert.notEqual(copyOfUse, process.cwd());
+  assert.equal(existsSync(copyOfUse), false);
+  const later = setup(normal);
+  const state = await later.go();
+  assert.deepEqual(later.titles(), ['review-1-use']);
+  assert.equal(state.changes.a.status, 'done');
+  assert.deepEqual(
+    state.changes.a.problems.map((p) => p.title),
+    ['Slow'],
+  );
 });
 
 test('after a stop in the middle of a review, nothing of the reviewer gets into the work', async () => {

@@ -102,6 +102,20 @@ test('shows what runs side by side, with every reason', () => {
   assert.match(text, /d waits for z, which is not in this plan/);
 });
 
+test('shows what could be simpler or smaller, and an older plan without it still works', () => {
+  const answer = {
+    changes: [
+      change('a', [], { simpler: 'Use a copy.', split: 'First the scan, then the report.' }),
+      change('b'),
+    ],
+  };
+  const text = show({ changes: combine(answer, new Map(), []) }, 3);
+  assert.match(text, /Could be simpler[^\n]*\n {2}a: Use a copy\./);
+  assert.match(text, /cut in two[^\n]*\n {2}a: First the scan, then the report\./);
+  assert.doesNotMatch(text, / b: |undefined/);
+  assert.doesNotMatch(show({ changes: [change('b')] }, 3), /simpler|cut in two/);
+});
+
 test('refuses wrong names, missing changes and circles', () => {
   const answer = { changes: [change('a', ['a']), change('b', ['ghost']), change('x')] };
   const wrong = wrongWith(answer, ['a', 'b', 'c'], []).join(' ');

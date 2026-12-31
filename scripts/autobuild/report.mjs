@@ -26,6 +26,13 @@ export const time = (ms) => {
 
 export const cost = (s) => Object.values(s?.costs ?? {}).reduce((sum, c) => sum + c, 0);
 
+/** Where the time of a change went, in the order in which it is spent. */
+export const spentOn = ({ spent } = {}) =>
+  ['building', 'checks', 'reviews', 'repairs']
+    .filter((what) => spent?.[what] >= 60_000)
+    .map((what) => `${what} ${time(spent[what])}`)
+    .join(', ');
+
 export const word = {
   done: 'finished',
   stuck: 'stuck',
@@ -70,7 +77,7 @@ export function writeReport(state) {
 
 ${finished.length} of ${changes.length} changes are finished${stuck.length ? `, and ${stuck.length} stuck` : ''}.
 
-A change is finished when every task is ticked, every scenario has a test, all checks passed outside the session that built it, and a session that did not build it found nothing that breaks its specs. Smaller problems of the last review were not worked on. They are listed below, and you decide about them.
+A change is finished when every task is ticked, every scenario has a test, all checks passed outside the session that built it, and three sessions that did not build it reviewed it at the same time. Every serious problem was repaired and reviewed again. Smaller ones that were not worked on are listed below, and you decide about them.
 
 | Change | State | Time | Reviews | Cost at API prices |
 |---|---|---|---|---|
@@ -87,7 +94,7 @@ ${state.needs || state.alarm ? `\n## Needs you now\n\n${list([state.needs, state
       ? `\n## Stuck\n\n${stuck
           .map(
             ({ name }) =>
-              `### ${name}\n\n${of(name).why}\n\nIts work is kept on the branch \`${of(name).kept}\`. "pnpm autobuild:start --retry" tries again.\n`,
+              `### ${name}\n\n${of(name).why}\n\nIts work is kept on the branch \`${of(name).kept}\`. "pnpm autobuild:start --retry" lets a new session go on with it.\n`,
           )
           .join('\n')}`
       : ''
@@ -109,7 +116,8 @@ ${
     .map(({ name }) => {
       const s = of(name);
       const renewed = s.renewed ? `\nA new session took over after review ${s.renewed}.\n` : '';
-      return `### ${name}\n\n${s.summary}\n${part('Different from the plan', s.different)}${part('Decisions made without you', s.decisions)}${renewed}${problems(s, 'open')}${problems(s, 'worked')}${problems(s, 'fixed')}${part('What the last reviewer did', s.live)}`;
+      const hours = spentOn(s) ? `\nTime: ${spentOn(s)}.\n` : '';
+      return `### ${name}\n\n${s.summary}\n${hours}${part('Different from the plan', s.different)}${part('Decisions made without you', s.decisions)}${renewed}${problems(s, 'open')}${problems(s, 'worked')}${problems(s, 'fixed')}${part('What the last reviewer did', s.live)}`;
     })
     .join('\n') || 'Nothing yet.\n'
 }`;
