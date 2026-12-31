@@ -63,9 +63,11 @@ const agent: Agent = {
 async function doStep(round: number): Promise<void> {
   // Mostly all of them come in the moment in which the run gets free. Then they are most in each other's way.
   while (r.whole(200) && isBusy()) await sleep(1);
-  const step = { purpose: `${process.pid} ${round}`, prompt: 'x', folder: project };
-  const { outcome } = await new Run({ agent, folder }).step(step);
-  note(`${outcome} ${process.pid}`);
+  // Not the number of this program, because Windows gives that of one that has ended to the next one.
+  const step = { purpose: `${seed} ${round}`, prompt: 'x', folder: project };
+  const result = await new Run({ agent, folder }).step(step);
+  const why = result.outcome === 'paused' ? ` ${result.needsYou.message}` : '';
+  note(`${result.outcome} ${process.pid}${why}`);
 }
 
 /** Counts in the run, so that it shows when something of it gets lost. */
