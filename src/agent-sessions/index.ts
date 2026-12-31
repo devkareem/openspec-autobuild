@@ -1,5 +1,7 @@
+export { builders, checkEach, type BuilderState } from './builders.js';
 export { claudeCode, type ClaudeCodeSettings } from './claude-code.js';
 export type { Clock } from './clock.js';
+export { codex, type CodexSettings } from './codex.js';
 export type {
   Agent,
   AgentEvent,
@@ -13,4 +15,4 @@ export type {
 } from './contract.js';
 export type { NeedsYou, PartOfSession, RunRecord, SessionRecord, State } from './records.js';
 export { Run, type Limits, type RunSettings, type Step, type StepResult } from './run.js';
-export { readyAsText, sessionsAsText, stateAsText } from './text.js';
+export { buildersAsText, sessionsAsText, stateAsText } from './text.js';

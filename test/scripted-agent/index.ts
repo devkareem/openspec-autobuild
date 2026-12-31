@@ -100,9 +100,11 @@ function reader(task: Task) {
 export const scriptedAdapter = (folder: string, more: Partial<Adapter> = {}): Adapter => ({
   name: 'Scripted agent',
   secrets: {},
+  version: () => Promise.resolve('1.0.0'),
   check: () =>
     Promise.resolve({
       ...{ name: 'Scripted agent', version: '1.0.0', pays: 'Nobody pays.', cost: undefined },
+      cannot: [],
     }),
   open: ({ folder: cwd, ...task }, sessionId) => ({
     command: {

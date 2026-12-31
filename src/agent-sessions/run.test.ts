@@ -394,7 +394,7 @@ describe('Every session is recorded', () => {
     const text = file('sessions.txt');
     expect(text).toMatch(/^No session is running\.\nThe agents reported 2\.02 dollars so far\./);
     expect(text).toMatch(
-      /\n1\. build add-greeting\n {3}Scripted agent, 2026-01-0\d \d\d:\d\d to 2026-01-0\d \d\d:\d\d, 0\.52 dollars reported\n {3}Full log: 001-build-add-greeting\.log\n {3}Each step: 001-build-add-greeting\.txt\n/,
+      /\n1\. build add-greeting\n {3}Scripted agent 1\.0\.0, 2026-01-0\d \d\d:\d\d to 2026-01-0\d \d\d:\d\d, 0\.52 dollars reported\n {3}Full log: 001-build-add-greeting\.log\n {3}Each step: 001-build-add-greeting\.txt\n/,
     );
     expect(text).toContain('\n2. review add-greeting: 計画 & more\n');
     const log = file('001-build-add-greeting.log').trimEnd().split('\n').sort();

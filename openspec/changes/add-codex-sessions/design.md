@@ -1,6 +1,6 @@
 ## Context
 
-See proposal.md. The facts about Codex in docs/FACTS.md were only read and never tried.
+See proposal.md. The facts about Codex in docs/FACTS.md were only read and never tried. While building, they were tried with version 0.180.0 and corrected.
 
 This was the first part of `add-codex-builder`. It needs only `add-agent-sessions`, so it can be built next to the plan and the loops, and shows early if the contract is right.
 
@@ -19,7 +19,17 @@ This was the first part of `add-codex-builder`. It needs only `add-agent-session
 - **The command `builder` shows both agents.** There is no plan yet, so nothing is chosen here. An agent that is missing is no error as long as another one is ready.
 - **What Codex does not report is said and not guessed,** such as a cost that is missing with some ways of signing in.
 
+- **The contract did not fit everywhere, so it was corrected first.** Each point only adds something, and Claude Code passes the same tests:
+  - An agent tells its version, because the spec wants it in the record. Only Claude Code has it in its output.
+  - An agent may not report a cost. Then it cannot keep a budget either, and the record has no number.
+  - An agent may not say how long it waits for its service by itself.
+  - A call may need a file, such as for a schema. It is made outside of the project and removed afterward.
+  - The check before use says what an agent cannot do, and what its maker advises.
+- **What the check does is the same for both agents** and in `product.ts`: find the program, compare its version and options, and run the tiny session. Each adapter adds only what is special.
+- **Another model of OpenAI decides what is allowed** (`auto-review`), like the auto mode of Claude Code. The sandbox stays as the person has set it, because the protection levels come later. A session that may only read gets the sandbox `read-only`. Where Codex has no sandbox, such as on Windows without a setting for it, that model can still allow a command that writes. So the comparison after the session is needed here too.
+
 ## Risks / Trade-offs
 
 - [The contract does not fit] → It is corrected first, and Claude Code has to pass the same tests afterward.
+- [Codex says only in words why a session ended] → The words are those of its own code, and most are recorded. A new text counts as an early end like any other, and the record shows it.
 - [Other changes use the sessions at the same time] → What the contract offers to others stays, and a correction only adds to it.

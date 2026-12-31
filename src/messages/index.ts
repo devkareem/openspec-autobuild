@@ -9,6 +9,15 @@ export class Problem extends Error {
   }
 }
 
+/** The same for an error that nobody has thought of. */
+export const asProblem = (error: unknown): Problem =>
+  error instanceof Problem
+    ? error
+    : new Problem(
+        `Something went wrong that this program did not expect: ${error instanceof Error ? error.message : String(error)}`,
+        'Try again. If it stays, report it with this message and what you did.',
+      );
+
 /**
  * One line that is safe to show. Names of folders and texts of other programs could hold codes that
  * change the terminal, or a line break that looks like a line of this program.

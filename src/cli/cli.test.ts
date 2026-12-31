@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { claudeStandIn, readyCalls, recording } from '../../test/claude-code.js';
+import { CODEX_HELP, codexComplaint, codexReadyCalls, codexStandIn } from '../../test/codex.js';
 import { newFolder, root, sample, start } from '../../test/helpers.js';
 
 const { version, bin } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
@@ -79,46 +80,139 @@ it('ends quietly when nobody reads its answer to the end', async () => {
   expect({ code, err }).toEqual({ code: 0, err: '' });
 });
 
-describe('builder', () => {
-  const KEY = 'made-up-key';
+const PROVEN =
+  'One tiny session showed that it is signed in, continues a session, and gives a structured answer.';
 
-  it('shows that Claude Code is ready, and who pays', async () => {
-    const stand = claudeStandIn({ calls: readyCalls() });
-    const answer = await start(newFolder(), ['builder'], [stand.programs], {
-      ANTHROPIC_API_KEY: KEY,
-    });
-    expect(answer).toEqual({
-      ...{ code: 0, err: '' },
-      out: `Claude Code 2.1.358 is ready.
-One tiny session showed that it is signed in, continues a session, and gives a structured answer.
+/** Both agents, or one of them. Whatever is not in here is not on this computer. */
+const builder = (stands: { programs: string }[], { args = [] as string[], env = {} } = {}) => {
+  const path = stands.length ? stands.map(({ programs }) => programs) : [newFolder('empty')];
+  return start(newFolder(), ['builder', ...args], path, env);
+};
+
+describe('builder', () => {
+  const KEYS = { ANTHROPIC_API_KEY: 'made-up-key', CODEX_API_KEY: 'made-up-other' };
+  const NO_CODEX = `Codex is not ready. Codex was not found on this computer.
+Next: Install it as https://learn.chatgpt.com/docs/codex/cli says, and try again.
+`;
+
+  it('shows that both agents are ready, who pays, and what Codex cannot do', async () => {
+    const stands = [
+      claudeStandIn({ calls: readyCalls() }),
+      codexStandIn({ calls: codexReadyCalls() }),
+    ];
+    const { code, out, err } = await builder(stands, { env: KEYS });
+    expect({ code, err }).toEqual({ code: 0, err: '' });
+    const [first, second, ...others] = out.split('\n\n');
+    expect(others).toEqual([]);
+    expect(first).toBe(`Claude Code 2.1.358 is ready.
+${PROVEN}
 Your own sign-in in Claude Code pays. The API key in ANTHROPIC_API_KEY is not used.
-This session: 0.01 dollars reported. That is its own estimate and not a bill.
-`,
-    });
+This session: 0.01 dollars reported. That is its own estimate and not a bill.`);
+    const lines = second?.trimEnd().split('\n') ?? [];
+    expect(lines.slice(0, 4)).toEqual([
+      'Codex 0.180.0 is ready.',
+      PROVEN,
+      'Your own sign-in in Codex pays, unless its settings name another provider. The API key in CODEX_API_KEY is not used.',
+      'What this session cost is not known, because Codex does not report it.',
+    ]);
+    expect(lines[4]).toMatch(/ChatGPT plan.* See https:\/\/learn\.chatgpt\.com\/docs\/auth$/);
+    expect(lines[5]).toBe('What Codex cannot do:');
+    expect(lines[6]).toMatch(/^ {2}- It does not report what a session costs\./);
+    expect(lines).toHaveLength(process.platform === 'win32' ? 9 : 8);
   });
 
-  it('lets the key pay when the person says so, and answers in JSON', async () => {
-    const stand = claudeStandIn({ calls: readyCalls({ apiKeySource: 'ANTHROPIC_API_KEY' }) });
-    const args = ['builder', '--pays', 'key', '--json'];
-    const { code, out } = await start(newFolder(), args, [stand.programs], {
-      ANTHROPIC_API_KEY: KEY,
-    });
+  it('lets the keys pay when the person says so, and answers in JSON', async () => {
+    const init = { apiKeySource: 'ANTHROPIC_API_KEY' };
+    const stands = [
+      claudeStandIn({ calls: readyCalls(init) }),
+      codexStandIn({ calls: codexReadyCalls() }),
+    ];
+    const args = ['--pays', 'key', '--json'];
+    const { code, out } = await builder(stands, { args, env: KEYS });
     expect(code).toBe(0);
     expect(JSON.parse(out)).toEqual({
       version: 1,
-      builder: {
-        ...{ name: 'Claude Code', version: '2.1.358', cost: 0.015 },
-        pays: 'The API key in ANTHROPIC_API_KEY pays, and not your sign-in in Claude Code.',
-      },
+      builders: [
+        {
+          ...{ ready: true, name: 'Claude Code', version: '2.1.358', cost: 0.015, cannot: [] },
+          pays: 'The API key in ANTHROPIC_API_KEY pays, and not your sign-in in Claude Code.',
+        },
+        {
+          ...{ ready: true, name: 'Codex', version: '0.180.0' },
+          cannot: expect.arrayContaining([expect.stringContaining('cost')]) as string[],
+          pays: 'The API key in CODEX_API_KEY pays, and not your sign-in in Codex.',
+        },
+      ],
     });
-    expect(out).not.toContain(KEY);
+    expect(out).not.toMatch(/made-up/);
   });
 
-  it('names the command for signing in, and asks for nothing', async () => {
-    const stand = claudeStandIn({ calls: [recording('not-signed-in', 1)] });
-    expect(await start(newFolder(), ['builder'], [stand.programs])).toEqual({
-      ...{ code: 1, out: '' },
-      err: 'Nobody is signed in to Claude Code on this computer.\nNext: Sign in with: claude auth login. Then try again.\n',
+  it('names the commands for signing in, and asks for nothing', async () => {
+    const notSignedIn = [codexComplaint('not-signed-in')];
+    const stands = [
+      claudeStandIn({ calls: [recording('not-signed-in', 1)] }),
+      codexStandIn({ calls: notSignedIn, signedIn: 'Not logged in' }),
+    ];
+    const err = `Claude Code is not ready. Nobody is signed in to Claude Code on this computer.
+Next: Sign in with: claude auth login. Then try again.
+
+Codex is not ready. Nobody is signed in to Codex on this computer.
+Next: Sign in with: codex login. Then try again.
+`;
+    expect(await builder(stands)).toEqual({ code: 1, out: '', err });
+  });
+
+  it('says in JSON too that none is ready', async () => {
+    const { code, out, err } = await builder([], { args: ['--json'] });
+    expect({ code, err }).toEqual({ code: 1, err: '' });
+    expect(JSON.parse(out)).toMatchObject({
+      version: 1,
+      builders: [
+        { ready: false, name: 'Claude Code', next: expect.stringContaining('https://') as string },
+        { ready: false, name: 'Codex', next: expect.stringContaining('https://') as string },
+      ],
+    });
+  });
+
+  describe('Each agent is checked on its own', () => {
+    it('Only one is installed', async () => {
+      const { code, out, err } = await builder([claudeStandIn({ calls: readyCalls() })]);
+      expect({ code, err }).toEqual({ code: 0, err: '' });
+      expect(out).toMatch(/^Claude Code 2\.1\.358 is ready\.\n/);
+      expect(out.endsWith(`\n\n${NO_CODEX}`)).toBe(true);
+    });
+
+    it('Only one is installed, and it is Codex', async () => {
+      const { code, out } = await builder([codexStandIn({ calls: codexReadyCalls() })]);
+      expect(code).toBe(0);
+      expect(out).toMatch(
+        /^Claude Code is not ready\. .* was not found on this computer\.\nNext: /,
+      );
+      expect(out).toContain('\n\nCodex 0.180.0 is ready.\n');
+    });
+
+    it.each([
+      [
+        'is not signed in',
+        { calls: [codexComplaint('not-signed-in')] },
+        'Nobody is signed in to Codex on this computer.\nNext: Sign in with: codex login. Then try again.',
+      ],
+      [
+        'is too old',
+        { version: 'codex-cli 0.100.0', help: CODEX_HELP.slice(0, 1) },
+        'Codex 0.100.0 is too old. It cannot show each step while it works, or decide without a person what is allowed, or give a structured answer. Version 0.180.0 or newer is needed.\nNext: Update it with: codex update',
+      ],
+      [
+        'does something that nobody expected',
+        { version: 'What?' },
+        'Codex did not tell its version: What?\nNext: See if it works with: codex --version',
+      ],
+    ])('One of them %s', async (_, how, answer) => {
+      const stands = [claudeStandIn({ calls: readyCalls() }), codexStandIn(how)];
+      const { code, out, err } = await builder(stands);
+      expect({ code, err }).toEqual({ code: 0, err: '' });
+      expect(out).toContain('Claude Code 2.1.358 is ready.\n');
+      expect(out.endsWith(`\n\nCodex is not ready. ${answer}\n`)).toBe(true);
     });
   });
 });

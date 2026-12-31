@@ -37,6 +37,14 @@ export interface Stage {
 
 export type MakeStage = (scenes: Scene[]) => Stage;
 
+/** What not every agent says. The check before use has to name it then, and the program goes on without it. */
+interface Says {
+  /** What a session cost. Without that, it cannot keep a budget either. */
+  cost?: boolean;
+  /** For how long it waits for its service. */
+  wait?: boolean;
+}
+
 export async function follow(open: (listener: Parameters<Agent['start']>[1]) => Session) {
   const events: AgentEvent[] = [];
   const lines: string[] = [];
@@ -53,25 +61,37 @@ const early = (result: Result): EndedEarly => {
   return result;
 };
 
-export function itKeepsTheContract(name: string, stage: MakeStage): void {
+export function itKeepsTheContract(
+  name: string,
+  stage: MakeStage,
+  { cost: saysCost = true, wait: saysWait = true }: Says = {},
+): void {
+  const reported = (cost: number) => (saysCost ? cost : undefined);
   const task = (more: Partial<Task> = {}): Task => ({
     ...{ prompt: 'Say hello.', folder: newFolder("It's (é) 計画 & 100%") },
     ...more,
   });
   const good = { text: 'Hello.', cost: 0.25 };
+  /** For some agents, the answer at the end is also the last thing that they say. */
+  const before = (events: AgentEvent[]) =>
+    events.filter((event) => event.kind !== 'text' || event.text !== good.text);
 
   describe(`${name} keeps the contract`, () => {
     it('tells what it does, and ends with a result', async () => {
       const uses = { name: 'Shell', about: 'echo hello' };
       const { agent } = stage([{ says: 'I say hello.', uses, end: good }]);
       const { session, result, events } = await follow((l) => agent.start(task(), l));
-      expect(events).toEqual([
+      expect(before(events)).toEqual([
         { kind: 'text', text: 'I say hello.' },
         { kind: 'tool', ...uses },
       ]);
-      expect(result).toMatchObject({ ok: true, text: 'Hello.', cost: 0.25 });
+      expect(result).toMatchObject({ ok: true, text: 'Hello.', cost: reported(0.25) });
       expect(session.id).toMatch(/\S/);
       expect(agent.name).toMatch(/\S/);
+    });
+
+    it('tells its version', async () => {
+      expect(await stage([]).agent.version(newFolder())).toMatch(/^\d+\.\d+\.\d+$/);
     });
 
     it('gets its task in full, in its folder, also a long one with special characters', async () => {
@@ -89,11 +109,14 @@ export function itKeepsTheContract(name: string, stage: MakeStage): void {
       const second = await follow((l) => agent.continue(id, task({ prompt: 'Go on.' }), l));
       expect(received()[1]).toMatchObject({ sessionId: id, prompt: 'Go on.' });
       expect(second.session.id).toBe(id);
-      expect(second.result).toMatchObject({ ok: true, text: 'More.', cost: 0.75 });
+      expect(second.result).toMatchObject({ ok: true, text: 'More.', cost: reported(0.75) });
     });
 
     it('gives a structured answer, and says so when there is none', async () => {
-      const schema = { type: 'object', properties: { 'a "word"': { type: 'string' } } };
+      const schema = {
+        ...{ type: 'object', additionalProperties: false, required: ['a "word"'] },
+        properties: { 'a "word"': { type: 'string' } },
+      };
       const data = { 'a "word"': 'é & %x%' };
       const { agent, received } = stage([{ end: { ...good, data } }, { end: good }]);
       expect((await follow((l) => agent.start(task({ schema }), l))).result).toMatchObject({
@@ -101,14 +124,14 @@ export function itKeepsTheContract(name: string, stage: MakeStage): void {
       });
       expect(received()[0]?.schema).toEqual(schema);
       const { result } = await follow((l) => agent.start(task({ schema }), l));
-      expect(early(result)).toMatchObject({ failure: 'other', cost: 0.25 });
+      expect(early(result)).toMatchObject({ failure: 'other', cost: reported(0.25) });
       expect(early(result).reason).toContain('no structured answer');
     });
 
     it('is told when it may only read, and what it may cost', async () => {
       const { agent, received } = stage([{ end: good }]);
       await follow((l) => agent.start(task({ readOnly: true, budget: 1.5 }), l));
-      expect(received()).toMatchObject([{ readOnly: true, budget: 1.5 }]);
+      expect(received()).toMatchObject([{ readOnly: true, ...(saysCost ? { budget: 1.5 } : {}) }]);
     });
 
     it.each(['limit', 'no money', 'lost session', 'refused'] as const)(
@@ -140,8 +163,8 @@ export function itKeepsTheContract(name: string, stage: MakeStage): void {
     it('says that it waits for its service by itself', async () => {
       const { agent } = stage([{ waits: true, says: 'It goes on.', end: good }]);
       const { events } = await follow((l) => agent.start(task(), l));
-      expect(events[0]).toMatchObject({ ms: 500 });
-      expect(events.map(({ kind }) => kind)).toEqual(['waiting', 'text']);
+      if (saysWait) expect(events[0]).toMatchObject({ ms: 500 });
+      expect(before(events).map(({ kind }) => kind)).toEqual(['waiting', 'text']);
     });
 
     it('ends early after a crash, with the reason and without a cost', async () => {

@@ -324,8 +324,10 @@ function rulesOf({ project }: World, before: Truth, after: () => Truth) {
     if (!hasRules || /(^|\/)\.git(\/|$)/.test(path)) return false;
     if (nested.some((place) => path.startsWith(`${place}/`))) return false;
     if (tracked.some((name) => name === path || name.startsWith(`${path}/`))) return false;
-    // A folder with this name, or whatever is in one.
-    const isFolder = (before.get(path) ?? after().get(path))?.startsWith('folder');
+    // A folder with this name, or whatever is in one. For Git on Windows, a junction is a folder too, wherever
+    // it leads. On other systems, a link never is one.
+    const text = before.get(path) ?? after().get(path) ?? '';
+    const isFolder = text.startsWith('folder') || (windows && text.startsWith('link to '));
     const folders = path.split('/').slice(0, isFolder ? undefined : -1);
     if (folders.includes('ignored') || path.includes('.tmp/')) return true;
     return path.endsWith('.tmp');
@@ -347,6 +349,9 @@ function allKept(folder: string): Set<string> {
 
 const contentOf = (text = '') =>
   text.startsWith('file ') ? text.replace(/^file \d+ /, '') : undefined;
+
+/** The same, and for a link the place that it leads to. */
+const placeOrContentOf = (text = '') => (text.startsWith('link to ') ? text : contentOf(text));
 
 /** Git writes its index anew also when nothing is different in it for a person. */
 function isSameIndex(project: string, ...versions: (string | undefined)[]): boolean {
@@ -454,7 +459,9 @@ async function live(seed: number): Promise<void> {
     // Nobody changes what was ignored before, whatever the session did with the rules.
     for (const path of before.keys())
       if (isIgnored(path))
-        expect(contentOf(final.get(path)), `${about()}: ${path}`).toBe(contentOf(after.get(path)));
+        expect(placeOrContentOf(final.get(path)), `${about()}: ${path}`).toBe(
+          placeOrContentOf(after.get(path)),
+        );
 
     const kept = allKept(join(folder, '001-review-set-aside-1'));
     const told = new Set(setAside.map((name) => name.replace(/^\.?\/$|\/$/, '')));
@@ -469,7 +476,7 @@ async function live(seed: number): Promise<void> {
       const text = after.get(path);
       // New files in a place that Git ignores can go or stay. If they go, they are kept too.
       const isSame = isIgnored(path)
-        ? contentOf(final.get(path)) === contentOf(text)
+        ? placeOrContentOf(final.get(path)) === placeOrContentOf(text)
         : isSameIndex(project, before.get(path), text);
       if (isSame) continue;
       const holdsNew = text?.startsWith('folder') && final.get(path) === text;

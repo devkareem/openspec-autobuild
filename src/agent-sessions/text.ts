@@ -1,5 +1,6 @@
 // How the state and the sessions of a run read for a person.
 import { oneLine } from '../messages/index.js';
+import type { BuilderState } from './builders.js';
 import type { Ready } from './contract.js';
 import type { RunRecord, SessionRecord, State } from './records.js';
 
@@ -62,7 +63,7 @@ export function stateAsText(state: State): string {
 }
 
 const costOf = ({ cost, costIsIncomplete }: SessionRecord) => {
-  if (cost === undefined) return 'no cost reported';
+  if (cost === null) return 'cost not known';
   return `${dollars(cost)} reported${costIsIncomplete ? ', and more that nobody knows' : ''}`;
 };
 
@@ -73,7 +74,8 @@ const some = (names: readonly string[]) =>
     : names.join(', ');
 
 function describe(session: SessionRecord): string[] {
-  const { number, agent, parts, logs, steps, setAside = [], onlyRead } = session;
+  const { number, parts, logs, steps, setAside = [], onlyRead } = session;
+  const agent = [session.agent, session.agentVersion].filter(Boolean).join(' ');
   const purposes = [...new Set(parts.map(({ purpose }) => purpose))];
   const from = parts[0] ? dayAndTime(parts[0].started) : '';
   const ended = parts.at(-1)?.ended;
@@ -107,27 +109,50 @@ function describe(session: SessionRecord): string[] {
   ];
 }
 
+/** A number stands only for what an agent reported. Some never do that, and nothing is not zero. */
+function totalOf(sessions: readonly SessionRecord[]): string {
+  const known = sessions.flatMap(({ cost }) => cost ?? []);
+  if (sessions.length > 0 && known.length === 0)
+    return 'What this cost so far is not known, because no agent reported it.';
+  const total = known.reduce((sum, cost) => sum + cost, 0);
+  const rest = known.length < sessions.length ? ' What the other sessions cost is not known.' : '';
+  return `The agents reported ${dollars(total)} so far. That is their own estimate and not a bill.${rest}`;
+}
+
 /** Every session with its purpose, times, cost and log. */
 export function sessionsAsText({ state, sessions, program }: RunRecord): string {
-  const total = sessions.reduce((sum, { cost }) => sum + (cost ?? 0), 0);
   return [
     ...stateAsText(state).split('\n'),
     ...(program === undefined
       ? []
       : [`The program with the number ${program} works on this run now.`]),
-    `The agents reported ${dollars(total)} so far. That is their own estimate and not a bill.`,
+    totalOf(sessions),
     ...sessions.flatMap((session) => ['', ...describe(session)]),
   ]
     .map((line) => (line === '' ? '' : `${/^ */.exec(line)?.[0] ?? ''}${oneLine(line).trim()}`))
     .join('\n');
 }
 
-export const readyAsText = ({ name, version, pays, cost }: Ready) =>
-  [
-    `${name} ${version} is ready.`,
-    'One tiny session showed that it is signed in, continues a session, and gives a structured answer.',
-    pays,
-    ...(cost === undefined
-      ? []
-      : [`This session: ${dollars(cost)} reported. That is its own estimate and not a bill.`]),
-  ].join('\n');
+const readyLines = ({ name, version, pays, cost, cannot, advice }: Ready) => [
+  `${name} ${version} is ready.`,
+  'One tiny session showed that it is signed in, continues a session, and gives a structured answer.',
+  pays,
+  cost === undefined
+    ? `What this session cost is not known, because ${name} does not report it.`
+    : `This session: ${dollars(cost)} reported. That is its own estimate and not a bill.`,
+  ...(advice ? [`${advice.text} See ${advice.source}`] : []),
+  ...(cannot.length ? [`What ${name} cannot do:`, ...cannot.map((text) => `  - ${text}`)] : []),
+];
+
+/** The state of each agent that can build, one after the other. */
+export const buildersAsText = (states: readonly BuilderState[]) =>
+  states
+    .map((state) =>
+      (state.ready
+        ? readyLines(state)
+        : [`${state.name} is not ready. ${state.message}`, `Next: ${state.next}`]
+      )
+        .map((line) => (/^ */.exec(line)?.[0] ?? '') + oneLine(line).trim())
+        .join('\n'),
+    )
+    .join('\n\n');

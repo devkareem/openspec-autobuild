@@ -308,7 +308,7 @@ describe('The builder is checked before use', () => {
   it('Everything works', async () => {
     const stand = claudeStandIn({ calls: readyCalls() });
     expect(await checked(stand)).toEqual({
-      ...{ name: 'Claude Code', version: '2.1.358', cost: 0.015 },
+      ...{ name: 'Claude Code', version: '2.1.358', cost: 0.015, cannot: [] },
       pays: 'Your own sign-in in Claude Code pays.',
     });
     // One session in two calls, with the smallest model, a limit, and none of the servers of the person.

@@ -315,6 +315,31 @@ describe('Read-only sessions cannot edit', () => {
     expect(truthOf(other)).toEqual(before);
   });
 
+  it('and a new link with the name of an ignored folder stays only where Git takes it for one', async () => {
+    const other = elsewhere();
+    put(join(other, '1.txt'), 'one\n');
+    const outside = truthOf(other);
+    // Git on Windows takes a junction for a folder, also one that leads to nothing.
+    for (const place of [other, join(other, 'gone')]) {
+      const folder = project();
+      const before = truthOf(folder);
+      const link = join(folder, 'src/ignored');
+      const { result } = await review(folder, () => {
+        symlinkSync(place, link, 'junction');
+      });
+      const windows = process.platform === 'win32';
+      expect(result).toMatchObject({
+        ...{ outcome: 'done', setAside: windows ? [] : ['src/ignored'] },
+        stays: windows ? ['src/ignored'] : [],
+      });
+      const after = truthOf(folder);
+      expect(after.has('src/ignored')).toBe(windows);
+      after.delete('src/ignored');
+      expect(after).toEqual(before);
+      expect(truthOf(other)).toEqual(outside);
+    }
+  });
+
   it('nor work in another folder that is in the place of the project', async () => {
     const folder = project();
     const clone = join(newFolder('clones'), 'clone');

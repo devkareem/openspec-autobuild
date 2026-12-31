@@ -21,13 +21,22 @@ export interface Reader {
   result: (ending: Ending) => Result;
 }
 
-/** Everything that is special about one agent. The rest is the same for all. */
+/** One call of an agent, before its start. */
+export interface Opened {
+  command: Command;
+  reader: Reader;
+  /** Removes what was only made for this call, such as a file for an option. Called after its end. */
+  tidyUp?: () => void;
+}
+
+/** Everything that is special about one agent. The rest is the same for all. docs/add-a-builder.md explains it. */
 export interface Adapter {
   readonly name: string;
   readonly secrets: Readonly<Record<string, string>>;
+  version: (folder: string) => Promise<string>;
   check: (folder: string) => Promise<Ready>;
   /** How to start a session, or to continue the one with this id. A `Problem` says why it cannot be now. */
-  open: (task: Task, sessionId: string | undefined) => { command: Command; reader: Reader };
+  open: (task: Task, sessionId: string | undefined) => Opened;
 }
 
 /** The agent cannot be started now. For a run, this is an early end like any other. */
@@ -47,14 +56,14 @@ export function startSession(
   sessionId: string | undefined,
   { onEvent, onLine }: Listener = {},
 ): Session {
-  let opened: ReturnType<Adapter['open']>;
+  let opened: Opened;
   try {
     opened = adapter.open(task, sessionId);
   } catch (error) {
     if (!(error instanceof Problem)) throw error;
     return endedAtOnce(sessionId, error);
   }
-  const { command, reader } = opened;
+  const { command, reader, tidyUp } = opened;
   const program = startProgram(command, randomUUID(), (line, from) => {
     // Read first, so that the name of the session is known to whoever gets the line.
     const events = from === 'output' ? reader.read(line) : [];
@@ -62,6 +71,11 @@ export function startSession(
     for (const event of events) onEvent?.(event);
   });
   const result = program.ended.then((ending): Result => {
+    try {
+      tidyUp?.();
+    } catch {
+      // Somebody can hold a file for a moment. That is no reason to lose the answer.
+    }
     const own = reader.result(ending);
     const { stopped, left, unsure } = ending;
     const more = {
@@ -90,6 +104,7 @@ export function startSession(
 export const createAgent = (adapter: Adapter): Agent => ({
   name: adapter.name,
   secrets: adapter.secrets,
+  version: adapter.version,
   check: adapter.check,
   start: (task, listener) => startSession(adapter, task, undefined, listener),
   continue: (sessionId, task, listener) => startSession(adapter, task, sessionId, listener),

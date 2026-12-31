@@ -358,7 +358,10 @@ export class Run {
 
   /** Starts a session or continues one, and follows it to its end. */
   async #call(step: Step, earlier: SessionRecord | undefined): Promise<Called> {
-    const log = this.#begin(step, earlier);
+    const { agent } = this.#settings;
+    // Asked each time, because agents update themselves. When it cannot tell, its start says why.
+    const version = await agent.version(step.folder).catch(() => undefined);
+    const log = this.#begin(step, { name: agent.name, version }, earlier);
     try {
       return await this.#follow(step, earlier?.id, log);
     } finally {
@@ -458,10 +461,13 @@ export class Run {
     };
   }
 
-  #begin(step: Step, earlier: SessionRecord | undefined): PartLog {
+  #begin(
+    step: Step,
+    agent: { name: string; version: string | undefined },
+    earlier: SessionRecord | undefined,
+  ): PartLog {
     try {
-      const { name } = this.#settings.agent;
-      return this.#records.begin(step.purpose, name, this.#clock.now(), earlier);
+      return this.#records.begin(step.purpose, agent, this.#clock.now(), earlier);
     } catch (error) {
       throw this.#cannotWrite(error);
     }

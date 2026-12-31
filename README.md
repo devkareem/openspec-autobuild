@@ -1,6 +1,6 @@
 # OpenSpec Autobuild
 
-**This is a plan and its first piece, and nothing is released yet.** The program will build, test and review your planned OpenSpec changes one after another, while you are away. So far it can list the changes that are left, and try the coding agent that will do the work.
+**This is a plan and its first piece, and nothing is released yet.** The program will build, test and review your planned OpenSpec changes one after another, while you are away. So far it can list the changes that are left, and try the coding agents that can do the work.
 
 To try that, you need Node 22.20 or newer, pnpm, Git, and OpenSpec 2.0.0 or newer in your project or on your computer. In a copy of this repository:
 
@@ -17,18 +17,20 @@ node <folder of this repository>/dist/cli/index.js scan
 
 It lists every unfinished change with its state, its tasks, and what stops it. It changes nothing. With `--json`, agents and scripts get the same as JSON.
 
-To see if Claude Code can work on this computer without you:
+To see if Claude Code and Codex can work on this computer without you:
 
 ```bash
 node <folder of this repository>/dist/cli/index.js builder
 ```
 
-It starts one tiny session with your own sign-in, and says if everything is ready, or what is missing and what to do. This uses a little of your plan, about one cent at the prices of the API. If an API key is set in the terminal, it says which of the two pays. With `--pays key` the key does.
+It starts one tiny session with each of them, with your own sign-in. For each it says if it is ready, who pays, and what it cannot do, or what is missing and what to do. One of the two is enough. This uses a little of your plans. For Claude Code, that is about one cent at the prices of the API, and Codex does not say what it costs. With `--pays key`, the API keys in the terminal pay: `ANTHROPIC_API_KEY` for Claude Code, and `CODEX_API_KEY` for Codex.
+
+[docs/add-a-builder.md](docs/add-a-builder.md) says how to add another agent.
 
 ## How it will work
 
 1. You plan your changes with OpenSpec, and answer the open questions once.
-2. The program builds one change after another with a coding agent, such as Claude Code, in a copy of your project.
+2. The program builds one change after another with a coding agent, such as Claude Code or Codex, in a copy of your project.
 3. It runs the checks itself. A new session, which did not build the change, tries to prove it wrong.
 4. You get a branch, with a report of what was proven and what was not. It never pushes or publishes anything.
 
