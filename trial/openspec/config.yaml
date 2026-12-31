@@ -1,0 +1,11 @@
+schema: spec-driven
+
+context: |
+  A web page with everything to pack for a trip. README.md says how it is built.
+  The program uses only what Node has, and works on Windows, macOS and Linux.
+  The page works without scripts in the browser.
+
+rules:
+  tasks:
+    - Each scenario gets a test in the folder test
+    - End with "npm run check"

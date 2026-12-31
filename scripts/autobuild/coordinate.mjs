@@ -29,6 +29,7 @@ import { readState, removeLinks, writeState } from './files.mjs';
 import { sayInto } from './lane.mjs';
 import { finishedChanges, outOfDate, startable } from './plan.mjs';
 import { ANSWERS } from './prompts.mjs';
+import { turnFile } from './queue.mjs';
 import { REPORT, writeReport } from './report.mjs';
 
 export const SCRIPT = fileURLToPath(new URL('autobuild.mjs', import.meta.url));
@@ -88,6 +89,8 @@ export async function coordinate({
 } = {}) {
   mkdirSync(join(HOME, 'logs'), { recursive: true });
   rmSync(STOP, { force: true });
+  // No change is being built yet, so nobody has this turn any more.
+  rmSync(turnFile(), { force: true });
   const log = resolve(HOME, 'run.log');
   const write = sayInto([log]);
   const state = readState();
@@ -166,7 +169,9 @@ export async function coordinate({
       // Everything in it was committed, except what Git ignores.
       if (git('-C', folder, 'status', '--porcelain')) throw new Error('it has unsaved files');
       removeLinks(folder);
-      git('worktree', 'remove', folder);
+      // Git for Windows cannot delete paths that are longer than 260 characters. Packages have such paths.
+      rmSync(folder, { recursive: true, maxRetries: 5, retryDelay: 200 });
+      git('worktree', 'prune');
       git('branch', '--quiet', '-d', branchOf(name));
     } catch (error) {
       write(name, `its folder stays, because it could not be removed: ${error.message}`);
@@ -254,7 +259,8 @@ export async function coordinate({
           .map((c) => c.name)
           .filter(
             (name) =>
-              status(name) === 'owner' || (status(name) === 'stuck' && !state.changes[name].again),
+              (status(name) === 'owner' && !goesOn(name)) ||
+              (status(name) === 'stuck' && !state.changes[name].again),
           );
         const running = [...new Set([...lanes.keys(), ...opening])];
         const now = { done: finishedChanges(), out, running };

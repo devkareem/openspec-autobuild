@@ -67,14 +67,14 @@ Somebody who has several OpenSpec changes planned and ready to apply, and a codi
 
 ## What exists already
 
-Looked at on 2026-12-26. We read their pages and did not try them.
+Looked at on 2026-12-26. We read their pages, and tried only Conflux, on 2026-12-31. What it did is in docs/conflux-trial.md.
 
 - **Conflux** (`cflx`, MIT, version 0.7.0 of 2026-12-03, 29 stars) is the closest. It orders and runs all OpenSpec changes with Claude Code, OpenCode or Codex, judges them in an acceptance step, and has a dashboard in the terminal. Its pages do not mention a test in a real browser, questions before the start, or Windows.
 - **Loki Mode** runs the project's tests itself, has several reviewers and a web dashboard. It starts from one OpenSpec change. Its license (BUSL-1.1) is not open source.
 
 What we want to do better: all questions first, proof instead of claims, live tests, protection of the computer, and Windows.
 
-**Before we build:** try Conflux in `add-trial-project`. If it already does most of this well, helping that project is less work than a second one. The owner decides with the result.
+**Conflux was tried before we build the loop.** It built the trial project well and fast, in the wrong order, and changed the plan to finish. The owner decided on 2026-12-31 to go on alone. What we learn from it is in docs/conflux-trial.md.
 
 ## Build order
 
@@ -111,13 +111,13 @@ Changes that do not need each other can be built at the same time. Large ones we
 
 ## Open points for the owner
 
-Only a small part is needed early: an account for the private repository of `set-up-github` (point 5). `add-codex-sessions` needs Codex, installed by the owner and signed in with their ChatGPT plan. `add-trial-project` needs a yes to try Conflux with a real agent, and `add-build-loop` starts after the decision about point 3. Nothing else stops the changes before the stop.
+Only a small part is needed early: an account for the private repository of `set-up-github` (point 5). `add-codex-sessions` needs Codex, installed by the owner and signed in with their ChatGPT plan. Nothing else stops the changes before the stop.
 
 | # | Question | Recommendation |
 |---|---|---|
 | 1 | Which license? | Decided on 2026-12-30: MIT, like OpenSpec |
 | 2 | Which name? | Keep `openspec-autobuild` for now. We found no rule about using the name OpenSpec, so ask its makers before publishing |
-| 3 | Go on alone, or help Conflux? | Decide after trying it, see above |
+| 3 | Go on alone, or help Conflux? | Decided on 2026-12-31: go on alone. Conflux built the trial project well and fast, but it changed a planned spec and dropped a planned change to finish, and it has no Windows, no questions before the start and no real browser. See docs/conflux-trial.md |
 | 4 | May a tool like this start a person's own Claude Code with their subscription? | The terms do not answer it clearly, see docs/FACTS.md. Ask Anthropic before publishing. For own use nothing changes |
 | 5 | Where is it published, and by which account? | Decided on 2026-12-30: in a public repository of the owner's own account, so that tests on three systems are free and the main branch can be protected. The package is decided with `prepare-first-release` |
 | 6 | Which address does the website get? | The free one of GitHub Pages at first. A domain of its own can follow, and only one setting changes |

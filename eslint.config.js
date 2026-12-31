@@ -52,6 +52,9 @@ export default defineConfig(
     '.claude/',
     'openspec/',
     'test/samples/',
+    // Projects of their own, with files for the browser and for Node's own test tool
+    'trial/',
+    'test/trial-builds/',
   ]),
   js.configs.recommended,
   {

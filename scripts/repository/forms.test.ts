@@ -208,6 +208,7 @@ describe('keys are found', () => {
   it('and nothing that only looks a little like one', () => {
     for (const text of [
       made(1, 40, HEX),
+      'npm_config_update_notifier',
       `actions/checkout@${made(2, 40, HEX)}`,
       `sha512-${made(3, 43)}+${made(4, 42)}==`,
       `sha256:${made(5, 64, HEX)}`,
