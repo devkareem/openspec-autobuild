@@ -205,7 +205,7 @@ const severity = `Severity:
 - "must": work or files are lost, a secret leaks, or something of others is harmed, also when that is rare. Or on an ordinary day: a spec or task is not met, a wrong result, a crash, or a dead end. Or a scenario has no test, or one that proves nothing.
 - "should": a person would notice it and can go on. Also every other failure that needs several unlikely things at the same time.
 - "could": polish.
-A "must" means hours of more work. So for each one, say in "howToSeeIt" also how a person gets there.`;
+Judge by what happens and how a person gets there, and say both in "howToSeeIt". Leave nothing serious out because it is a lot of work to repair.`;
 
 const reviewer = (change, base) => `You did not build it. Your job is to find where it does not do what its specs promise, so that the owner, who is away, can trust it. Do not fix anything.
 

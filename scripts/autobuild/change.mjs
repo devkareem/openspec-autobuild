@@ -204,9 +204,11 @@ export function worker({
     // Only the first of several reviewers looks at the earlier problems and at every scenario.
     const complete = !look || look === 'promises';
     const earlier = complete ? known : [];
-    const task = look
+    const untried = (s.notChecked ?? []).map((n) => `\n- Not checked before this review: ${n}`).join('');
+    const asked = look
       ? ask.review(name, look, list(earlier), s.base)
       : ask.reviewRepairs(name, list(earlier), s.base, s.looked);
+    const task = asked + untried;
     const { folder, why } = await copy.make(`${name}-${title}`);
     (s.copies ??= []).push(folder);
     save();

@@ -85,6 +85,14 @@ test('a review that leaves something out is asked once more', async () => {
   assert.equal(it.calls[4].cwd, it.calls[1].cwd, 'it goes on in the same copy');
 });
 
+test('a reviewer is told what the script could not check', async () => {
+  const it = setup(normal);
+  const runChecks = async () => ({ report: '', notChecked: ['Linux: Docker is not running'] });
+  await it.go({ runChecks });
+  for (const c of it.calls.slice(1))
+    assert.match(c.prompt, /Not checked before this review: Linux: Docker is not running/);
+});
+
 test('a problem without steps cannot stop a change', async () => {
   const it = setup((c) =>
     c.title === 'review-1-harm'
