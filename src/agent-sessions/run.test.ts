@@ -821,3 +821,107 @@ describe('Limits on time and money are kept', () => {
     expect(Math.max(...seen)).toBeLessThanOrEqual(11 * MINUTE);
   });
 });
+
+describe('The run can be paused from outside', () => {
+  const needsYou = {
+    message: 'The container "shop-db" stopped',
+    next: 'Look at it.',
+    details: ['One.'],
+  };
+
+  it('and stops the session, says why, and goes on with the same session', async () => {
+    const calls: ScriptedCall[] = [
+      [
+        { use: 'Bash', about: 'docker compose down' },
+        ...Array.from({ length: 11 }, (_, i) => ({ use: 'Read', about: `${i}.ts` })),
+        { waitFor: 'nothing' },
+      ],
+      [done()],
+    ];
+    const { run, step, script, clock, states, received, file } = setUp(calls);
+    const going = run.step(step);
+    await spokeAs(script, 'agent 1');
+    while (run.lastUses.length < 10 || !run.lastUses.at(-1)?.includes('10.ts'))
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(run.lastUses).toHaveLength(10);
+    expect(run.lastUses[0]).toMatch(/^\d\d:00:00 {2}Read: 1\.ts$/);
+    run.pause(needsYou);
+    run.pause({ message: 'A second reason', next: '' });
+    await clock.passUntil(MINUTE / 12, () => states.at(-1)?.is === 'paused');
+    const expected = { ...needsYou, message: `${needsYou.message}.` };
+    expect(await going).toMatchObject({ outcome: 'paused', session: 1, needsYou: expected });
+    expect(states.at(-1)).toMatchObject({ is: 'paused', needsYou: expected });
+    expect(await stillRunning(script, 'agent 1')).toBe(false);
+    expect(file('sessions.txt')).toContain(
+      'Needs you:\n  - The container "shop-db" stopped.\n    One.\n    Next: Look at it.\n',
+    );
+
+    // One command is enough to go on, and the pause is forgotten.
+    expect(await run.step(step)).toMatchObject({ outcome: 'done', session: 1 });
+    expect(received()[1]).toMatchObject({ sessionId: 'session-1' });
+    expect(states.at(-1)).toEqual({ is: 'resting' });
+  });
+
+  it('and says more when more is known, such as that all is well again', async () => {
+    const more = { ...needsYou, message: 'It is back.' };
+    let tell: (value: typeof more) => void = () => undefined;
+    const { run, step, states } = setUp([[done()]], {
+      beside: (run) =>
+        Promise.resolve(() => {
+          run.pause(needsYou, new Promise((resolve) => (tell = resolve)));
+          return Promise.resolve();
+        }),
+    });
+    const going = run.step(step);
+    while (states.at(-1)?.is !== 'paused') await new Promise((resolve) => setTimeout(resolve, 20));
+    tell(more);
+    expect(await going).toMatchObject({ outcome: 'paused', needsYou: more });
+    expect(states.at(-1)).toMatchObject({ is: 'paused', needsYou: more });
+  });
+
+  it('and keeps the answer of a session that finished in the same moment', async () => {
+    let isFirst = true;
+    const { run, step, settings, received } = setUp([[done()]], {
+      beside: (run) =>
+        Promise.resolve(() => {
+          if (isFirst) run.pause(needsYou);
+          isFirst = false;
+          return Promise.resolve();
+        }),
+    });
+    expect(await run.step(step)).toMatchObject({ outcome: 'paused' });
+    // Also for another program, after this one has ended. Nobody pays for the same work again.
+    expect(await new Run(settings).step(step)).toMatchObject({ outcome: 'done', text: 'Done.' });
+    expect(received()).toHaveLength(1);
+  });
+
+  it('also between two steps and while it waits, and then nothing new begins', async () => {
+    const { run, step, received } = setUp([[limit()], [done()]]);
+    run.pause(needsYou);
+    expect(await run.step(step)).toMatchObject({ outcome: 'paused' });
+    expect(received()).toHaveLength(0);
+    const waiting = setUp([[limit()], [done()]], {
+      onState: (state) => {
+        if (state.is === 'waiting') waiting.run.pause(needsYou);
+      },
+    });
+    expect(await waiting.run.step(waiting.step)).toMatchObject({ outcome: 'paused' });
+    expect(waiting.received()).toHaveLength(1);
+  });
+
+  it('and another problem does not hide the reason', async () => {
+    const { run, step } = setUp([[done()]], {
+      beside: (run) => {
+        run.pause(needsYou);
+        return Promise.reject(new Error('The watch broke'));
+      },
+    });
+    expect(await run.step(step)).toMatchObject({
+      outcome: 'paused',
+      needsYou: {
+        message: 'Something went wrong that nobody expected: The watch broke.',
+        details: ['The container "shop-db" stopped.'],
+      },
+    });
+  });
+});

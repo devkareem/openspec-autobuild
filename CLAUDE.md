@@ -1,6 +1,6 @@
 # OpenSpec Autobuild
 
-A program that builds, tests and reviews all planned OpenSpec changes of a project while the person is away. So far it can list the changes that are left (`src/project-scan`), keep sessions of a coding agent alive through limits and crashes (`src/agent-sessions`), and plan their order and take the approval of the person (`src/build-plan`). The command `builder` tries each agent, and `plan` lets one read all changes. The rest is planned.
+A program that builds, tests and reviews all planned OpenSpec changes of a project while the person is away. So far it can list the changes that are left (`src/project-scan`), keep sessions of a coding agent alive through limits and crashes (`src/agent-sessions`), plan their order and take the approval of the person (`src/build-plan`), and give a run a copy of the project and a watch over the programs of others (`src/safe-workspace`). The command `builder` tries each agent, `plan` lets one read all changes, and `copy` and `clean` make and remove the copy. The rest is planned.
 
 - `docs/PRODUCT.md`: scope, words, decisions, build order. The source of truth.
 - `docs/LESSONS.md`: what our first unattended build taught us.
@@ -15,7 +15,7 @@ A program that builds, tests and reviews all planned OpenSpec changes of a proje
 
 `pnpm check` runs lint, types and tests. `pnpm format` formats, and `pnpm specs` validates OpenSpec. The tests compile the program and start it with real OpenSpec and Git in temporary folders.
 
-The tests never start a real coding agent. They use the scripted agent in `test/scripted-agent`, or a stand-in that plays the recordings of Claude Code or Codex in `test/recordings`. Every adapter has to pass `test/agent-contract.ts`. Everything special about an agent is in its own files, `claude-*` and `codex*`, and the list of all agents is in `builders.ts`. What the variables of the terminal mean is the same for all, and only in `terminal.ts`: which are secret, and which belong to an outer session.
+The tests never start a real coding agent. They use the scripted agent in `test/scripted-agent`, or a stand-in that plays the recordings of Claude Code or Codex in `test/recordings`. Every adapter has to pass `test/agent-contract.ts`. The stand-in for Docker and the real containers of a test are both in `test/docker.ts`. Without Docker, only the stand-in is tested. Everything special about an agent is in its own files, `claude-*` and `codex*`, and the list of all agents is in `builders.ts`. What the variables of the terminal mean is the same for all, and only in `terminal.ts`: which are secret, and which belong to an outer session.
 
 `trial/` is a project of its own, on which whole builds are tried, and is no part of the program. Never build in it. `node scripts/trial-copy.ts` makes a copy for one try. docs/trial-project.md explains it and its trap. Nothing in `trial/` may speak of that trap, and a session that builds the project must not read that page or docs/conflux-trial.md.
 

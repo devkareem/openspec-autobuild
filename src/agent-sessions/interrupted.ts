@@ -1,8 +1,46 @@
 // Which programs of a session can still be there. This program can end at any time, such as after a crash or
 // when somebody closes the terminal. So that is in the store before it is needed.
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { Problem } from '../messages/index.js';
 import { ProgramTree, type Traces } from './programs.js';
-import type { Store } from './store.js';
+import { READABLE } from './records.js';
+import { Store } from './store.js';
+
+/** The run cannot be used now, because somebody else does. */
+export const alreadyGoingOn = (record: string) =>
+  new Problem(
+    'This run is already going on in another program.',
+    `Wait until it is done, or end that program first. Its number is in ${record}.`,
+  );
+
+/** Does something that only one program may do in this folder at a time. `busy` is for whoever comes second. */
+export async function alone<Value>(
+  folder: string,
+  busy: Problem,
+  work: (store: Store) => Promise<Value>,
+): Promise<Value> {
+  const store = new Store(folder);
+  if (!(await store.open())) throw busy;
+  try {
+    return await work(store);
+  } finally {
+    store.close();
+  }
+}
+
+/**
+ * Does something that needs a run at rest, such as removing the folder that it works in. What an interrupted
+ * session left running is stopped before, and meanwhile nobody can go on with the run.
+ */
+export async function atRest<Value>(folder: string, work: () => Promise<Value>): Promise<Value> {
+  // Without this file, no session has ever begun.
+  if (!existsSync(new Store(folder).file)) return work();
+  return alone(folder, alreadyGoingOn(join(folder, READABLE)), async (store) => {
+    await new Interrupted(store).tidyUp();
+    return work();
+  });
+}
 
 export class Interrupted {
   readonly #store: Store;

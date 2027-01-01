@@ -1,14 +1,24 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
+import { parse } from 'node:path';
 import { parseArgs } from 'node:util';
 import { builderAsText, builders, checkEach, type Payer } from '../agent-sessions/index.js';
-import { approve, makePlan, planAsText } from '../build-plan/index.js';
+import { approve, approvedPlan, makePlan, planAsText } from '../build-plan/index.js';
 import { asProblem, oneLine, Problem } from '../messages/index.js';
 import { withoutRepository } from '../programs/index.js';
 import { asText, scan } from '../project-scan/index.js';
+import {
+  copiesWithoutProject,
+  madeAsText,
+  makeCopy,
+  notPassedOn,
+  removeCopy,
+  removedAsText,
+} from '../safe-workspace/index.js';
 
 const HELP = `Builds, tests and reviews all planned OpenSpec changes, one after another, while you are away.
-So far it can list them, try the coding agent that will do the work, and plan their order.
+So far it can list them, try the coding agent that will do the work, plan their order, and make the
+copy of your project that the work happens in.
 
 Usage: openspec-autobuild [command] [options]
 
@@ -23,6 +33,12 @@ Commands:
                  When a change is new in it, a session of your coding agent reads all of them.
   approve <code> Agree to the plan as "plan" has shown it, with the code from there. A later
                  change of the plan or of a change in it needs a new approval.
+  copy           Make the copy of your project that a run works in, from your last commit and with
+                 the ignored files that the approved plan names. Your own files and branches stay
+                 as they are.
+  clean          Remove this copy. It stays as long as a program uses it. It also stays when it can
+                 hold work that is not in your repository, and then you get the reason and can delete
+                 its folder yourself.
 
 Options:
   --json         Give the answer as JSON, for agents and scripts
@@ -31,6 +47,8 @@ Options:
                  ANTHROPIC_API_KEY for Claude Code, and CODEX_API_KEY for Codex
   --dollars <n>  For "plan": the most that its session may cost, as the agent reports it.
                  Without this option, 5. Codex does not report it, so there it has no effect
+  --folder <f>   For "copy": the folder in which the copy gets a new folder of its own, such as on
+                 another drive. Without this option, in your home folder under .openspec-autobuild
   -h, --help     Show this help
   -v, --version  Show the version of this program
 
@@ -62,6 +80,7 @@ function read(args: string[]) {
         json: { type: 'boolean' },
         pays: { type: 'string' },
         dollars: { type: 'string' },
+        folder: { type: 'string' },
         help: { type: 'boolean', short: 'h' },
         version: { type: 'boolean', short: 'v' },
       },
@@ -73,7 +92,7 @@ function read(args: string[]) {
   }
 }
 
-const COMMANDS = ['scan', 'builder', 'plan', 'approve'];
+const COMMANDS = ['scan', 'builder', 'plan', 'approve', 'copy', 'clean'];
 
 type Values = ReturnType<typeof read>['values'];
 
@@ -116,6 +135,32 @@ async function plan(values: Values): Promise<string> {
     : 'Nothing is left to build, so there is nothing to plan. This project has no unfinished changes.';
 }
 
+async function copy(values: Values): Promise<string> {
+  if (values.folder === '') throw new WrongUse('"--folder" needs the path of a folder.');
+  const { project } = await scan(process.cwd());
+  // Approving a plan is the yes to each file and variable that it names.
+  const { files, values: names } = approvedPlan(project);
+  const agreed = { files, values: names };
+  const { folder } = values;
+  const made = await makeCopy({ project, agreed, ...(folder === undefined ? {} : { folder }) });
+  const open = await notPassedOn(project, agreed);
+  return values.json
+    ? JSON.stringify({ version: 1, ...made, notPassedOn: open }, null, 2)
+    : madeAsText(made, open);
+}
+
+async function clean(values: Values): Promise<string> {
+  const folder = process.cwd();
+  // The copy stays as long as a program stands in it, and this one can do that itself.
+  process.chdir(parse(folder).root);
+  const removed = await removeCopy(folder);
+  const others = removed ? [] : copiesWithoutProject();
+  const withoutProject = others.map(({ project, folder }) => ({ project, folder }));
+  return values.json
+    ? JSON.stringify({ version: 1, removed: removed ?? null, withoutProject }, null, 2)
+    : removedAsText(removed, others);
+}
+
 async function answer(args: string[]): Promise<string | undefined> {
   const { values, positionals } = read(args);
   if (values.help) return HELP;
@@ -133,11 +178,17 @@ async function answer(args: string[]): Promise<string | undefined> {
     throw new WrongUse('The option "--pays" belongs to the commands "builder" and "plan".');
   if (values.dollars !== undefined && command !== 'plan')
     throw new WrongUse('The option "--dollars" belongs to the command "plan".');
+  if (values.folder !== undefined && command !== 'copy')
+    throw new WrongUse('The option "--folder" belongs to the command "copy".');
   switch (command) {
     case 'builder':
       return checkBuilders(values);
     case 'plan':
       return plan(values);
+    case 'copy':
+      return copy(values);
+    case 'clean':
+      return clean(values);
     case 'approve': {
       if (code === undefined)
         throw new WrongUse('"approve" needs the code that "openspec-autobuild plan" shows.');

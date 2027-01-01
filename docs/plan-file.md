@@ -98,7 +98,7 @@ Only `version` and `builder` have to be there.
 | `step_back_from` | From this review on, the agent first looks for what the problems have in common |
 | `new_session_after` | After so many reviews with serious problems, a new session takes over |
 | `protection` | `sandbox` locks the commands of the agent in. `rules` only forbids some of them |
-| `files` | Files that Git ignores and that a run gets a copy of, by their path in the project |
+| `files` | Files that Git ignores and that a run gets a copy of, by their path in the project. Name each file, and no folder |
 | `values` | Names of variables that a run gets. Write only the name, and never the value |
 | `secrets` | Names of variables whose values are never shown or written down |
 | `answers` | What you have decided, so that no session has to guess |
@@ -106,6 +106,12 @@ Only `version` and `builder` have to be there.
 | `answer` | Your decision |
 
 Never write a password or a key into this file. It is part of your project, and others can read it.
+
+## What a run gets from you
+
+A run works in a copy of your project that is made from your last commit. So it has nothing that is not committed, and nothing that Git ignores. `openspec-autobuild plan` lists the ignored files and the variables of your terminal that are left out. When your project needs one of them, write its name under `files` or `values`. Approving the plan is your yes to each name in it, and nothing else is passed on. When you take a file out again and the copy has it already, `openspec-autobuild copy` says where it is, and you delete it there yourself, because a session can have changed it.
+
+Two kinds of variables are always there, because nothing could start without them: those that the system itself sets, such as `PATH`, `HOME` and `TEMP`, and those of the coding agents, whose names begin with `ANTHROPIC_`, `CLAUDE_` or `CODEX_`.
 
 ## What stays when the plan is made again
 

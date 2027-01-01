@@ -57,6 +57,7 @@ export function stateAsText(state: State): string {
         `Paused since ${dayAndTime(state.since)}: ${oneLine(state.purpose)}`,
         'Needs you:',
         `  - ${oneLine(state.needsYou.message)}`,
+        ...(state.needsYou.details ?? []).map((line) => `    ${oneLine(line)}`),
         `    Next: ${oneLine(state.needsYou.next)}`,
       ].join('\n');
   }

@@ -2,6 +2,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createAgent } from '../src/agent-sessions/adapter.js';
+export { createAgent };
 import { findOnPath } from '../src/programs/index.js';
 import { claude, claudeStandIn } from './claude-code.js';
 import { commitAll, installOpenSpec, newFolder, put, start, versions } from './helpers.js';
