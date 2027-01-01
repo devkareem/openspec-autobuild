@@ -133,7 +133,7 @@ jobs:
         run: pnpm --filter ./site check
       - name: Search the finished pages for private things
         run: node scripts/repository/search.ts --folder site/dist
-      # So everybody can look at the pages before a change is accepted. Nothing is published.
+      # So everybody can look at the pages before a change is accepted.
       - name: Keep the finished pages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -141,6 +141,11 @@ jobs:
           path: site/dist
           if-no-files-found: error
           retention-days: 14
+      # The same pages once more, in the form that GitHub Pages takes. Only push.yml publishes them.
+      - name: Keep the finished pages for publishing
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site/dist
 
   result:
     name: What was checked

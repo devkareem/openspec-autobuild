@@ -54,7 +54,7 @@ Nothing is built yet. Later, a run will start only from an approved plan. [docs/
 
 ## The website
 
-`site/` holds the website of the project. It tells a run in ten steps that move at your pace, with three short scenes about trouble and safety, and shows the documents of `docs/`. It is not published yet, so build it and look at it on your computer:
+`site/` holds the website of the project. It tells a run in ten steps that move at your pace, with three short scenes about trouble and safety, and shows the documents of `docs/`. It is on https://devkareem.github.io/openspec-autobuild/, and every change of the main branch that passed all checks updates it. To look at your own version on your computer:
 
 ```bash
 pnpm site:build

@@ -5,8 +5,8 @@ import { documents } from './src/markdown.ts';
 import { REPOSITORY } from './src/repository.ts';
 
 export default defineConfig({
-  // GitHub Pages puts the name of the repository into the address. Then this is "/<repository>/".
-  base: '/',
+  // GitHub Pages puts the name of the repository into the address. With an address of our own, this is "/".
+  base: '/openspec-autobuild/',
   trailingSlash: 'always',
   // "localhost" has two addresses, and another program can answer at the other one.
   server: { host: '127.0.0.1' },

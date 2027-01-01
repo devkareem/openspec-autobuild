@@ -86,26 +86,27 @@ What we want to do better: all questions first, proof instead of claims, live te
 | 4 | `add-codex-sessions` | Run a session with Codex too, under the same contract | 3 |
 | 5 | `add-website-scenes` | The website with the documents, and a run told in 3D pictures | 2 |
 | 6 | `add-scene-movement` | The pictures move at the pace of the visitor, and three short scenes | 5 |
-| 7 | `add-trial-project` | A small project to try every build on, and the try of Conflux | 1 |
-| 8 | `add-project-copy` | Own copy, results as a branch, and a watch over the programs of others | 2, 3 |
-| 9 | `add-safe-workspace` | Protection levels, blocked commands, only own programs are stopped | 8 |
-| 10 | `add-build-plan` | Order and approval in one file | 1, 3 |
-| 11 | `add-plan-checks` | Find the checks of a project, try them, and ask before one erases data | 8, 10 |
-| 12 | `add-build-loop` | Build, check, fix, archive and commit each change | 4, 7, 9, 11 |
-| 13 | `add-build-proofs` | No shortcuts, and a proven test for each scenario | 12 |
-| 14 | `add-review-loop` | Independent reviews until no serious problem is left | 12 |
-| 15 | `add-stuck-changes` | Go on without a stuck change, and try it once more | 14 |
-| 16 | `add-live-testing` | Use the running project like a person, with evidence | 13, 14 |
-| 17 | `add-live-pictures` | Pictures that prove the result, and a last check of the whole | 15, 16 |
+| 7 | `publish-website` | The website on GitHub Pages, new after each change that passed | 5 |
+| 8 | `add-trial-project` | A small project to try every build on, and the try of Conflux | 1 |
+| 9 | `add-project-copy` | Own copy, results as a branch, and a watch over the programs of others | 2, 3 |
+| 10 | `add-safe-workspace` | Protection levels, blocked commands, only own programs are stopped | 9 |
+| 11 | `add-build-plan` | Order and approval in one file | 1, 3 |
+| 12 | `add-plan-checks` | Find the checks of a project, try them, and ask before one erases data | 9, 11 |
+| 13 | `add-build-loop` | Build, check, fix, archive and commit each change | 4, 8, 10, 12 |
+| 14 | `add-build-proofs` | No shortcuts, and a proven test for each scenario | 13 |
+| 15 | `add-review-loop` | Independent reviews until no serious problem is left | 13 |
+| 16 | `add-stuck-changes` | Go on without a stuck change, and try it once more | 15 |
+| 17 | `add-live-testing` | Use the running project like a person, with evidence | 14, 15 |
+| 18 | `add-live-pictures` | Pictures that prove the result, and a last check of the whole | 16, 17 |
 | | **Stop: build the trial project and one real project** | | |
-| 18 | `add-questions-first` | Ask everything before the start, and prove accounts and keys | 11, 17 |
-| 19 | `add-progress-dashboard` | The local dashboard and the written report, with pictures. `status` shows them too | 15, 17 |
-| 20 | `add-agent-skill` | Start it from every agent that OpenSpec supports | 18, 19 |
-| 21 | `add-codex-builder` | Codex as the builder or the reviewer of a run | 4, 9, 13, 14 |
-| 22 | `add-website` | The front page with real pictures and numbers, published on GitHub Pages | 2, 6, 19, 20 |
-| 23 | `prepare-first-release` | Install with one command, on three systems, with documents. Last look before anything becomes public | 21, 22 |
+| 19 | `add-questions-first` | Ask everything before the start, and prove accounts and keys | 12, 18 |
+| 20 | `add-progress-dashboard` | The local dashboard and the written report, with pictures. `status` shows them too | 16, 18 |
+| 21 | `add-agent-skill` | Start it from every agent that OpenSpec supports | 19, 20 |
+| 22 | `add-codex-builder` | Codex as the builder or the reviewer of a run | 4, 10, 14, 15 |
+| 23 | `add-website` | The front page with real pictures and numbers | 6, 7, 20, 21 |
+| 24 | `prepare-first-release` | Install with one command, on three systems, with documents. Last look before anything becomes public | 22, 23 |
 | | **The first release** | | |
-| 24 | `add-vscode-extension` | The run in the status bar and a side panel of VS Code, and its results in the editor | 19, 23 |
+| 25 | `add-vscode-extension` | The run in the status bar and a side panel of VS Code, and its results in the editor | 20, 24 |
 
 Changes that do not need each other can be built at the same time. Large ones were cut into parts for this, and because a small change needs fewer reviews. `add-safe-workspace` is built alone, because its tests stop programs on purpose.
 
@@ -120,7 +121,7 @@ Only a small part is needed early: an account for the private repository of `set
 | 3 | Go on alone, or help Conflux? | Decided on 2026-12-31: go on alone. Conflux built the trial project well and fast, but it changed a planned spec and dropped a planned change to finish, and it has no Windows, no questions before the start and no real browser. See docs/conflux-trial.md |
 | 4 | May a tool like this start a person's own Claude Code with their subscription? | The terms do not answer it clearly, see docs/FACTS.md. Ask Anthropic before publishing. For own use nothing changes |
 | 5 | Where is it published, and by which account? | Decided on 2026-12-30: in a public repository of the owner's own account, so that tests on three systems are free and the main branch can be protected. The package is decided with `prepare-first-release` |
-| 6 | Which address does the website get? | The free one of GitHub Pages at first. A domain of its own can follow, and only one setting changes |
+| 6 | Which address does the website get? | Decided on 2026-12-31: the free one of GitHub Pages, https://devkareem.github.io/openspec-autobuild/. It is published since then, before the first release. A domain of its own can follow, and only one setting changes |
 | 7 | Where is the VS Code extension published, and by which account? | Only needed for `add-vscode-extension`. First as a file with each release, then in the store of VS Code and in Open VSX, both with accounts of the owner |
 
 ## Later

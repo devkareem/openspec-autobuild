@@ -10,16 +10,10 @@
 - [ ] 2.3 Verify keyboard, screen reader, contrast, light and dark, 360 px and the network with live tests, for the front page
 - [ ] 2.4 Measure the front page on a slow connection with a slowed-down processor, and verify the time in the spec
 
-## 3. Publishing
+## 3. Integration
 
-- [ ] 3.1 Write the workflow that builds, checks and publishes, with pinned steps and the fewest rights, and verify with a failed check that nothing would be published
-- [ ] 3.2 Follow every link under an address with a path and under one without, and verify that changing one setting is enough
-
-## 4. Integration
-
-- [ ] 4.1 Search the finished site for private names and look at each picture, then run all checks and compare the result with every scenario of both specs
+- [ ] 3.1 Search the finished site for private names and look at each picture, then run all checks and compare the result with every scenario of both specs
 
 ## Workflow follow-up
 
-- The owner turns on GitHub Pages after the repository is public, or says yes to the script that does it.
 - Show the site to three people who do not know the program. After two minutes, each says in their own words what it does, who checks the work, and what it cannot do. What they get wrong is corrected before the release.

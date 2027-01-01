@@ -3,7 +3,7 @@
   "repository": {
     "visibility": "public",
     "description": "Builds, tests and reviews all planned OpenSpec changes, one after another, while you are away.",
-    "homepage": "",
+    "homepage": "https://devkareem.github.io/openspec-autobuild/",
     "has_issues": true,
     "has_projects": false,
     "has_wiki": false,

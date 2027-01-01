@@ -187,7 +187,10 @@ describe('Settings can be compared', () => {
       'repository.description': () => {
         writeFileSync(
           path,
-          readFileSync(path, 'utf8').replace('"homepage": ""', '"homepage": "https://example.com"'),
+          readFileSync(path, 'utf8').replace(
+            /"homepage": ".*"/,
+            '"homepage": "https://example.com"',
+          ),
         );
         return 'github';
       },

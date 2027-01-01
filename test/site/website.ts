@@ -6,7 +6,11 @@ import { join } from 'node:path';
 import { run, type Answer } from '../../src/programs/index.js';
 import { copy, newFolder, put, root } from '../helpers.js';
 
-export function website(): string {
+/** The path at the end of its address, as it is published. */
+export const PATH = '/openspec-autobuild/';
+
+/** Without the path, so that a test can write "/docs/". */
+export function website(path = '/'): string {
   // Windows gives the second copy of a folder such a name.
   const folder = newFolder('website (1)');
   for (const part of ['docs', 'openspec', 'site/src', 'site/checks', 'site/public'])
@@ -20,6 +24,7 @@ export function website(): string {
     copyFileSync(join(root, file), join(folder, file));
   // The packages are only read, because a build keeps its own things in site/.astro. On Windows, everybody may make a junction, and other links need rights.
   symlinkSync(join(root, 'site/node_modules'), join(folder, 'site/node_modules'), 'junction');
+  if (path !== PATH) edit(folder, 'site/astro.config.ts', `base: '${PATH}'`, `base: '${path}'`);
   return folder;
 }
 
