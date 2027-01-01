@@ -67,7 +67,7 @@ test('runs the fast checks first, and then both systems at the same time', async
 });
 
 test('every prompt has the boundaries and the notes of its change', () => {
-  const name = 'add-agent-sessions';
+  const name = 'add-project-copy';
   const all = [
     ask.implement(name),
     ask.fixChecks(name, 'x'),
@@ -81,7 +81,7 @@ test('every prompt has the boundaries and the notes of its change', () => {
   ];
   for (const text of all) {
     assert.match(text, /Boundaries of this run/);
-    assert.match(text, /never use "taskkill \/T"/);
+    assert.match(text, /only by the full id that "docker run" gave back/);
     assert.doesNotMatch(text, /undefined|\[object/);
   }
 });

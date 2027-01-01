@@ -15,8 +15,9 @@
 ## 3. Finish
 
 - [ ] 3.1 Archive, validate and commit, and verify that the next change sees the new specs
-- [ ] 3.2 Give a newly approved plan to the run between two changes, and verify: a new change, a new answer, a removed change, and an edit of the change that is being built
-- [ ] 3.3 Keep the computer awake, and verify on Windows, macOS and Linux that it may sleep again afterward
+- [ ] 3.2 Keep the commits of finished changes as they are, and verify with a scripted session that amends one, one that removes one and one that changes the branch. Without this, the branch of the run stays where it is after such a session (`add-project-copy`, P82)
+- [ ] 3.3 Give a newly approved plan to the run between two changes, and verify: a new change, a new answer, a removed change, and an edit of the change that is being built
+- [ ] 3.4 Keep the computer awake, and verify on Windows, macOS and Linux that it may sleep again afterward
 
 ## 4. Integration
 
