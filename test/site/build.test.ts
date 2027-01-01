@@ -114,7 +114,7 @@ See [one](GONE.md), [two](PRODUCT.md#nowhere), [three](../README.md) and [four](
   });
 });
 
-describe('A build', () => {
+describe('Publishing follows the checks: a new address, and nothing is changed elsewhere', () => {
   /** When something was last written next to the packages. The packages themselves are links. */
   const written = () => {
     const packages = join(root, 'site/node_modules');

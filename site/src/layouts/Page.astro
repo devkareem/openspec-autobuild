@@ -1,7 +1,7 @@
 ---
 import '../page.css';
 import { colors, paint } from '../look.ts';
-import { to } from '../address.ts';
+import { CODE, to } from '../address.ts';
 
 interface Props {
   title: string;
@@ -30,6 +30,7 @@ const { title, about, here, document } = Astro.props;
       <nav aria-label="Main">
         <a href={to('#how-it-works')} aria-current={here === 'how' ? 'page' : undefined}>How it works</a>
         <a href={to('docs/')} aria-current={here === 'documents' ? 'page' : undefined}>Documents</a>
+        <a href={CODE}>GitHub</a>
       </nav>
     </header>
     <main id="content" tabindex="-1" data-document={document}><slot /></main>

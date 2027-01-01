@@ -461,6 +461,7 @@ describe('Every change is checked on three systems', () => {
     expect(err).toContain('not kept as a download');
   });
 
+  // "Publishing follows the checks", and there "A mistake in a page" and "Looking at it before".
   it('publishes the website only from the main branch, and only what has passed', () => {
     const { push, publish } = read('push.yml').jobs;
     expect(publish).toMatchObject({ needs: 'push' });

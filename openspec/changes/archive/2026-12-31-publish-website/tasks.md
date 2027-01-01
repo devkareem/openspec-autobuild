@@ -5,4 +5,4 @@
 
 ## 2. Integration
 
-- [ ] 2.1 Turn on GitHub Pages, publish the website, follow every link at the real address, look at it on a wide screen and at 360 px, then run all checks and compare the result with every scenario of the spec
+- [x] 2.1 Turn on GitHub Pages, publish the website, follow every link at the real address, look at it on a wide screen and at 360 px, then run all checks and compare the result with every scenario of the spec
