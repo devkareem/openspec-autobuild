@@ -32,6 +32,9 @@ it.each([['--help'], ['-h'], ['scan', '--help'], ['nonsense', '-h']])(
       'builder',
       'plan',
       'approve <code>',
+      'copy',
+      'clean',
+      '--folder',
       '--pays',
       '--dollars',
       '--json',
@@ -63,6 +66,9 @@ it.each([
   [['plan', '--dollars', '0'], '"--dollars" takes a number above zero, and not "0".'],
   [['approve'], '"approve" needs the code that "openspec-autobuild plan" shows.'],
   [['approve', 'a1', 'b2'], '"approve" takes one code, and not "a1 b2".'],
+  [['copy', 'here'], '"copy" takes no further words, such as "here".'],
+  [['copy', '--folder='], '"--folder" needs the path of a folder.'],
+  [['clean', '--folder', 'x'], 'The option "--folder" belongs to the command "copy".'],
 ])('refuses %j with exit code 2', async (args, message) => {
   expect(await start(newFolder(), args)).toEqual({
     code: 2,

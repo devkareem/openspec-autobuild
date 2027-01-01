@@ -40,6 +40,13 @@ When a change passed everything, the program SHALL archive it with OpenSpec, che
 - **WHEN** OpenSpec cannot archive a change
 - **THEN** the change is not shown as finished, and the message of OpenSpec is kept
 
+### Requirement: Finished changes stay finished
+A session MUST NOT change the commits of a finished change. After each session, the program SHALL check that these commits are still part of the branch of the run. When they are not, it MUST bring them back and keep what the session has made.
+
+#### Scenario: A session writes a finished commit anew
+- **WHEN** a session amends or removes the commit of an earlier change
+- **THEN** that commit is back before the checks run, the files of the session are kept, and the next result reaches the branch of the person
+
 ### Requirement: A run goes on where it stopped
 After a stop, a crash or a restart of the computer, the program SHALL go on with the same change and the same session, and MUST NOT repeat finished changes.
 

@@ -1,6 +1,6 @@
 // Uses the finished website in a real browser, the way visitors do who want no movement. So all still pictures
 // are there. What moves is tested in movement.test.ts.
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AXE } from '../../site/checks/browser.ts';
@@ -39,28 +39,30 @@ let pages: string[];
 
 beforeAll(async () => {
   folder = website();
-  // One step that is built today is only planned in this copy, and the other way around. So the test does
-  // not depend on what is built on the day when it runs.
-  const requirement = (name: string) => `### Requirement: ${name}\nIt SHALL work.\n`;
-  put(
-    join(folder, 'openspec/specs/project-scan/spec.md'),
-    requirement('Readiness is explained') + requirement('A scan changes nothing'),
-  );
-  put(
-    join(folder, 'openspec/changes/add-list/specs/project-scan/spec.md'),
-    `## ADDED Requirements\n\n${requirement('Unfinished changes are listed')}`,
-  );
-  rmSync(join(folder, 'openspec/changes/add-questions-first'), { recursive: true, force: true });
-  put(
-    join(folder, 'openspec/specs/questions-first/spec.md'),
-    requirement('All changes are read for questions') +
-      requirement('Each question can be answered fast'),
+  // Some steps that are built today are only planned in this copy, and the other way around. Every other
+  // requirement that a scene shows is planned. So the test does not depend on what is built on the day when it runs.
+  const onlyBuilt = (capability: string, ...built: string[]) => {
+    const text = (names: string[]) =>
+      names.map((name) => `### Requirement: ${name}\nIt SHALL work.\n`).join('');
+    const shown = all.flatMap(({ shows }) => shows).filter((one) => one.capability === capability);
+    const planned = new Set(shown.map(({ requirement }) => requirement));
+    for (const name of built) expect(planned.delete(name), name).toBe(true);
+    put(join(folder, 'openspec/specs', capability, 'spec.md'), text(built));
+    put(
+      join(folder, 'openspec/changes', `add-${capability}-later/specs`, capability, 'spec.md'),
+      `## ADDED Requirements\n\n${text([...planned])}`,
+    );
+  };
+  onlyBuilt('project-scan', 'Readiness is explained', 'A scan changes nothing');
+  onlyBuilt(
+    'questions-first',
+    'All changes are read for questions',
+    'Each question can be answered fast',
   );
   // The branch of a run is there first. Reviews and pictures, about which the same step tells, are not.
-  put(
-    join(folder, 'openspec/specs/safe-workspace/spec.md'),
-    requirement('Results come back as a branch'),
-  );
+  onlyBuilt('safe-workspace', 'Results come back as a branch');
+  for (const capability of ['review-loop', 'live-testing', 'progress-dashboard'])
+    onlyBuilt(capability);
   pages = [
     '/',
     '/docs/',

@@ -36,6 +36,7 @@ const plan: ShownPlan = {
   limits: { hours: 72, dollars: 1, reviews: 8, check_rounds: 5, silent_minutes: 50 },
   protection: 'rules',
   ...{ files: ['.env'], values: ['DATABASE_URL'], secrets: ['DATABASE_URL'] },
+  notPassedOn: { files: ['.env.local'], folders: ['dist/'], values: ['SHOP_TOKEN'] },
   answers: [{ question: 'Which currency?', answer: 'Euro' }],
   approval: { state: 'missing', code: 'a1b2c3' },
 };
@@ -71,6 +72,11 @@ Protection: rules
 Ignored files that a run gets: .env
 Variables that a run gets: DATABASE_URL
 Variables that are never shown: DATABASE_URL
+Files that Git ignores and that a run does not get: .env.local
+  Does your project need one of them? Then write its name into "files" in openspec/autobuild.yaml.
+Folders that Git ignores and that a run does not get: dist/
+Variables of this terminal that a run does not get: SHOP_TOKEN
+  Does your project need one of them? Then write its name into "values" in openspec/autobuild.yaml.
 Answers:
   Which currency? Euro
 

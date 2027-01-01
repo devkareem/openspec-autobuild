@@ -150,7 +150,8 @@ describe('files of every kind are read', () => {
     '%2F',
     'xoxb',
     ' ',
-  ])('and a long line of %j is no problem', (piece) => {
+    // The title has only the number. GitHub searches the output of a failed run too, and would find the piece there.
+  ])('and a long line of piece %# is no problem', (piece) => {
     expect(lookInFile(Buffer.from(piece.repeat(300_000)), names).readable).toBe(true);
   });
 });

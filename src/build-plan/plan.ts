@@ -2,6 +2,7 @@
 import type { Agent, Clock } from '../agent-sessions/index.js';
 import { findOpenSpec } from '../openspec/index.js';
 import type { Reason, ScannedChange, State } from '../project-scan/index.js';
+import { notPassedOn, type NotPassedOn } from '../safe-workspace/index.js';
 import { approvalOf, builtIn, codeOf, differences, printsOf } from './approval.js';
 import { askForNeeds, forgetAnswer } from './ask.js';
 import { checkOrder } from './check.js';
@@ -46,6 +47,8 @@ export interface ShownPlan extends Pick<Plan, 'builder' | 'checks' | 'limits' | 
   files: string[];
   values: string[];
   secrets: string[];
+  /** Ignored files and variables that are here and that a run does not get. The person decides about each. */
+  notPassedOn: NotPassedOn;
   answers: Plan['answers'];
   approval: {
     state: 'missing' | 'valid' | 'outdated';
@@ -122,10 +125,15 @@ export async function makePlan(settings: PlanSettings): Promise<ShownPlan | unde
   const plan = readPlan(text);
   // What a session said is in the file now, so that the person can take a line of it out.
   checkOrder(plan, names, now.fromSpecs);
-  return show(now, plan, news);
+  return show(now, plan, news, await notPassedOn(project, plan));
 }
 
-function show({ project, changes }: Look, plan: Plan, news: string[]): ShownPlan {
+function show(
+  { project, changes }: Look,
+  plan: Plan,
+  news: string[],
+  rest: NotPassedOn,
+): ShownPlan {
   const built = builtIn(project, plan);
   const { builder, checks, limits, protection, files, values, secrets, answers } = plan;
   const isLeft = ({ name }: { name: string }) => changes.some((one) => one.name === name);
@@ -142,7 +150,7 @@ function show({ project, changes }: Look, plan: Plan, news: string[]): ShownPlan
       .map((one) => ({ ...shown(one), reasons: whyApart(one, plan, changes) })),
     finished: plan.order.filter((one) => !isLeft(one)).map(({ name }) => name),
     ...{ checks, limits, ...(protection ? { protection } : {}) },
-    ...{ files, values, secrets, answers },
+    ...{ files, values, secrets, notPassedOn: rest, answers },
     approval: approvalFor(project, plan, built.length > 0),
   };
 }

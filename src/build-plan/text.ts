@@ -1,6 +1,7 @@
 // How a plan reads for a person, who should be able to judge it in two minutes.
 import { oneLine } from '../messages/index.js';
 import type { Reason } from '../project-scan/index.js';
+import { questionLines } from '../safe-workspace/index.js';
 import { inWords } from './approval.js';
 import type { ShownChange, ShownPlan } from './plan.js';
 
@@ -43,7 +44,8 @@ const checkLines = ({ checks }: ShownPlan) =>
         }),
       ];
 
-function limitLines({ limits, protection, files, values, secrets }: ShownPlan): string[] {
+function limitLines(plan: ShownPlan): string[] {
+  const { limits, protection, files, values, secrets } = plan;
   const { hours, dollars, silent_minutes, check_rounds, reviews } = limits;
   const all = [
     hours === undefined ? 'no limit for the time' : many(hours, 'hour'),
@@ -60,6 +62,7 @@ function limitLines({ limits, protection, files, values, secrets }: ShownPlan): 
     ...(files.length ? [`Ignored files that a run gets: ${files.join(', ')}`] : []),
     ...(values.length ? [`Variables that a run gets: ${values.join(', ')}`] : []),
     ...(secrets.length ? [`Variables that are never shown: ${secrets.join(', ')}`] : []),
+    ...questionLines(plan.notPassedOn),
   ];
 }
 

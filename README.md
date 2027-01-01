@@ -1,6 +1,6 @@
 # OpenSpec Autobuild
 
-**This is a plan and its first piece, and nothing is released yet.** The program will build, test and review your planned OpenSpec changes one after another, while you are away. So far it can list the changes that are left, try the coding agents that can do the work, and plan the order.
+**This is a plan and its first piece, and nothing is released yet.** The program will build, test and review your planned OpenSpec changes one after another, while you are away. So far it can list the changes that are left, try the coding agents that can do the work, plan the order, and make the copy of your project that the work happens in.
 
 To try that, you need Node 22.20 or newer, pnpm, Git, and OpenSpec 2.0.0 or newer in your project or on your computer. In a copy of this repository:
 
@@ -42,6 +42,20 @@ node <folder of this repository>/dist/cli/index.js approve <code>
 ```
 
 Nothing is built yet. Later, a run will start only from an approved plan. [docs/plan-file.md](docs/plan-file.md) explains every field.
+
+A run never works in your own folder. To see the copy that it gets:
+
+```bash
+node <folder of this repository>/dist/cli/index.js copy
+```
+
+The copy starts from your last commit and gets a new folder in your home folder under `.openspec-autobuild`, or in the one that `--folder` names. It shares nothing with your repository and has no address to push to. Files that Git ignores, such as `.env`, and variables of your terminal get there only when the approved plan names them. `plan` and `copy` list what is left out. When you start `copy` again, it goes on with the copy that is there, and says what is different in it. What a run finishes comes back as one branch of its own, and nothing else in your repository changes.
+
+```bash
+node <folder of this repository>/dist/cli/index.js clean
+```
+
+removes the copy again. Close what you have open in it first, also a terminal that stands there. It only removes a plain copy: one repository with nothing in progress, no file that is not committed and no stash, and only commits that a branch of yours has. Every other copy stays, such as one in which a session has made another repository. Then it names the reason and the folder, and you can take what you need out of it and delete it yourself.
 
 ## How it will work
 

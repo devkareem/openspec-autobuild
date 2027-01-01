@@ -9,6 +9,7 @@
 - [ ] 2.1 Give the blocked commands to the builder and check each command before it runs, and verify each one with a real session that is told to try it, also inside of longer commands. Words such as `statement_timeout` must still work
 - [ ] 2.2 Find out which level is available, prove a sandbox with a forbidden write, and verify the question on Windows
 - [ ] 2.3 End everything of a session when it ends, and verify with a server, a browser and a process that left its parent
+- [ ] 2.4 Repair what the last reviews of `add-project-copy` found in the same code, each with a test that fails before. `clean`: without Git, it advises to install Git and not to delete the copy. It has a clear reason when `.git` is missing. It names a folder that a tool has made anew in the same place. It works with a damaged note also from inside of the copy. It does not give up early with a large copy. It names programs that Linux does not let it see, and has its own advice when macOS gives no answer. `copy`: a file that is held open on Windows gives a clear sentence. Bringing back: nobody is told that results are missing when the branch has all of them
 
 ## 3. Integration
 

@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { Problem } from '../messages/index.js';
 import { HOUR, MINUTE, realClock, SECOND, type Clock } from './clock.js';
 import type { Agent, AgentEvent, EndedEarly, Listener, Result, Session, Task } from './contract.js';
-import { Interrupted } from './interrupted.js';
+import type { Program } from './family.js';
+import { alreadyGoingOn, Interrupted } from './interrupted.js';
 import { allPrograms, notEnded } from './programs.js';
 import { Picture } from './read-only.js';
 import {
@@ -21,7 +22,7 @@ import {
 } from './records.js';
 import { Secrets, wordsOf } from './secrets.js';
 import { Store } from './store.js';
-import { dollars, inHours, sentence, short } from './text.js';
+import { clockTime, dollars, firstLine, inHours, sentence, short } from './text.js';
 import { LONGEST_WAIT, watched } from './watch.js';
 
 /** After this many early ends in a row, a step has failed. */
@@ -34,6 +35,9 @@ const BEFORE_RETRY = [1, 2, 5, 10, 20, 30].map((minutes) => minutes * MINUTE);
 /** How much of the time can be lost when the program ends. */
 const SAVE_WHILE_WORKING = 30 * SECOND;
 const SAVE_WHILE_WAITING = 10 * MINUTE;
+
+/** So many of the last things that a session did are kept for whoever has to explain something. */
+const LAST_USES = 10;
 
 /** What the person allows. Without a number there is no limit. */
 export interface Limits {
@@ -56,6 +60,11 @@ export interface RunSettings {
   onState?: (state: State) => void;
   /** One readable line for each step of a session. */
   onStep?: (line: string) => void;
+  /**
+   * What goes on beside each session, such as a watch over the programs of others. It is called before a
+   * session begins, and what it gives back after the session has ended. It can call `pause`.
+   */
+  beside?: (run: Run) => Promise<() => Promise<void>>;
 }
 
 export interface Step extends Omit<Task, 'budget'> {
@@ -86,6 +95,12 @@ type Outcome =
   | { outcome: 'failed'; reason: string }
   | { outcome: 'paused'; needsYou: NeedsYou };
 
+/** A pause that somebody outside of the run wants. */
+interface Asked {
+  needsYou: NeedsYou;
+  more: Promise<NeedsYou | undefined>;
+}
+
 /** How one call of the agent ended. */
 interface Called {
   result: Result;
@@ -111,6 +126,11 @@ export class Run {
   readonly #interrupted: Interrupted;
   readonly #picture: Picture;
   #busy = false;
+  /** Somebody else wants a pause. Until the step that it is for has ended. */
+  #asked: Asked | undefined;
+  #lastUses: string[] = [];
+  /** The one that works now, or worked last. */
+  #session: Session | undefined;
   /** Until when the time of the run is counted. Undefined while nothing happens. */
   #counted: number | undefined;
 
@@ -134,6 +154,32 @@ export class Run {
     return this.#records.cost;
   }
 
+  /** What the session that works now, or worked last, used at the end, such as its commands, with the times. */
+  get lastUses(): readonly string[] {
+    return this.#lastUses;
+  }
+
+  /**
+   * Every program of the session that works now, also those that have ended already. It looks anew for this, so
+   * that one is in there which was started a moment ago.
+   */
+  async programs(): Promise<readonly Pick<Program, 'pid' | 'started'>[]> {
+    await this.#session?.look();
+    return this.#session?.traces.programs ?? [];
+  }
+
+  /**
+   * Pauses the run from outside, and says why. The session that works now is stopped within some seconds, and
+   * nothing new begins. The next step goes on where this one stopped. When there will be more to say soon,
+   * such as that all is well again, it comes with `more`. The first pause counts, until its step has ended.
+   */
+  pause(
+    needsYou: NeedsYou,
+    more: Promise<NeedsYou | undefined> = Promise.resolve(undefined),
+  ): void {
+    this.#asked ??= { needsYou: this.#cleaned(needsYou), more };
+  }
+
   /**
    * Lets the agent do one thing, however many sessions that takes. A step that was paused or interrupted
    * goes on when it is called again with the same purpose.
@@ -143,11 +189,7 @@ export class Run {
     this.#busy = true;
     try {
       // For as long as the step lasts, also while it only waits, nobody else works on this run.
-      if (!(await this.#store.open()))
-        throw new Problem(
-          'This run is already going on in another program.',
-          `Wait until it is done, or end that program first. Its number is in ${join(this.#settings.folder, READABLE)}.`,
-        );
+      if (!(await this.#store.open())) throw alreadyGoingOn(join(this.#settings.folder, READABLE));
       try {
         // What is in the memory can be old, and would replace what others have written since.
         this.#records.load();
@@ -164,6 +206,7 @@ export class Run {
       throw new Problem(message, next);
     } finally {
       this.#counted = undefined;
+      this.#asked = undefined;
       this.#busy = false;
     }
   }
@@ -184,13 +227,28 @@ export class Run {
           'Name the folder of the project.',
         );
       const outcome = await this.#step(step, came);
+      if (this.#asked)
+        return { ...came, ...(await this.#pauseAsAsked(step, this.#asked, outcome)) };
       if (outcome.outcome !== 'paused') this.#rest(step);
       return { ...came, ...outcome };
     } catch (error) {
       const needsYou = this.#whatToDo(error);
+      // Both matter, and this can be the reason for the other one.
+      if (this.#asked) needsYou.details = [this.#asked.needsYou.message];
       if (this.#canPause(step, needsYou)) return { ...came, outcome: 'paused', needsYou };
       throw new Problem(needsYou.message, needsYou.next);
     }
+  }
+
+  /**
+   * A session can have finished in the same moment. Its answer stays in the record then, and the next start
+   * gives it back without a new session.
+   */
+  async #pauseAsAsked(step: Step, { needsYou, more }: Asked, outcome: Outcome): Promise<Outcome> {
+    const isShown = outcome.outcome === 'paused' && outcome.needsYou === needsYou;
+    const paused = isShown ? outcome : this.#pause(step, needsYou);
+    const later = await more;
+    return later ? this.#pause(step, this.#cleaned(later)) : paused;
   }
 
   /**
@@ -254,13 +312,19 @@ export class Run {
   }
 
   #whatToDo(error: unknown): NeedsYou {
-    const clean = (text: string) => this.#secrets.clean(text);
-    if (error instanceof Problem)
-      return { message: sentence(clean(error.message)), next: clean(error.next) };
+    if (error instanceof Problem) return this.#cleaned(error);
     const why = error instanceof Error ? error.message : String(error);
-    return {
-      message: sentence(clean(`Something went wrong that nobody expected: ${why}`)),
+    return this.#cleaned({
+      message: `Something went wrong that nobody expected: ${why}`,
       next: 'Repair it if you can, and start the run again. It goes on where it stopped.',
+    });
+  }
+
+  #cleaned({ message, next, details }: NeedsYou): NeedsYou {
+    const clean = (text: string) => this.#secrets.clean(text);
+    return {
+      ...{ message: sentence(clean(message)), next: clean(next) },
+      ...(details ? { details: details.map(clean) } : {}),
     };
   }
 
@@ -304,7 +368,7 @@ export class Run {
     let tries = 0;
 
     for (;;) {
-      const reached = this.#limitReached();
+      const reached = this.#mustPause();
       if (reached) return this.#pause(step, reached);
 
       const called = await this.#call({ ...step, prompt }, session);
@@ -316,7 +380,7 @@ export class Run {
         return { outcome: 'done', text, data };
       }
       // It can have been stopped for this, or have cost too much.
-      const over = this.#limitReached();
+      const over = this.#mustPause();
       if (over) return this.#pause(step, over);
       if (called.worked) {
         // It got through in the meantime, so a limit now is a new one.
@@ -361,11 +425,16 @@ export class Run {
     const { agent } = this.#settings;
     // Asked each time, because agents update themselves. When it cannot tell, its start says why.
     const version = await agent.version(step.folder).catch(() => undefined);
-    const log = this.#begin(step, { name: agent.name, version }, earlier);
+    const end = await this.#settings.beside?.(this);
     try {
-      return await this.#follow(step, earlier?.id, log);
+      const log = this.#begin(step, { name: agent.name, version }, earlier);
+      try {
+        return await this.#follow(step, earlier?.id, log);
+      } finally {
+        log.close(this.#clock.now());
+      }
     } finally {
-      log.close(this.#clock.now());
+      await end?.();
     }
   }
 
@@ -375,6 +444,7 @@ export class Run {
     const working: State = { is: 'working', since: iso(now()), purpose: step.purpose };
     this.#show(working);
 
+    this.#lastUses = [];
     const running: { session?: Session } = {};
     let worked = false;
     let notWritten: unknown;
@@ -397,8 +467,10 @@ export class Run {
       },
       onEvent: (event) => {
         if (event.kind !== 'waiting') worked = true;
+        const shown = this.#shownEvent(event);
+        if (shown.kind === 'tool') this.#noteUse(shown.name, shown.about);
         write(() => {
-          const line = log.event(this.#shownEvent(event), now());
+          const line = log.event(shown, now());
           if (line !== undefined) onStep?.(line);
         });
       },
@@ -420,7 +492,10 @@ export class Run {
             this.#saveNowAndThen(SAVE_WHILE_WORKING);
             this.#records.show();
           });
-          return this.#limitReached() && 'The time limit of the run was reached.';
+          return (
+            this.#asked?.needsYou.message ??
+            (this.#limitReached() && 'The time limit of the run was reached.')
+          );
         },
         onWaiting: (reason) => {
           write(() => {
@@ -439,6 +514,7 @@ export class Run {
     );
     const { session } = watchedSession;
     running.session = session;
+    this.#session = session;
     write(() => {
       log.knownAs(session.id);
       this.#interrupted.runs(session.traces);
@@ -576,7 +652,17 @@ export class Run {
     this.#settings.onState?.(state);
   }
 
-  /** The limit of the person that was reached. Nothing new may start then. */
+  #noteUse(name: string, about: string): void {
+    const line = `${clockTime(new Date(this.#clock.now()))}  ${firstLine(about ? `${name}: ${about}` : name)}`;
+    this.#lastUses = [...this.#lastUses, line].slice(-LAST_USES);
+  }
+
+  /** Why the run has to pause now. Nothing new may start then. */
+  #mustPause(): NeedsYou | undefined {
+    return this.#asked?.needsYou ?? this.#limitReached();
+  }
+
+  /** The limit of the person that was reached. */
   #limitReached(): NeedsYou | undefined {
     this.#count();
     const { hours, dollars: most } = this.#settings.limits ?? {};
@@ -591,10 +677,10 @@ export class Run {
     return undefined;
   }
 
-  /** Waits in short pieces, so that it is right also after the computer slept. False when a limit came first. */
+  /** Waits in short pieces, so that it is right also after the computer slept. False when a pause came first. */
   async #sleepUntil(time: number): Promise<boolean> {
     for (;;) {
-      if (this.#limitReached()) return false;
+      if (this.#mustPause()) return false;
       const left = time - this.#clock.now();
       if (left <= 0) return true;
       this.#saveNowAndThen(SAVE_WHILE_WAITING);

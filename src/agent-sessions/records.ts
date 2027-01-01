@@ -15,6 +15,8 @@ import { textOf } from './whole-file.js';
 export interface NeedsYou {
   message: string;
   next: string;
+  /** What helps to understand it, one line each, such as the last commands of a session. */
+  details?: string[];
 }
 
 /** Times are texts such as 2026-01-05T10:00:00.000Z. */

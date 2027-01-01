@@ -1,8 +1,10 @@
+# safe-workspace Specification
+
 ## Purpose
 
 Lets a run work for days on a person's computer without touching their files, branches, other programs or accounts.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: The run has its own copy
 A run SHALL work in its own copy of the project outside of the project folder. The person's files, current branch, stashes and settings MUST stay as they are.
@@ -53,8 +55,12 @@ The program SHALL copy files that Git ignores, and pass on environment values, o
 - **THEN** the person is asked for this file by name, and the copy gets it only after a yes
 
 ### Requirement: The copy can be removed
-The program SHALL remove the copy of a run on request, and MUST refuse while it holds work that is not in the person's repository.
+The program SHALL remove the copy of a run on request, and MUST refuse while it holds work that is not in the person's repository. It SHALL only remove a plain copy: one repository, nothing in progress in it, and nothing but commits that the person's repository has. In every other case it MUST keep the copy, name what it found, and say how the person deletes it by hand.
 
 #### Scenario: Cleaning up
 - **WHEN** a person cleans up after a finished run
 - **THEN** the copy and its programs are gone, and the branch, the report and the logs stay
+
+#### Scenario: More than a plain copy
+- **WHEN** a session has made another repository in the copy, or the person's repository does not have the commit that the run began with
+- **THEN** the copy stays, and the program names the reason and the folder to delete by hand

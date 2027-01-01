@@ -2,6 +2,7 @@
 
 - [ ] 1.1 Take the words of the scenes from the list of the program and the numbers from a recorded run, and verify with a changed word and a made-up number
 - [ ] 1.2 Compare each step with the finished program, correct what was built in another way, and verify that no step is marked as planned that exists, and none is unmarked that does not
+- [ ] 1.3 Show the step that an address names or that a search in the page finds, count a held key only once, and print whole pictures, and verify each in a real browser. The reviews of `add-scene-movement` found these
 
 ## 2. The front page
 
