@@ -75,6 +75,12 @@ class Page {
     return this.lines.join('\n');
   }
 
+  /** That nothing can be added there. */
+  wrongAt(node: Node, message: string, next: string): Problem {
+    const line = this.lineOf(startOf(node)) + 1;
+    return new Problem(`Line ${line} of ${PLAN}: ${message}`, `${next} Then ${AGAIN}.`);
+  }
+
   lineOf(sign: number): number {
     return this.#counter.linePos(sign).line - 1;
   }
@@ -105,13 +111,14 @@ class Page {
     return line;
   }
 
-  entries(): Entry[] {
-    const list = this.pair('order')?.value;
+  /** Those of the order, or the checks. */
+  entries(of: 'order' | 'checks' = 'order'): Entry[] {
+    const list = this.pair(of)?.value;
     if (!isSeq(list)) return [];
     return (list.items as YAMLMap[]).map((map) => {
       const first = this.lineOf(startOf(map));
       const indent = indentOf(this.lines[first]);
-      const name = nameOf(map.get('change', true));
+      const name = nameOf(map.get(of === 'order' ? 'change' : 'name', true));
       return { name, map, indent, first, last: this.behind(map, indent) - 1 };
     });
   }
@@ -128,13 +135,8 @@ const startOf = (node: Node) => node.range?.[0] ?? 0;
 /** YAML can be written in more ways than this file can add to. That is said before a session costs something. */
 export function checkCanBeEdited(text: string): void {
   const page = new Page(text);
-  const wrong = (node: Node, message: string, next: string) =>
-    new Problem(
-      `Line ${page.lineOf(startOf(node)) + 1} of ${PLAN}: ${message}`,
-      `${next} Then ${AGAIN}.`,
-    );
   if (page.root.flow)
-    throw wrong(
+    throw page.wrongAt(
       page.root,
       'All fields are between "{" and "}", and nothing can be added there.',
       'Write each one on a line of its own, such as "version: 1".',
@@ -143,10 +145,14 @@ export function checkCanBeEdited(text: string): void {
   if (!isSeq(list) || list.items.length === 0) return;
   const example = 'Write each change on a line of its own, such as "- change: add-login".';
   if (list.flow)
-    throw wrong(list, 'The order is between "[" and "]", and nothing can be added there.', example);
+    throw page.wrongAt(
+      list,
+      'The order is between "[" and "]", and nothing can be added there.',
+      example,
+    );
   for (const { map, first } of page.entries())
     if (!/^\s*- +$/.test((page.lines[first] ?? '').slice(0, page.columnOf(startOf(map)))))
-      throw wrong(map, 'This change does not begin right behind its "- ".', example);
+      throw page.wrongAt(map, 'This change does not begin right behind its "- ".', example);
 }
 
 /** Takes out what stands behind a name, such as "[]". The name and its notes stay. */
@@ -274,5 +280,69 @@ export function setNotReady(text: string, reasons: ReadonlyMap<string, string>):
   const first = hasTitle ? line - 1 : line;
   const isApart = page.lines[first - 1]?.trim() === '';
   page.lines.splice(isApart ? first - 1 : first, line - first + (isApart ? 1 : 0));
+  return page.text;
+}
+
+/** The fields of a check, each with what stands behind it in the file. */
+export type Lines = readonly (readonly [field: string, value: string])[];
+
+/** How a value reads in the file, on one line. */
+export const asValue = (value: string | number | true | readonly string[]): string => {
+  if (typeof value === 'string') return plain(value);
+  if (typeof value !== 'object') return String(value);
+  return `[${value.map((one) => (/^[a-z][\w-]*$/i.test(one) ? one : quoted(one))).join(', ')}]`;
+};
+
+/** Fills a list of checks that has nothing in it, or makes one at the end. With none, it says that there are none. */
+export function addChecks(text: string, checks: readonly Lines[]): string {
+  const page = new Page(text.endsWith('\n') ? text : `${text}\n`);
+  const lines = checks.flatMap((fields) =>
+    fields.map(([field, value], i) => `  ${i ? ' ' : '-'} ${field}: ${value}`),
+  );
+  const list = lines.length ? 'checks:' : 'checks: []';
+  const pair = page.pair('checks');
+  if (!pair) page.insert(page.lines.length - 1, ['', list, ...lines]);
+  else {
+    const at = page.lineOf(startOf(pair.key));
+    page.lines[at] = (page.lines[at] ?? '').replace('checks:', list);
+    page.insert(at + 1, lines);
+  }
+  return page.text;
+}
+
+/** If the file has this field for the check with this place in the list, whatever stands behind it. */
+export function hasField(text: string, place: number, field: string): boolean {
+  const page = new Page(text);
+  const entry = page.entries('checks')[place];
+  return entry !== undefined && page.pair(field, entry.map) !== undefined;
+}
+
+/** Writes one field of the check with this place in the list, or takes it out. A note behind it stays. */
+export function setField(
+  text: string,
+  place: number,
+  field: string,
+  value: string | undefined,
+): string {
+  const page = new Page(text.endsWith('\n') ? text : `${text}\n`);
+  const entry = page.entries('checks')[place];
+  if (!entry) return text;
+  // A line below it would break the file, and then nobody could read the next check in there.
+  if (entry.map.flow)
+    throw page.wrongAt(
+      entry.map,
+      'This check is between "{" and "}", and nothing can be added there.',
+      'Write each of its fields on a line of its own, as docs/plan-file.md shows it.',
+    );
+  const there = page.pair(field, entry.map);
+  if (!there) {
+    const indent = ' '.repeat(page.columnOf(startOf(entry.map)));
+    if (value !== undefined) page.insert(entry.last + 1, [`${indent}${field}: ${value}`]);
+  } else if (value === undefined)
+    takeOut(page, page.lineOf(startOf(there.key)), there.value ?? there.key);
+  else {
+    const [start = 0, end = start] = there.value?.range ?? [];
+    return `${page.text.slice(0, start).trimEnd()} ${value}${page.text.slice(end)}`;
+  }
   return page.text;
 }

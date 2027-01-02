@@ -60,6 +60,13 @@ export class Field {
     throw this.wrong(`"${this.name}" has no text.`, 'Write it behind the name, on the same line.');
   }
 
+  /** A text that has to be one line, also when it is written over several that YAML joins. */
+  oneLine(next: string): string {
+    const text = this.text().trim();
+    if (/[\r\n]/.test(text)) throw this.wrong(`"${this.name}" has more than one line.`, next);
+    return text;
+  }
+
   amount(): number {
     const value = isScalar(this.#node) ? this.#node.value : undefined;
     if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
@@ -70,6 +77,10 @@ export class Field {
     const value = isScalar(this.#node) ? this.#node.value : undefined;
     if (Number.isSafeInteger(value) && (value as number) > 0) return value as number;
     throw this.wrong(`"${this.name}" is not a whole number above zero.`, 'Write one, such as 5.');
+  }
+
+  get isYesOrNo(): boolean {
+    return isScalar(this.#node) && typeof this.#node.value === 'boolean';
   }
 
   yes(): boolean {

@@ -37,11 +37,10 @@ builder: Claude Code
 # build it earlier or later, or write "leave_out: true" below it when you do not want it in this run.
 order:
 
-# The commands that prove the work, such as your tests. "minutes" is how long one may take at most:
-#   - name: tests
-#     command: npm test
-#     minutes: 20
-checks: []
+# The commands that prove the work, such as your tests. The program finds them and tries each one once, in a
+# copy of your last commit. At one that fails already, write "repair_first: true" or "leave_out: true". One
+# that erases data needs your yes, and "plan" says how to give it.
+checks:
 
 # Without "hours" and "dollars", a run has no limit for its time and its cost.
 limits:
@@ -106,6 +105,7 @@ function waiting(
 const meaningOf = (plan: Plan) =>
   JSON.stringify({
     ...plan,
+    checks: plan.checks.map((check) => Object.entries(check).sort(([a], [b]) => (a < b ? -1 : 1))),
     order: plan.order.map(({ name, needs, leaveOut }) => [
       name,
       leaveOut,
@@ -193,7 +193,8 @@ export function grow(before: string | undefined, facts: Facts): Grown {
   return { text: text === whole ? start : text, news };
 }
 
-function says(text: string, wanted: Plan): boolean {
+/** If the text says exactly this. */
+export function says(text: string, wanted: Plan): boolean {
   try {
     return meaningOf(readPlan(text)) === meaningOf(wanted);
   } catch (error) {

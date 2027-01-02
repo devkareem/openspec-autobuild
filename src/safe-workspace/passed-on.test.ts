@@ -8,7 +8,15 @@ import { computer, editPlan, planned, planIn } from '../../test/planned.js';
 import { claudeCode, Run } from '../agent-sessions/index.js';
 import type { ShownPlan } from '../build-plan/index.js';
 import { asProblem } from '../messages/index.js';
-import { environment, findCopy, makeCopy, notPassedOn, removedAsText, type Made } from './index.js';
+import {
+  environment,
+  environmentOfProject,
+  findCopy,
+  makeCopy,
+  notPassedOn,
+  removedAsText,
+  type Made,
+} from './index.js';
 
 /** A project with files that Git ignores. */
 function withIgnored(rules: string, files: Record<string, string>): string {
@@ -126,6 +134,18 @@ describe('Only agreed files and values are passed on', () => {
     });
     const sameName = environment(['gh_token'], others);
     expect(sameName).toEqual(process.platform === 'win32' ? { GH_TOKEN: 'a' } : {});
+  });
+
+  it('and a command of the project gets nothing of an agent, unless the person names it', () => {
+    const system = { PATH: '/bin', HOME: '/home/me', LC_ALL: 'C' };
+    const names = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'];
+    const more = ['CODEX_API_KEY', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'CLAUDECODE', 'GH_TOKEN'];
+    const all = {
+      ...system,
+      ...Object.fromEntries([...names, ...more].map((name) => [name, 'a'])),
+    };
+    expect(environmentOfProject([], all)).toEqual(system);
+    expect(environmentOfProject(['CODEX_API_KEY'], all)).toEqual({ ...system, CODEX_API_KEY: 'a' });
   });
 
   it('and everything that is left out has a name in the question', async () => {

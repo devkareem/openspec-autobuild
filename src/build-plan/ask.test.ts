@@ -239,6 +239,38 @@ describe('goes on where it stopped', () => {
     expect(received()).toHaveLength(3);
   });
 
+  it('with the same session, when it was interrupted while it corrected its answer', async () => {
+    const project = documents();
+    const wrong = answer({ 'add-a': { 'add-c': 'It uses c.' }, 'add-b': {} });
+    const { agent, received } = scripted(
+      ends(wrong),
+      [{ say: 'I correct it.' }, { end: failure }],
+      ends(right, 0.75),
+    );
+    const clock = new TestClock();
+    const question = { agent, project, changes, finished, dollars: 5, clock };
+    await expect(askForNeeds(question)).rejects.toThrow('Nobody is signed in.');
+    expect((await askForNeeds(question)).size).toBe(2);
+    const [, second, third, ...others] = received();
+    expect(others).toEqual([]);
+    // Nobody pays for a new session that reads everything again, and this one still learns what was wrong.
+    expect([second?.sessionId, third?.sessionId]).toEqual(['session-1', 'session-1']);
+    expect(third?.prompt).toContain('- "add-a" needs "add-c", which is no change of the list.\n');
+  });
+
+  it('and begins anew after three answers that could not be used', async () => {
+    const project = documents();
+    const wrong = ends({ changes: [] });
+    const { agent, received } = scripted(wrong, wrong, wrong, ends(right));
+    const question = { agent, project, changes, finished, dollars: 5, clock: new TestClock() };
+    await expect(askForNeeds(question)).rejects.toThrow('gave no usable answer in 3 tries');
+    expect((await askForNeeds(question)).size).toBe(2);
+    expect(received().map(({ sessionId }) => sessionId)).toEqual([
+      ...[undefined, 'session-1', 'session-1', undefined],
+    ]);
+    expect(received()[3]?.prompt).not.toContain('cannot be used');
+  });
+
   it('but with a new one when somebody has edited them', async () => {
     const project = documents();
     const { agent, received } = scripted(

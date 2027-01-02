@@ -5,7 +5,15 @@ import { createAgent } from '../src/agent-sessions/adapter.js';
 export { createAgent };
 import { findOnPath } from '../src/programs/index.js';
 import { claude, claudeStandIn } from './claude-code.js';
-import { commitAll, installOpenSpec, newFolder, put, start, versions } from './helpers.js';
+import {
+  commitAll,
+  installOpenSpec,
+  newFolder,
+  put,
+  start,
+  versions,
+  withShell,
+} from './helpers.js';
 import {
   receivedIn,
   scriptedAdapter,
@@ -103,35 +111,64 @@ mkdirSync(join(home, 'AppData', 'Local'), { recursive: true });
 Object.assign(process.env, { HOME: home, USERPROFILE: home });
 Object.assign(process.env, { TEMP: temporary, TMP: temporary, TMPDIR: temporary });
 
-/** A computer on which Claude Code gives these answers, one for each call. */
-export const computer = (...answers: object[]) =>
-  computerWith(
-    answers.map((data, i) => [
-      ...claude.init(),
-      ...claude.result({ structured_output: data, total_cost_usd: 0.25 * (i + 1) }),
-    ]),
-  );
+/** What a session says about one check. */
+export interface SampleCheck {
+  name: string;
+  command: string;
+  from?: string;
+  proves?: string;
+  tests?: boolean;
+  prepares?: boolean;
+  beside?: string[];
+  erases?: string | null;
+}
 
-/** A computer on which Claude Code does this. */
-export function computerWith(calls: Play[][]) {
-  const { programs, received, folder: script } = claudeStandIn({ calls });
+/** What a session answers that has looked for the checks. */
+export const checksAnswer = (...checks: SampleCheck[]) => ({
+  checks: checks.map((check) => ({
+    ...{ from: '.gitignore', proves: `What ${check.name} proves.`, tests: check.name === 'tests' },
+    ...{ prepares: false, beside: [], erases: null, ...check },
+  })),
+});
+
+const answers = (all: object[], cost = 0.25) =>
+  all.map((data, i) => [
+    ...claude.init(),
+    ...claude.result({ structured_output: data, total_cost_usd: cost * (i + 1) }),
+  ]);
+
+/** A computer on which Claude Code gives these answers, one for each call. */
+export const computer = (...all: object[]) => computerWith(answers(all));
+
+/** A computer on which Claude Code finds these checks. What the changes need is not asked for one change. */
+export const computerWithChecks = (...all: object[]) => computerWith([], answers(all, 0.1));
+
+/** A computer on which Claude Code does this. Without calls for them, it finds no checks. */
+export function computerWith(calls: Play[][], checks = answers([checksAnswer()])) {
+  const stand = claudeStandIn({ calls, checks });
+  const { programs, received, receivedForChecks, folder: script } = stand;
   // The real Git, because a batch file cannot stand for it here. The stand-in is found before anything else.
-  const path = [programs, dirname(findOnPath('git') ?? '')];
+  const path = withShell([programs, dirname(findOnPath('git') ?? '')]);
   return {
-    ...{ received, path, script },
+    ...{ received, receivedForChecks, path, script },
     /** Starts the compiled program in a folder, as a person does in a terminal. */
     run: (folder: string, ...args: string[]) => start(folder, args, path),
   };
 }
 
 /** An agent that plays these calls, for tests that do not need the whole program. */
-export function scripted(...calls: ScriptedCall[]) {
+export const scripted = (...calls: ScriptedCall[]) =>
+  scriptedWith(calls, [[{ end: { data: checksAnswer() } }]]);
+
+/** The same, with other calls for when it has to find the checks of a project. */
+export function scriptedWith(calls: ScriptedCall[], checks: ScriptedCall[]) {
   const script = newFolder('script');
-  writeScript(script, calls);
+  writeScript(script, calls, checks);
   return {
     script,
     agent: createAgent(scriptedAdapter(script)),
     received: () => receivedIn(script),
+    receivedForChecks: () => receivedIn(join(script, 'checks')),
   };
 }
 

@@ -1,10 +1,10 @@
 // Projects that a run makes a copy of, and what happens in such a copy.
 import { execSync } from 'node:child_process';
-import { basename, dirname, join } from 'node:path';
-import { findOnPath } from '../src/programs/index.js';
+import { basename, join } from 'node:path';
 import { asProblem, Problem } from '../src/messages/index.js';
 import { makeCopy, removeCopy, type Copy } from '../src/safe-workspace/index.js';
 import { commitAll, git, newFolder, put } from './helpers.js';
+export { withShell } from './helpers.js';
 // Gives each test that comes near the folder of a run a home folder of its own.
 import './planned.js';
 
@@ -52,15 +52,6 @@ export function finish(copy: Copy, name: string): string {
   git(copy.folder, 'commit', '--quiet', '-m', `${name}: done`);
   return git(copy.folder, 'rev-parse', 'HEAD');
 }
-
-/**
- * With the folder of `sh`. Git needs it to clone and to fetch from a folder, and one of the two that come with
- * Git for Windows does not find it by itself. docs/FACTS.md says more.
- */
-export const withShell = (path: readonly string[]) => [
-  ...path,
-  ...[findOnPath('sh')].flatMap((file) => (file === undefined ? [] : [dirname(file)])),
-];
 
 /** Every branch with its commit. */
 export const branches = (folder: string) =>

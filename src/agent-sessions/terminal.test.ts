@@ -25,6 +25,7 @@ it('A secret is known by its name, whichever agent or program it belongs to', ()
       'LATER_AGENT_TOKEN',
       'PGPASSWORD',
       'my_api_key',
+      ...['DB_PASS', 'DBPASS', 'PASS', 'SHOP_DB_PWD', 'DBPWD', 'MYSQL_PASSWD'],
       'npm_config_//registry.example.com/:_authToken',
     ],
   ]);
@@ -35,6 +36,8 @@ it('A secret is known by its name, whichever agent or program it belongs to', ()
       'OPENAI_IDENTITY_TOKEN_FILE',
     ]),
     ...valuesOf(['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'PATH', 'SSH_AUTH_SOCK', 'KEYBOARD']),
+    // Where the terminal stands, and a word that only ends like one.
+    ...valuesOf(['PWD', 'OLDPWD', 'COMPASS']),
     // Without this, each 1 and each "true" in a log would become unreadable.
     ...{ USE_API_KEY: '1', KEEP_TOKEN: 'true', SEND_HEADERS: 'off', EMPTY_SECRET: '' },
   };

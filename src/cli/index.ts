@@ -3,7 +3,14 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'node:path';
 import { parseArgs } from 'node:util';
 import { builderAsText, builders, checkEach, type Payer } from '../agent-sessions/index.js';
-import { approve, approvedPlan, makePlan, planAsText } from '../build-plan/index.js';
+import {
+  approve,
+  approvedPlan,
+  leftAsText,
+  makePlan,
+  planAsText,
+  removeLeft,
+} from '../build-plan/index.js';
 import { asProblem, oneLine, Problem } from '../messages/index.js';
 import { withoutRepository } from '../programs/index.js';
 import { asText, scan } from '../project-scan/index.js';
@@ -17,8 +24,8 @@ import {
 } from '../safe-workspace/index.js';
 
 const HELP = `Builds, tests and reviews all planned OpenSpec changes, one after another, while you are away.
-So far it can list them, try the coding agent that will do the work, plan their order, and make the
-copy of your project that the work happens in.
+So far it can list them, try the coding agent that will do the work, plan their order, find and try
+the checks of your project, and make the copy of it that the work happens in.
 
 Usage: openspec-autobuild [command] [options]
 
@@ -31,12 +38,15 @@ Commands:
   plan           Write the order of all changes into openspec/autobuild.yaml, with a reason for
                  each need, and show it. The file belongs to you: change it, and start this again.
                  When a change is new in it, a session of your coding agent reads all of them.
-  approve <code> Agree to the plan as "plan" has shown it, with the code from there. A later
-                 change of the plan or of a change in it needs a new approval.
+                 Another one finds the commands that check your project. Each is tried once in a
+                 copy that is thrown away, and you are asked before one that erases data.
+  approve <code> Agree to the plan as "plan" has shown it, with the code from there. It needs a new
+                 approval when you edit it or a change in it. Before the copy of a run is made, a
+                 new commit does that too, and so does another value that the plan passes on.
   copy           Make the copy of your project that a run works in, from your last commit and with
                  the ignored files that the approved plan names. Your own files and branches stay
                  as they are.
-  clean          Remove this copy. It stays as long as a program uses it. It also stays when it can
+  clean          Remove this copy, and what interrupted tries of checks have left. It stays as long as a program uses it. It also stays when it can
                  hold work that is not in your repository, and then you get the reason and can delete
                  its folder yourself.
 
@@ -45,7 +55,7 @@ Options:
   --pays <who>   For "builder" and "plan": "sign-in" for your own sign-in in each agent, which is
                  what happens without this option, or "key" for the API keys in this terminal:
                  ANTHROPIC_API_KEY for Claude Code, and CODEX_API_KEY for Codex
-  --dollars <n>  For "plan": the most that its session may cost, as the agent reports it.
+  --dollars <n>  For "plan": the most that each of its sessions may cost, as the agent reports it.
                  Without this option, 5. Codex does not report it, so there it has no effect
   --folder <f>   For "copy": the folder in which the copy gets a new folder of its own, such as on
                  another drive. Without this option, in your home folder under .openspec-autobuild
@@ -92,6 +102,9 @@ function read(args: string[]) {
   }
 }
 
+/** What was said before the end, for a program that reads JSON. It matters also when the end is an error. */
+const news: string[] = [];
+
 const COMMANDS = ['scan', 'builder', 'plan', 'approve', 'copy', 'clean'];
 
 type Values = ReturnType<typeof read>['values'];
@@ -124,6 +137,7 @@ async function plan(values: Values): Promise<string> {
   const shown = await makePlan({
     ...{ folder: process.cwd(), agents: builders({ ...payer(values), env }), dollars },
     onNews: (line) => {
+      news.push(line);
       if (values.json) return;
       console.log(oneLine(line));
       between = '\n';
@@ -139,7 +153,7 @@ async function copy(values: Values): Promise<string> {
   if (values.folder === '') throw new WrongUse('"--folder" needs the path of a folder.');
   const { project } = await scan(process.cwd());
   // Approving a plan is the yes to each file and variable that it names.
-  const { files, values: names } = approvedPlan(project);
+  const { files, values: names } = await approvedPlan(project);
   const agreed = { files, values: names };
   const { folder } = values;
   const made = await makeCopy({ project, agreed, ...(folder === undefined ? {} : { folder }) });
@@ -153,12 +167,18 @@ async function clean(values: Values): Promise<string> {
   const folder = process.cwd();
   // The copy stays as long as a program stands in it, and this one can do that itself.
   process.chdir(parse(folder).root);
+  // First of all, because the copy of a run can have a reason to stay.
+  const left = await removeLeft();
+  if (!values.json)
+    leftAsText(left).forEach((line) => {
+      console.log(oneLine(line));
+    });
   const removed = await removeCopy(folder);
   const others = removed ? [] : copiesWithoutProject();
   const withoutProject = others.map(({ project, folder }) => ({ project, folder }));
   return values.json
-    ? JSON.stringify({ version: 1, removed: removed ?? null, withoutProject }, null, 2)
-    : removedAsText(removed, others);
+    ? JSON.stringify({ version: 1, removed: removed ?? null, withoutProject, left }, null, 2)
+    : removedAsText(removed, others, left.removed.length + left.kept.length > 0);
 }
 
 async function answer(args: string[]): Promise<string | undefined> {
@@ -195,7 +215,7 @@ async function answer(args: string[]): Promise<string | undefined> {
       const { project, approved } = await approve(process.cwd(), code);
       return values.json
         ? JSON.stringify({ version: 1, project, approved }, null, 2)
-        : 'You approved the plan. A later change of the plan, or of a change in it, needs a new approval.';
+        : 'You approved the plan. It needs a new approval when you edit it or a change in it. Before the copy of a run is made, a new commit does that too, and so does another value that the plan passes on.';
     }
     default: {
       const result = await scan(process.cwd());
@@ -207,7 +227,8 @@ async function answer(args: string[]): Promise<string | undefined> {
 /** A program that reads JSON gets JSON also when something is wrong. */
 function explain(error: unknown, json: boolean): void {
   const { message, next } = asProblem(error);
-  if (json) console.log(JSON.stringify({ version: 1, error: { message, next } }, null, 2));
+  const told = news.length ? { news } : {};
+  if (json) console.log(JSON.stringify({ version: 1, error: { message, next }, ...told }, null, 2));
   else console.error(`${oneLine(message)}\nNext: ${oneLine(next)}`);
   process.exitCode = error instanceof WrongUse ? 2 : 1;
 }

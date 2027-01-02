@@ -22,13 +22,33 @@ export interface PlannedChange {
 export interface Check {
   name: string;
   command: string;
+  /** The file of the project in which it was found. */
+  from?: string;
+  /** What is true when it passes, in one sentence. Without the check, nobody knows that. */
+  proves?: string;
+  /** It runs tests. */
+  tests: boolean;
+  /** The others need it in a fresh copy, such as the packages that it installs. */
+  prepares: boolean;
   /** How long it may take at most. */
   minutes: number;
-  /** How long it took when it was tried. Without it, nobody has tried it. */
-  seconds?: number;
-  erasesData: boolean;
   /** The checks that can run at the same time. */
   beside: string[];
+  erasesData: boolean;
+  /** Which data that is. */
+  erases?: string;
+  /** The yes of the person: the code from the question. So it counts only for exactly what they were asked. */
+  mayErase?: string;
+  /** How long it took when it was tried. Without it, nobody has tried it. The program writes this. */
+  seconds?: number;
+  /** Why it did not pass then. The program writes this too. */
+  failed?: string;
+  /** It fails already, and the run repairs that before the first change. */
+  repairFirst: boolean;
+  /** The person does not want it, so it is never run. */
+  leaveOut: boolean;
+  /** False when the person does not want to wait for it before the run. */
+  try: boolean;
 }
 
 const LIMITS = {
@@ -58,6 +78,8 @@ export interface Plan {
   /** Why a change is not built now, for those that nobody left out. The program writes this. */
   notReady: Record<string, string>;
   checks: Check[];
+  /** Somebody has listed the checks. The list can be empty, when nothing checks the project. */
+  hasChecks: boolean;
   limits: Partial<Record<Limit, number>>;
   protection?: Protection;
   /** Files that Git ignores and that a run may have, and names of variables. Never their values. */
@@ -127,23 +149,49 @@ function readOrder(field: Field): PlannedChange[] {
   });
 }
 
+/** For YAML, "no" is a text and not a no. So such a word is refused, and not taken for the name of some data. */
+export const isNoName = (text: string) =>
+  /^(?:yes|no|on|off|y|n|n\/a|none|nothing|null|true|false|unknown)[.!]?$/i.test(text.trim());
+
+/** Either a yes or no, or the name of the data, which is a yes that says more. */
+function readErases(field: Field): Pick<Check, 'erasesData' | 'erases'> {
+  if (!field.given) return { erasesData: false };
+  if (field.isYesOrNo || isNoName(field.text())) return { erasesData: field.yes() };
+  return { erasesData: true, erases: field.text().trim() };
+}
+
 function readChecks(field: Field): Check[] {
   const all = field.list().map((entry) => {
-    const of = entry.fields(['name', 'command', 'minutes', 'seconds', 'erases_data', 'beside']);
-    const [name, seconds, erases] = [
-      of('name').needed('name: tests'),
-      of('seconds'),
-      of('erases_data'),
-    ];
+    const of = entry.fields([
+      ...(['name', 'command', 'from', 'proves', 'tests', 'prepares', 'minutes'] as const),
+      ...(['beside', 'erases_data', 'may_erase', 'seconds', 'failed'] as const),
+      ...(['repair_first', 'leave_out', 'try'] as const),
+    ]);
+    const name = of('name').needed('name: tests');
+    const isSaid = (field: 'tests' | 'prepares' | 'repair_first' | 'leave_out') =>
+      of(field).given && of(field).yes();
+    const may = of('may_erase');
+    const isNo = may.given && may.isYesOrNo && !may.yes();
     const check: Check = {
-      name: name.text(),
-      command: of('command').needed('command: npm test').text(),
+      name: name.oneLine('Give it a short name.'),
+      command: of('command')
+        .needed('command: npm test')
+        .oneLine('Write all of it on one line, and join its parts with "&&".'),
+      ...(of('from').given ? { from: of('from').text() } : {}),
+      ...(of('proves').given ? { proves: of('proves').text().trim() } : {}),
+      ...{ tests: isSaid('tests'), prepares: isSaid('prepares') },
       minutes: of('minutes').needed('minutes: 20').amount(),
-      ...(seconds.given ? { seconds: seconds.amount() } : {}),
-      erasesData: erases.given && erases.yes(),
       beside: of('beside')
         .list()
-        .map((other) => other.text()),
+        .map((other) => other.text().trim()),
+      ...readErases(of('erases_data')),
+      ...(may.given && !isNo ? { mayErase: may.text().trim() } : {}),
+      ...(of('seconds').given ? { seconds: of('seconds').amount() } : {}),
+      ...(of('failed').given ? { failed: of('failed').text() } : {}),
+      repairFirst: isSaid('repair_first'),
+      // A no to erasing is a no to the command.
+      leaveOut: isSaid('leave_out') || isNo,
+      try: !of('try').given || of('try').yes(),
     };
     return { check, name, beside: of('beside') };
   });
@@ -153,7 +201,8 @@ function readChecks(field: Field): Check[] {
       throw name.wrong(`There are two checks "${check.name}".`, 'Give one of them another name.');
     const others = names.filter((other) => other !== check.name);
     for (const other of beside.list())
-      if (!others.includes(other.text())) throw other.unknown('other check', other.text(), others);
+      if (!others.includes(other.text().trim()))
+        throw other.unknown('other check', other.text(), others);
   }
   return all.map(({ check }) => check);
 }
@@ -246,7 +295,7 @@ export function readPlan(text: string, known?: Known): Plan {
         .entries()
         .map(({ value }) => [value.name, value.text()]),
     ),
-    checks: readChecks(of('checks')),
+    ...{ checks: readChecks(of('checks')), hasChecks: of('checks').given },
     limits: readLimits(of('limits')),
     ...(protection.given ? { protection: readProtection(protection) } : {}),
     files: readFiles(of('files')),

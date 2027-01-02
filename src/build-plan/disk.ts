@@ -12,7 +12,7 @@ import {
   statSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { writeWhole } from '../agent-sessions/index.js';
+import { rewriteWhole, writeWhole } from '../agent-sessions/index.js';
 import { Problem } from '../messages/index.js';
 import { notUtf8, PLAN } from './field.js';
 
@@ -79,10 +79,10 @@ export function checkPlanCanBeSaved(project: string): void {
 }
 
 /** Writes all of the new text or nothing, so that the old one is never lost. */
-function save(file: string, text: string, mode: number): void {
+function save(file: string, write: () => void): void {
   try {
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-    writeWhole(file, text, mode);
+    write();
   } catch (error) {
     try {
       rmSync(`${file}.new`, { force: true });
@@ -95,10 +95,14 @@ function save(file: string, text: string, mode: number): void {
 
 export function savePlan(project: string, text: string): void {
   checkPlanCanBeSaved(project);
-  const file = join(project, PLAN);
-  // A link stays a link, and the file keeps its rights.
-  if (existsSync(file)) save(realpathSync(file), text, statSync(file).mode & 0o777);
-  else save(file, text, 0o666);
+  const named = join(project, PLAN);
+  const isThere = existsSync(named);
+  // A link stays a link.
+  const file = isThere ? realpathSync(named) : named;
+  save(file, () => {
+    if (isThere) rewriteWhole(file, text);
+    else writeWhole(file, text, 0o666);
+  });
 }
 
 /** Removes a copy that is not needed any more. That somebody holds it is no reason to stop anything. */
@@ -112,5 +116,7 @@ export function remove(folder: string): void {
 
 /** For the folder of the run, where only the person may read. */
 export const saveForRun = (file: string, text: string) => {
-  save(file, text, 0o600);
+  save(file, () => {
+    writeWhole(file, text);
+  });
 };

@@ -1,6 +1,6 @@
 // An agent for tests. It plays a list of steps for each call, costs nothing, and does the same every
 // time. It is a real program, so everything around an agent is tested with it too.
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Adapter } from '../../src/agent-sessions/adapter.ts';
 import type {
@@ -51,8 +51,16 @@ export const receivedIn = (folder: string) =>
     .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
     .map((name) => JSON.parse(readFileSync(join(folder, name), 'utf8')) as ReceivedCall);
 
-export const writeScript = (folder: string, calls: readonly ScriptedCall[]) => {
+/** With checks, it has other calls for a task that asks for the checks of a project, in a folder of their own. */
+export const writeScript = (
+  folder: string,
+  calls: readonly ScriptedCall[],
+  checks?: readonly ScriptedCall[],
+) => {
   writeFileSync(join(folder, 'script.json'), JSON.stringify(calls));
+  if (!checks) return;
+  mkdirSync(join(folder, 'checks'), { recursive: true });
+  writeScript(join(folder, 'checks'), checks);
 };
 
 function reader(task: Task) {
