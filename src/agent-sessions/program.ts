@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { statSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { basename, isAbsolute } from 'node:path';
 import type { Readable } from 'node:stream';
 import type { Program } from './family.js';
 import { allPrograms, ProgramTree, thisSystem, withMark, type Traces } from './programs.js';
@@ -15,6 +15,8 @@ export interface Command {
   folder: string;
   /** What it gets to read. */
   input: string;
+  /** A longer line is left out, and a note says so. Half of it could show half of a secret, which nobody finds. */
+  longestLine?: number;
 }
 
 /** How a program ended. */
@@ -40,20 +42,31 @@ export interface RunningProgram {
 }
 
 /** Passes on whole lines, however the pieces arrive. */
-function byLine(stream: Readable, onLine: (line: string) => void): () => void {
+function byLine(stream: Readable, onLine: (line: string) => void, longest: number): () => void {
   let pieces: string[] = [];
+  let length = 0;
+  const add = (piece: string) => {
+    length += piece.length;
+    if (length <= longest) pieces.push(piece);
+    else pieces = ['… This line is left out, because it is too long.'];
+  };
+  const take = () => {
+    const line = pieces.join('');
+    pieces = [];
+    length = 0;
+    return line;
+  };
   stream.setEncoding('utf8');
   stream.on('data', (chunk: string) => {
     const [first = '', ...rest] = chunk.split('\n');
-    pieces.push(first);
+    add(first);
     for (const next of rest) {
-      onLine(pieces.join('').replace(/\r$/, ''));
-      pieces = [next];
+      onLine(take().replace(/\r$/, ''));
+      add(next);
     }
   });
   return () => {
-    const last = pieces.join('');
-    pieces = [];
+    const last = take();
     if (last) onLine(last);
   };
 }
@@ -66,7 +79,7 @@ const KEPT = 64_000;
 
 /** Starts a program and follows it to its end. It never throws: what went wrong is in the ending. */
 export function startProgram(
-  { file, args, env, folder, input }: Command,
+  { file, args, env, folder, input, longestLine = Infinity }: Command,
   mark: string,
   onLine: (line: string, from: 'output' | 'errors') => void,
 ): RunningProgram {
@@ -83,7 +96,9 @@ export function startProgram(
   /** Stops everything that belongs to it, and gives back the names. */
   const stopAll = async (): Promise<string[]> => {
     if (!tree) return [];
-    const nameOf = ({ pid, name }: Program) => `${name} (${pid})`;
+    // On macOS, the name is the whole path. That is long, and can have the name of a person in it.
+    const nameOf = ({ pid, name }: Program) =>
+      `${name.startsWith('/') ? basename(name) : name} (${pid})`;
     unsure = undefined;
     try {
       const { found, left } = await tree.stop();
@@ -124,16 +139,24 @@ export function startProgram(
         );
       const flush = [
         stdout &&
-          byLine(stdout, (line) => {
-            onLine(line, 'output');
-          }),
+          byLine(
+            stdout,
+            (line) => {
+              onLine(line, 'output');
+            },
+            longestLine,
+          ),
         stderr &&
-          byLine(stderr, (line) => {
-            errors.push(line);
-            let length = errors.reduce((sum, one) => sum + one.length, 0);
-            while (errors.length > 1 && length > KEPT) length -= errors.shift()?.length ?? 0;
-            onLine(line, 'errors');
-          }),
+          byLine(
+            stderr,
+            (line) => {
+              errors.push(line);
+              let length = errors.reduce((sum, one) => sum + one.length, 0);
+              while (errors.length > 1 && length > KEPT) length -= errors.shift()?.length ?? 0;
+              onLine(line, 'errors');
+            },
+            longestLine,
+          ),
       ];
       const exited = new Promise<void>((resolve, reject) => {
         child.once('exit', () => {

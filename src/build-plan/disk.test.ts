@@ -91,6 +91,10 @@ describe('writes the whole plan or nothing', () => {
     if (windows) return;
     // Windows has other rights, and only with special ones it makes a link to a file.
     expect(statSync(planFile(folder)).mode & 0o777).toBe(0o640);
+    // Most systems take the right of a group to write away from every new file.
+    chmodSync(planFile(folder), 0o664);
+    savePlan(folder, TEXT);
+    expect(statSync(planFile(folder)).mode & 0o777).toBe(0o664);
     const linked = newFolder();
     mkdirSync(join(linked, 'openspec'));
     symlinkSync(planFile(folder), planFile(linked));

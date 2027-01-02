@@ -5,7 +5,7 @@
 
 ## 2. Build and check
 
-- [ ] 2.1 Take the protection level and the agreed files and values from the plan, and verify with a plan that has each of them and one that has none
+- [ ] 2.1 Take the agreed files and values from the plan, and verify with a plan that has each of them and one that has none. Until `add-safe-workspace` brings the protection levels, `start` refuses to run a real agent and says why. Verify that only the scripted agent of the tests gets through
 - [ ] 2.2 Leave the task and the answer of a session as they are when a value is known as a secret only by the name of its variable, and verify with `DB_PASSWORD=postgres` that both keep the word and that logs and records do not. Verify too that the tests pass in a terminal with real keys of an agent
 - [ ] 2.3 Write the prompt for building, and verify that it names the checks and limits of the plan and nothing of a certain project
 - [ ] 2.4 Run the checks of the plan with time limits, and verify passing, failing, hanging and unreliable ones
@@ -21,4 +21,4 @@
 
 ## 4. Integration
 
-- [ ] 4.1 Build the trial project with Claude Code from start to end, stop it once in the middle, then run all checks and compare the result with every scenario of both specs
+- [ ] 4.1 Build the trial project with the scripted agent from start to end, stop it once in the middle, then run all checks and compare the result with every scenario of both specs

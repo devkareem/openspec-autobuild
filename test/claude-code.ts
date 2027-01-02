@@ -2,7 +2,7 @@
 // The recordings of errors come from the real Claude Code 2.1.358 too, talking to a small server on the
 // same computer that answered as the documents of the API say. Names, paths, numbers and times in all
 // of them are made up. The end of the login has only a made-up day, and the real one is a full time.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Part } from '../src/agent-sessions/parts.js';
@@ -98,17 +98,23 @@ export function claudeStandIn({
   version = '2.1.358 (Claude Code)',
   help = HELP,
   calls = [] as Play[][],
+  /** What it does when it has to find the checks of a project. These calls have numbers of their own. */
+  checks = [] as Play[][],
   env = {} as NodeJS.ProcessEnv,
 }) {
   const folder = newFolder('script of claude');
+  const forChecks = join(folder, 'checks');
+  mkdirSync(forChecks);
   writeFileSync(join(folder, 'script.json'), JSON.stringify(calls));
+  writeFileSync(join(forChecks, 'script.json'), JSON.stringify(checks));
   const play = pathToFileURL(join(root, 'test/scripted-agent/play.ts')).href;
   const programs = programFolder(
     'claude',
     `import { readFileSync } from 'node:fs';
 import { noteCall, play, readInput } from ${JSON.stringify(play)};
-const folder = ${JSON.stringify(folder)};
 const args = process.argv.slice(2);
+const isForChecks = args.some((arg) => arg.includes('"checks":'));
+const folder = isForChecks ? ${JSON.stringify(forChecks)} : ${JSON.stringify(folder)};
 if (args[0] === '--version') console.log(${JSON.stringify(version)});
 else if (args[0] === '--help') console.log(${JSON.stringify(help.join('\n'))});
 else {
@@ -135,5 +141,7 @@ else {
     // Nothing else can be found, so a test never starts the real one.
     env: { ...withoutPath(), ...env, PATH: programs } as NodeJS.ProcessEnv,
     received: () => receivedIn(folder) as ReceivedByClaude[],
+    /** The calls that had to find the checks. */
+    receivedForChecks: () => receivedIn(forChecks) as ReceivedByClaude[],
   };
 }

@@ -4,6 +4,7 @@
 // So a stranger can look like a child. A real child is never older than its parent, and that is
 // what this file checks. "taskkill /T", and "kill" and "timeout" in Git Bash, are not used here.
 import { spawnSync } from 'node:child_process';
+import { constants, setPriority } from 'node:os';
 
 const LIST = `Get-CimInstance Win32_Process | Where-Object { $_.CreationDate } | ForEach-Object {
   [pscustomobject]@{ pid = $_.ProcessId; parent = $_.ParentProcessId; name = $_.Name; command = [string]$_.CommandLine
@@ -75,3 +76,9 @@ export function stopFamily(pid) {
   }
   return ended;
 }
+
+/**
+ * Lets every other program on this computer go first when all of them want to work at the same time. Whatever this
+ * one starts gets the same priority, and what it starts as well.
+ */
+export const giveWay = () => setPriority(constants.priority.PRIORITY_BELOW_NORMAL);

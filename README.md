@@ -1,6 +1,6 @@
 # OpenSpec Autobuild
 
-**This is a plan and its first piece, and nothing is released yet.** The program will build, test and review your planned OpenSpec changes one after another, while you are away. So far it can list the changes that are left, try the coding agents that can do the work, plan the order, and make the copy of your project that the work happens in.
+**This is a plan and its first piece, and nothing is released yet.** The program will build, test and review your planned OpenSpec changes one after another, while you are away. So far it can list the changes that are left, try the coding agents that can do the work, plan the order, find and try the checks of your project, and make the copy of it that the work happens in.
 
 To try that, you need Node 22.20 or newer, pnpm, Git, and OpenSpec 2.0.0 or newer in your project or on your computer. In a copy of this repository:
 
@@ -33,7 +33,9 @@ To plan the order in which your changes are built:
 node <folder of this repository>/dist/cli/index.js plan
 ```
 
-A session of your coding agent reads a copy of all unfinished changes, and says which ones need each other and why. The program adds what follows from the specs, sorts them, and writes the plan into `openspec/autobuild.yaml`. Its cost depends on how much you have planned. With Claude Code, it stops at 5 dollars at the prices of the API, unless you allow more with `--dollars`. After that, only a new change needs another session.
+A session of your coding agent reads a copy of all unfinished changes, and says which ones need each other and why. The program adds what follows from the specs, sorts them, and writes the plan into `openspec/autobuild.yaml`. Its cost depends on how much you have planned. With Claude Code, it stops at 5 dollars at the prices of the API, unless you allow more with `--dollars`. After that, only a new change needs another session for this.
+
+A second session finds the commands that check your project, such as lint and tests, with the same limit. The program tries each of them once, in a copy of your last commit that it throws away. If one fails already, you choose to repair it first or to leave it out. If one erases data, such as a local database, it is not run before you agree. After a commit, a session looks at these commands again, and all of them are tried again, because they can do something else by then.
 
 The file belongs to you. Change what you want, and start `plan` again: it checks the file and shows the plan, and your order, your values and your comments stay. When you agree, approve it with the code that `plan` shows:
 
@@ -55,7 +57,7 @@ The copy starts from your last commit and gets a new folder in your home folder 
 node <folder of this repository>/dist/cli/index.js clean
 ```
 
-removes the copy again. Close what you have open in it first, also a terminal that stands there. It only removes a plain copy: one repository with nothing in progress, no file that is not committed and no stash, and only commits that a branch of yours has. Every other copy stays, such as one in which a session has made another repository. Then it names the reason and the folder, and you can take what you need out of it and delete it yourself.
+removes the copy again, and what is left when a try of your checks was interrupted. Close what you have open in it first, also a terminal that stands there. It only removes a plain copy: one repository with nothing in progress, no file that is not committed and no stash, and only commits that a branch of yours has. Every other copy stays, such as one in which a session has made another repository. Then it names the reason and the folder, and you can take what you need out of it and delete it yourself.
 
 ## How it will work
 

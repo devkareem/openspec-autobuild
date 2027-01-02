@@ -72,12 +72,21 @@ function waysToWrite(sign: string): string {
   return `(?:${named.join('|')}|${BACKSLASH}{0,16}(?:${plain.join('|')}))`;
 }
 
+/** A pattern cannot have any length. So a whole file that stands in a variable is looked for in parts. */
+const LONGEST_PIECE = 5000;
+
+function inParts(piece: string): string[] {
+  const count = Math.ceil(piece.length / LONGEST_PIECE);
+  const size = Math.ceil(piece.length / count);
+  return Array.from({ length: count }, (_, i) => piece.slice(i * size, (i + 1) * size));
+}
+
 /** The value, and each long line of it, because programs often show line by line. */
 function piecesOf(value: string): string[] {
   const text = value.replaceAll('\r\n', '\n');
   const lines = text.split('\n').map((line) => line.trim());
   const long = lines.length > 1 ? lines.filter((line) => line.length >= SHORTEST_LINE) : [];
-  return [text, text.trim(), ...long];
+  return [text, text.trim(), ...long].flatMap(inParts);
 }
 
 /** One text to look for. */

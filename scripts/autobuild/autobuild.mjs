@@ -30,7 +30,7 @@ import { PID, readState, runningIn, writeState } from './files.mjs';
 import { runLane } from './lane.mjs';
 import { removeOwn } from './linux.mjs';
 import { finishedChanges, makePlan, outOfDate, PLAN, readPlan, show } from './plan.mjs';
-import { programs, stopFamily } from './processes.mjs';
+import { giveWay, programs, stopFamily } from './processes.mjs';
 import { planOf, planSchema } from './prompts.mjs';
 import { cost, readOr, REPORT, spentOn, time, word } from './report.mjs';
 
@@ -238,6 +238,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     // Its changes and their sessions mark their Linux containers with it.
     process.env.AUTOBUILD_RUN = resolve('.');
     stayAwake();
+    giveWay();
     await work(() => coordinate({ plan: readPlan(), retry }));
   } else
     console.log(

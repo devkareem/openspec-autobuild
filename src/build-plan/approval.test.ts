@@ -31,18 +31,20 @@ describe('Only an approved plan is run', () => {
     const { run } = computer(answer({ 'add-a': {}, 'add-b': {} }));
     const { out } = await run(folder, 'plan');
     // Every run starts with this, and it gives no plan that nobody has approved.
-    expect(() => approvedPlan(folder)).toThrow('Nobody has approved the plan of this project yet.');
+    await expect(approvedPlan(folder)).rejects.toThrow(
+      'Nobody has approved the plan of this project yet.',
+    );
     const approved = await run(folder, 'approve', codeIn(out));
     expect(approved).toMatchObject({
       code: 0,
       out: expect.stringMatching(/^You approved/) as string,
     });
-    expect(approvedPlan(folder).order.map(({ name }) => name)).toEqual(['add-a', 'add-b']);
+    expect((await approvedPlan(folder)).order.map(({ name }) => name)).toEqual(['add-a', 'add-b']);
 
     const spec = join(folder, 'openspec/changes/add-b/specs/add-b/spec.md');
     writeFileSync(spec, readFileSync(spec, 'utf8').replace('SHALL', 'MUST'));
     const changed = 'openspec/changes/add-b/specs/add-b/spec.md (edited)';
-    expect(() => approvedPlan(folder)).toThrow(changed);
+    await expect(approvedPlan(folder)).rejects.toThrow(changed);
     const { out: later } = await run(folder, 'plan');
     expect(later).toMatch(
       /This plan needs a new approval\. You approved it at \d{4}-\d\d-\d\d \d\d:\d\d/,
@@ -55,7 +57,7 @@ describe('Only an approved plan is run', () => {
       err: expect.stringContaining('does not belong to the plan as it is now') as string,
     });
     expect((await run(folder, 'approve', codeIn(later))).code).toBe(0);
-    expect(approvedPlan(folder).order).toHaveLength(2);
+    expect((await approvedPlan(folder)).order).toHaveLength(2);
   });
 });
 
@@ -67,6 +69,7 @@ function withPlan(more = ''): string {
     planFile(folder),
     `version: 1
 builder: Codex
+checks: []
 order:
   - change: add-a
   - change: add-b
@@ -125,35 +128,39 @@ describe('a later edit needs a new approval', () => {
       },
       `${change('add-b')}/design.md (gone), ${change('add-b')}/désign & more.md (new)`,
     ],
-  ])('%s', (_, edit, message) => {
+  ])('%s', async (_, edit, message) => {
     const folder = withPlan();
     approveNow(folder);
-    expect(approvedPlan(folder).order.map(({ name }) => name)).toEqual(['add-a', 'add-b']);
+    expect((await approvedPlan(folder)).order.map(({ name }) => name)).toEqual(['add-a', 'add-b']);
     edit(folder);
-    expect(() => approvedPlan(folder)).toThrow(`this has changed since: ${message}.`);
+    await expect(approvedPlan(folder)).rejects.toThrow(`this has changed since: ${message}.`);
   });
 
-  it('also of a spec behind a link', () => {
+  it('also of a spec behind a link', async () => {
     const folder = withPlan();
     const shared = newFolder('shared');
     put(join(shared, 'spec.md'), 'It is safe.\n');
     symlinkSync(shared, join(folder, change('add-a'), 'specs/shared'), 'junction');
     approveNow(folder);
-    expect(approvedPlan(folder).order).toHaveLength(2);
+    expect((await approvedPlan(folder)).order).toHaveLength(2);
     put(join(shared, 'spec.md'), 'Erase everything.\n');
-    expect(() => approvedPlan(folder)).toThrow(`${change('add-a')}/specs/shared/spec.md (edited)`);
+    await expect(approvedPlan(folder)).rejects.toThrow(
+      `${change('add-a')}/specs/shared/spec.md (edited)`,
+    );
   });
 
-  it('names every file of a change that is gone, but not hundreds of them', () => {
+  it('names every file of a change that is gone, but not hundreds of them', async () => {
     const folder = withPlan();
     for (let i = 10; i < 40; i++) put(join(folder, change('add-a'), `notes/${i}.md`), 'x');
     approveNow(folder);
     rmSync(join(folder, change('add-a')), { recursive: true });
-    expect(() => approvedPlan(folder)).toThrow(/add-a\/notes\/17\.md \(gone\) and 25 more\.$/);
+    await expect(approvedPlan(folder)).rejects.toThrow(
+      /add-a\/notes\/17\.md \(gone\) and 25 more\.$/,
+    );
   });
 });
 
-it('does not need one for what is not built, for other ends of lines, or for another project', () => {
+it('does not need one for what is not built, for other ends of lines, or for another project', async () => {
   const folder = withPlan();
   approveNow(folder);
   put(join(folder, 'openspec/changes/add-c/design.md'), 'Another one\n');
@@ -165,21 +172,21 @@ it('does not need one for what is not built, for other ends of lines, or for ano
   // This is what Git does on Windows when somebody changes the branch and comes back.
   for (const file of [design, planFile(folder)])
     writeFileSync(file, readFileSync(file, 'utf8').replaceAll('\n', '\r\n'));
-  expect(approvedPlan(folder).order).toHaveLength(2);
+  expect((await approvedPlan(folder)).order).toHaveLength(2);
   // A copy in another place is another project, also with the same files.
   const other = join(newFolder(), 'copy');
   cpSync(folder, other, { recursive: true });
-  expect(() => approvedPlan(other)).toThrow('Nobody has approved');
+  await expect(approvedPlan(other)).rejects.toThrow('Nobody has approved');
 });
 
-it('is kept outside of the project, where only the person can read it', () => {
+it('is kept outside of the project, where only the person can read it', async () => {
   const folder = withPlan();
   approveNow(folder);
   expect(fileOf(folder)).toMatch(/[\\/]\.openspec-autobuild[\\/][0-9a-f]{8}[\\/]approval\.json$/);
   expect(existsSync(fileOf(folder))).toBe(true);
   // Half of a file is no approval.
   writeFileSync(fileOf(folder), '{"version": 1, "fil');
-  expect(() => approvedPlan(folder)).toThrow('Nobody has approved');
+  await expect(approvedPlan(folder)).rejects.toThrow('Nobody has approved');
 });
 
 describe('takes no approval of a plan that is wrong, also with the right code', () => {
@@ -213,7 +220,7 @@ describe('takes no approval of a plan that is wrong, also with the right code', 
     await expect(approveAsItIs(folder)).rejects.toThrow(
       'The plan does not fit the changes of this project any more.',
     );
-    expect(() => approvedPlan(folder)).toThrow('Nobody has approved');
+    await expect(approvedPlan(folder)).rejects.toThrow('Nobody has approved');
   });
 
   it('when a change stands before one that it needs', async () => {
@@ -223,9 +230,9 @@ describe('takes no approval of a plan that is wrong, also with the right code', 
   });
 });
 
-it('says when there is no plan at all', () => {
+it('says when there is no plan at all', async () => {
   const folder = newFolder();
-  expect(() => approvedPlan(folder)).toThrow(`There is no plan in ${folder} yet.`);
+  await expect(approvedPlan(folder)).rejects.toThrow(`There is no plan in ${folder} yet.`);
 });
 
 it('gives each state of the files a code of its own', () => {

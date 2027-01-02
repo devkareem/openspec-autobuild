@@ -40,8 +40,8 @@ const OF_SYSTEM = [
 /** The settings and the sign-in of an agent. Who pays is decided elsewhere, and no agent works without them. */
 const OF_AGENT = /^(ANTHROPIC|CLAUDE|CODEX)_|^(CLAUDECODE|AI_AGENT)$/i;
 
-const isAlwaysThere = (name: string) =>
-  OF_AGENT.test(name) || OF_SYSTEM.some((all) => all.test(name));
+const isOfSystem = (name: string) => OF_SYSTEM.some((all) => all.test(name));
+const isAlwaysThere = (name: string) => OF_AGENT.test(name) || isOfSystem(name);
 
 /** On Windows, "Path" and "PATH" are the same variable. */
 const isVariableOf = (all: readonly string[], name: string) =>
@@ -49,13 +49,25 @@ const isVariableOf = (all: readonly string[], name: string) =>
     process.platform === 'win32' ? one.toUpperCase() === name.toUpperCase() : one === name,
   );
 
-/** The variables for everything that a run starts: those of the system and of the agent, and those agreed to. */
+/** The variables for a session: those of the system and of the agent, and those agreed to. */
 export const environment = (
   values: readonly string[],
   env: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv =>
   Object.fromEntries(
     Object.entries(env).filter(([name]) => isAlwaysThere(name) || isVariableOf(values, name)),
+  );
+
+/**
+ * The variables for a command of the project, such as its tests: those of the system, and those agreed to. No agent
+ * has a part in it, so it gets no sign-in of one. A test could spend money with that, or a package could take it.
+ */
+export const environmentOfProject = (
+  values: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv =>
+  Object.fromEntries(
+    Object.entries(env).filter(([name]) => isOfSystem(name) || isVariableOf(values, name)),
   );
 
 /** Those that a project often needs come first, so that nobody overlooks them. */

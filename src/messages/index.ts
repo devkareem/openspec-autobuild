@@ -25,3 +25,9 @@ export const asProblem = (error: unknown): Problem =>
 export const oneLine = (text: string) =>
   // eslint-disable-next-line no-control-regex
   text.replace(/\s*\n\s*/g, ' ').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '\ufffd');
+
+/** Not more than some of them, because a sentence has to stay a sentence. */
+export const some = (names: readonly string[]) =>
+  names.length > 10
+    ? `${names.slice(0, 9).join(', ')} and ${names.length - 9} more`
+    : names.join(', ');

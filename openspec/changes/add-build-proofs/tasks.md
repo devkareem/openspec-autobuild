@@ -10,4 +10,4 @@
 
 ## 3. Integration
 
-- [ ] 3.1 Build the trial project once with a scripted agent that takes each of these shortcuts and once with Claude Code, then run all checks and compare the result with every scenario of the spec
+- [ ] 3.1 Build the trial project once with a scripted agent that takes each of these shortcuts and once with one that takes none, then run all checks and compare the result with every scenario of the spec

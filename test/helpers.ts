@@ -24,7 +24,7 @@ export const versions = {
   tested: join(root, 'node_modules/@fission-ai/openspec'),
 };
 
-export const put = (file: string, text: string) => {
+export const put = (file: string, text: string | Buffer) => {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, text);
 };
@@ -140,6 +140,15 @@ export function gitFolder(): string {
   if (!windows) chmodSync(join(folder, 'git'), 0o755);
   return folder;
 }
+
+/**
+ * With the folder of `sh`. Git needs it to clone and to fetch from a folder, and one of the two that come with
+ * Git for Windows does not find it by itself. docs/FACTS.md says more.
+ */
+export const withShell = (path: readonly string[]) => [
+  ...path,
+  ...[findOnPath('sh')].flatMap((file) => (file === undefined ? [] : [dirname(file)])),
+];
 
 /** The real OpenSpec as a program of the computer. */
 export const openspecFolder = (place = versions.tested) =>

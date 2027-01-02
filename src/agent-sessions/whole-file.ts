@@ -1,4 +1,4 @@
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, chownSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { Problem } from '../messages/index.js';
 
 const windows = process.platform === 'win32';
@@ -23,6 +23,22 @@ function patiently<Value>(work: () => Value): Value {
 /** Writes a file so that nobody ever sees half of it, also after a crash. Only the person may read it. */
 export function writeWhole(file: string, text: string, mode = 0o600): void {
   writeFileSync(`${file}.new`, text, { mode });
+  patiently(() => {
+    renameSync(`${file}.new`, file);
+  });
+}
+
+/** The same for a file that is there and belongs to the person. It keeps its rights and its group. */
+export function rewriteWhole(file: string, text: string): void {
+  const { mode, gid } = statSync(file);
+  writeFileSync(`${file}.new`, text, { mode: 0o600 });
+  try {
+    chownSync(`${file}.new`, -1, gid);
+  } catch {
+    // Only a member of a group can give a file to it.
+  }
+  // The system takes rights away from every new file, such as that of a group to write. So they come after it.
+  chmodSync(`${file}.new`, mode & 0o777);
   patiently(() => {
     renameSync(`${file}.new`, file);
   });

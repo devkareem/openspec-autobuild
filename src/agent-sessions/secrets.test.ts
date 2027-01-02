@@ -188,6 +188,12 @@ describe('A secret is replaced', () => {
     expect(secrets.clean('abcdef abc a b')).toBe('[secret LONG] [secret SHORT] a b');
   });
 
+  it('also a whole file in one value', () => {
+    const file = 'aB3/'.repeat(50_000);
+    const clean = new Secrets({ KEY: file }).clean(`before ${file} after`);
+    expect(clean.replaceAll(PLACE, '')).toBe('before  after');
+  });
+
   it('while everything else stays exactly as it was', () => {
     const line = '{ "big": 12345678901234567890, "a": 1.0, "u": "\\u00e9" }';
     expect(new Secrets({ KEY: 'other' }).cleanLine(line)).toBe(line);

@@ -1,0 +1,39 @@
+## Context
+
+See proposal.md and docs/LESSONS.md, 5 and 6.
+
+## Goals / Non-Goals
+
+**Goals:** when a run starts, every check of the plan has worked once on this computer, or the person knows why not.
+
+**Non-Goals:** writing tests for a project that has none.
+
+## Decisions
+
+- **Checks come from what is there:** scripts of the package, make targets, the files of the continuous integration, CLAUDE.md or AGENTS.md. An agent reads them and proposes, and trying them shows if they work. One read-only session gives all of it in one structured answer: each command, the file in which it was found, what it proves, if it runs tests, if the others need it first, and which data it erases. It reads a fresh copy of the last commit and is told to start nothing. The file has to be there, and the program looks for it.
+- **The questions are answered in the file,** as everything else about a plan: `repair_first: true` or `leave_out: true` for a check that fails already, and `may_erase` with the code from the question or `leave_out: true` for one that erases data. As long as one is open, `plan` shows no code and `approve` refuses. So the choice is a part of the plan that is approved.
+- **Finding out what erases data** has two sources: a list of known commands (reset, drop, prune, down with volumes), and the answer of the session. When in doubt, ask. The list also looks at every script of `package.json` behind a command. It only adds marks, and neither the session nor the person takes one away.
+- **What is known belongs to one state of the project.** A command can start anything in it, so nobody knows after another commit what it does now, or if it still works. What a session said counts for the code, which is everything in the last commit apart from `openspec/`. How a check went counts for everything in it apart from the plan itself, and for the files and values that the check got. It is in the folder of the run, so it also counts only on this computer.
+- **A yes is the code of the question,** as with `approve`. It is made from the command, from what it erases, from all files and values that the plan passes on, and from a random text of this computer. So a yes cannot move to another database, come along from another computer, or be given by starting `plan` once more. The program does not have to remember what anybody was asked. The sentence that the person reads about a value is no part of the code, because it can change without them, such as when a check makes the file of its database.
+- **A session looks at every command anew after a commit,** also at one that the person has written. It answers by number, so nobody has to repeat a name or a command. It is told what was said before, and repeats that when it is still true, so that a yes stays one.
+- **What the person passes on is hidden, unless the last commit has it too** (`hide.ts`). Nothing finds out what a secret looks like or where one stands, because each list of that had a gap. Every part of the files and variables of the person with at least four signs is hidden wherever a check prints it. What is in the commit can be read by everybody who has the code, also by every session, so it is no secret here. Too much is better than too little, because the person reads in which line of which file it stands.
+- **A part begins and ends where a word does, in the file or in the output** (`parts.ts`). So a password is found inside of a longer word, such as in `-pKiwi`, and also when a program has cut it, such as `Kiw…`. But two ordinary words that share some letters, such as "common" and "commit", have no part in common. Otherwise nobody could read the output of a small project.
+- **The files, the commit and the output are read in the same three ways:** as they are written, in plain, and in plain without the letters that an older encoding loses. In plain, nothing is written for JSON, an address or XML any more. So it does not matter who writes a sign how, and a line of the commit always stays as it is. There are never more than three, whatever is written inside of what, so a file costs the same in any form.
+- **The parts are in a suffix automaton,** because a file of 200 KB has millions of them. It grows only with the length of the file, and each sign of the commit and of a line is looked at once. It keeps numbers in lists of a fixed length and no objects, so 250 KB need about 2 seconds and 200 MB, and all files together are limited to 1 MB.
+- **What the person names under `secrets` is hidden in any case,** also when it is short or the commit has it, and also in the question about erasing data. Apart from that, this question shows the server and the name of the database, because nobody can decide without them.
+- **A value under `secrets` counts as unclear until its form proves it** (`named.ts`). The name is looked for in the terminal and in every file of the plan, whatever that is called. Each place in which it stands is judged alone: it is clear only in a form that means the same in every kind of file, such as `PIN=123` or `"PIN": "123"`, or when the whole file is JSON or YAML. All others are told with their lines, also when the name is clear elsewhere. So there is no list of forms in which a value is overlooked: what nobody has thought of is told.
+- **What stands right behind a name is hidden in both cases.** Unless quotes say where it ends, that is its first piece, and what follows it as far as the output has the same. Two values can begin alike, so all of them are kept, and the longest that fits counts.
+- **A check gets no variable of a coding agent.**
+- **Containers are named and not stopped.** After each check, the person learns which ones are new. Docker does not say who has started one, so it can be theirs.
+- **The program never decides which of several files a command reads.** When two of them have the same variable, the question names both values.
+- **A check has one name, and that is without spaces around it.** An answer of a session is trimmed before anybody looks at it, and it is only taken when it could be written into a plan and read again. In the file, a check is found by its place and not by its name.
+- **The last commit matters until a run has its copy.** Before that, `approvedPlan` refuses a plan about which a question has come up since. Afterward, the run works with the commit that it began with. So a person can go on working and committing.
+- **The checks are tried in a fresh copy of the last commit** that is made in the same way as the one of `add-project-copy` and thrown away afterward. It is not the copy of a run, because a run can have one already. The time of each check is kept in the plan, because the loop runs the fast ones first.
+- **What prepares a fresh copy is a check too,** marked with `prepares`, such as installing packages. Without it, hardly any other command works there. It runs first in each copy. When it fails, nothing else is tried until the person has decided about it.
+- **One way to run a check,** `runCommand` of `src/agent-sessions`: with a time limit, with the end of everything that it started, without secrets in what it printed, and with a note for the next start in case that this program ends first. It is there because it needs the same parts as a session. `add-build-loop` uses the same one.
+
+## Risks / Trade-offs
+
+- [An unknown command erases data, and nobody noticed] → All checks run in a copy, never in the person's folder. Services outside of it, such as a database, are named in the question.
+- [Trying all checks takes long] → Show the progress, and let the person skip one with `try: false`. A skipped one is marked "not tried". Ctrl+C ends the check and keeps what was tried before.
+- [The session starts a command although it may not] → It works in a copy without the ignored files of the person, such as their settings. A service with a well-known address could still be reached. `add-safe-workspace` will lock sessions in.

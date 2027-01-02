@@ -79,7 +79,7 @@ async function whileReading(folder: string, needs: Parameters<typeof answer>[0],
 describe('while the session is still reading', () => {
   it('keeps what a person writes into the file', async () => {
     const folder = planned({ 'add-a': {}, 'add-b': {} });
-    const text = 'version: 1\nbuilder: Scripted agent\norder:\n  - change: add-a\n';
+    const text = 'version: 1\nbuilder: Scripted agent\nchecks: []\norder:\n  - change: add-a\n';
     writeFileSync(planFile(folder), text);
     const needs = { 'add-a': {}, 'add-b': { 'add-a': 'It uses a.' } };
     const { first } = await whileReading(folder, needs, () => {
@@ -87,7 +87,7 @@ describe('while the session is still reading', () => {
     });
     expect(await first).toMatchObject({ limits: { hours: 10 }, builder: 'Scripted agent' });
     expect(planIn(folder)).toBe(
-      'version: 1\nbuilder: Scripted agent\norder:\n  - change: add-a # Look at the colors\n  - change: add-b\n    needs:\n      add-a: It uses a.\nlimits:\n  hours: 10\n',
+      'version: 1\nbuilder: Scripted agent\nchecks: []\norder:\n  - change: add-a # Look at the colors\n  - change: add-b\n    needs:\n      add-a: It uses a.\nlimits:\n  hours: 10\n',
     );
   });
 
@@ -106,8 +106,10 @@ describe('while the session is still reading', () => {
     expect(plan?.news).toEqual([
       expect.stringMatching(/^Scripted agent reads 4 changes now/),
       expect.stringMatching(/^What the session cost is not known/),
-      'Not in the plan yet, because it came while the session was reading: add-late. Look at the plan once more to add it.',
+      'Not in the plan yet, because it came in the meantime: add-late. Look at the plan once more to add it.',
       'Not taken in: "add-b" was said to need "add-a", but the specs say that it is the other way around.',
+      expect.stringMatching(/^Scripted agent looks now for the commands that check this project\./),
+      expect.stringMatching(/^What the session cost is not known/),
     ]);
     // Nobody approves a plan in which something is missing.
     await expect(approve(folder, plan?.approval.code ?? '')).rejects.toThrow(
@@ -117,14 +119,14 @@ describe('while the session is still reading', () => {
 
   it('pays no second session when something goes wrong after it', async () => {
     const folder = planned({ 'add-a': {}, 'add-b': {} });
-    const text = 'version: 1\nbuilder: Scripted agent\n';
+    const text = 'version: 1\nbuilder: Scripted agent\nchecks: []\n';
     writeFileSync(planFile(folder), text);
     const needs = { 'add-a': { 'add-b': 'It uses b.' }, 'add-b': {} };
     const { first, again, received } = await whileReading(folder, needs, () => {
       writeFileSync(planFile(folder), `${text}limits:\n  hour: 10\n`);
     });
     await expect(first).rejects.toThrow(
-      'Line 4 of openspec/autobuild.yaml: There is no field "hour"',
+      'Line 5 of openspec/autobuild.yaml: There is no field "hour"',
     );
     writeFileSync(planFile(folder), `${text}limits:\n  hours: 10\n`);
     const plan = await again();
@@ -176,7 +178,7 @@ it('leaves what is finished in the file, and builds it no more', async () => {
   expect(out).toContain('Finished already: add-a\n');
   expect(planIn(folder)).toBe(text);
   expect((await run(folder, 'approve', codeIn(out))).code).toBe(0);
-  expect(approvedPlan(folder).order.map(({ name }) => name)).toEqual(['add-b']);
+  expect((await approvedPlan(folder)).order.map(({ name }) => name)).toEqual(['add-b']);
   rmSync(join(folder, 'openspec/changes/add-b'), { recursive: true });
   const nothing = await run(folder, 'plan');
   expect(nothing).toMatchObject({ code: 0, err: '' });

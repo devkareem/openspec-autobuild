@@ -185,7 +185,7 @@ const isInUse = (error: unknown) =>
  * Something can look into a folder for a moment, such as a virus scanner, and nobody can move or remove it then.
  * This ends ten seconds after the first try, because otherwise a program uses it that does not end by itself.
  */
-async function patiently(work: () => Promise<void>): Promise<void> {
+export async function patiently(work: () => Promise<void>): Promise<void> {
   for (let end: number | undefined; ;) {
     try {
       await work();
@@ -209,7 +209,8 @@ async function refuseInUse(folder: string): Promise<void> {
  * Some tools take away the right to write into the folders of their packages, and then nobody can remove what is in
  * there. Windows knows no such right for a folder.
  */
-function allowChanges(folder: string): void {
+export function allowChanges(folder: string): void {
+  if (windows) return;
   try {
     chmodSync(folder, 0o700);
   } catch {
@@ -223,7 +224,7 @@ function allowChanges(folder: string): void {
 async function removePart(copy: Copy): Promise<void> {
   const part = partOf(copy);
   try {
-    if (!windows && existsSync(part)) allowChanges(part);
+    if (existsSync(part)) allowChanges(part);
     await patiently(() => rm(part, { recursive: true, force: true }));
   } catch (error) {
     throw new Problem(
@@ -254,7 +255,7 @@ const notThere = ({ folder }: Copy, otherwise: string) =>
   );
 
 /** A path as the system knows it, also when its last parts, or its drive, are not there. */
-function real(path: string): string {
+export function real(path: string): string {
   if (existsSync(path)) return realpathSync.native(path);
   const above = dirname(path);
   return above === path ? path : join(real(above), relative(above, path));
@@ -267,7 +268,7 @@ export const isInside = (folder: string, path: string) =>
   `${placeOf(path)}${sep}`.startsWith(`${placeOf(folder)}${sep}`);
 
 /** The folder of the whole repository, which can have more in it than the project. */
-async function repositoryOf(project: string): Promise<string> {
+export async function repositoryOf(project: string): Promise<string> {
   const answer = await askGit(project, ['rev-parse', '--show-toplevel', 'HEAD']);
   const [top] = lines(answer.out);
   if (answer.code === 0 && top !== undefined) return resolve(top);
@@ -301,13 +302,18 @@ function newPlace(repository: string, parent: string): string {
   }
 }
 
-const reallyFreeIn = (folder: string) => {
+export const reallyFreeIn = (folder: string) => {
   const { bavail, bsize } = statfsSync(folder);
   return bavail * bsize;
 };
 
 /** The files of the last commit are there twice: as they are, and as Git keeps them. */
-async function checkRoom(repository: string, folder: string, free: number): Promise<void> {
+export async function checkRoom(
+  repository: string,
+  folder: string,
+  free: number,
+  next = 'Make room, or choose another drive with: openspec-autobuild copy --folder <folder>',
+): Promise<void> {
   const files = names(await git(repository, ['ls-tree', '-r', '-l', '-z', 'HEAD']));
   const size = files.reduce((sum, line) => sum + (Number(line.split(/\s+/)[3]) || 0), 0);
   const kept = lines(await git(repository, ['count-objects', '-v'])).reduce(
@@ -317,7 +323,7 @@ async function checkRoom(repository: string, folder: string, free: number): Prom
   if (free >= size + kept + FREE) return;
   throw new Problem(
     `The copy needs ${inGB(size + kept)}, and only ${inGB(free)} are free in ${folder}. At least ${inGB(FREE)} should stay free, and packages and builds need more.`,
-    'Make room, or choose another drive with: openspec-autobuild copy --folder <folder>',
+    next,
   );
 }
 
@@ -363,7 +369,7 @@ async function howToClone(repository: string): Promise<string[]> {
 }
 
 /** Only the history of the last commit. So no other branch, no stash and nothing that was deleted gets there. */
-async function clone(repository: string, folder: string, branch: string): Promise<void> {
+export async function clone(repository: string, folder: string, branch: string): Promise<void> {
   // The person can have chosen another name than "origin" for all of their clones.
   const how = ['--quiet', '--no-local', '--single-branch', '--origin', 'origin'];
   // Otherwise the log of the new branch would name the folder of the person.

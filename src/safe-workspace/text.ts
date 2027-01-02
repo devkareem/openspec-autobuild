@@ -66,7 +66,12 @@ export const madeAsText = (
     .join('\n');
 
 /** `others` are copies whose project is not where it was. Only matters when there is nothing else to say. */
-export function removedAsText(removed: Removed | undefined, others: readonly Copy[] = []): string {
+/** `isMore` when something else was removed already. */
+export function removedAsText(
+  removed: Removed | undefined,
+  others: readonly Copy[] = [],
+  isMore = false,
+): string {
   const all = removed
     ? [
         removed.wasGone
@@ -80,7 +85,7 @@ export function removedAsText(removed: Removed | undefined, others: readonly Cop
           : [`The record and the logs of the sessions stay in ${removed.record}`]),
       ]
     : [
-        'There is nothing to clean up, because this project has no copy of a run.',
+        `There is nothing ${isMore ? 'else ' : ''}to clean up, because this project has no copy of a run.`,
         ...others.flatMap(({ folder, project }) => [
           `But there is one in ${folder}, and its project is not in ${project} any more.`,
           '  Have you renamed or moved your project? Then give it its old place for a moment, and clean up there.',

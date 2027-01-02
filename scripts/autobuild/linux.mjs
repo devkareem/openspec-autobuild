@@ -72,7 +72,8 @@ export async function runInLinux(line = 'pnpm check', { minutes = 25, print } = 
     'docker',
     [
       ...['run', '--rm', '--interactive', '--init', '--name', name, '--label', labelOf()],
-      ...['--memory', '6g', '--cpus', '6', '--env', 'LINE', IMAGE],
+      // Containers of others go first when all of them want to work at the same time.
+      ...['--memory', '6g', '--cpus', '6', '--cpu-shares', '256', '--env', 'LINE', IMAGE],
       ...['bash', '-c', inside(packageManager.split('+')[0], minutes)],
     ],
     { windowsHide: true, env: { ...process.env, LINE: line } },

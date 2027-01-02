@@ -6,19 +6,22 @@ import { notPassedOn, type NotPassedOn } from '../safe-workspace/index.js';
 import { approvalOf, builtIn, codeOf, differences, printsOf } from './approval.js';
 import { askForNeeds, forgetAnswer } from './ask.js';
 import { checkOrder } from './check.js';
-import { checkPlanCanBeSaved, savePlan } from './disk.js';
+import { bringChecks } from './checks.js';
+import { checkPlanCanBeSaved, savePlan, textOfPlan } from './disk.js';
 import { PLAN } from './field.js';
 import { readPlan, type Need, type Plan } from './file.js';
 import { grow } from './grow.js';
 import { factsOf, look, type Look } from './look.js';
 import type { Needs } from './order.js';
+import { notProven, openQuestions, withMarks, type CheckQuestion } from './questions.js';
+import { givenTo, type Unclear } from './values.js';
 
 export interface PlanSettings {
   /** The folder of the project, or one below it. */
   folder: string;
   /** The agents that can do the work, the preferred one first. */
   agents: readonly Agent[];
-  /** The most that the session may cost that reads the changes, as the agent reports it. */
+  /** The most that each session may cost that reads something for the plan, as the agent reports it. */
   dollars: number;
   /** Gets each line that a person should see before the end. */
   onNews?: (line: string) => void;
@@ -47,6 +50,14 @@ export interface ShownPlan extends Pick<Plan, 'builder' | 'checks' | 'limits' | 
   files: string[];
   values: string[];
   secrets: string[];
+  /** Names under "secrets" that stand nowhere or have no value, so nothing is hidden for them. */
+  secretsNotFound: string[];
+  /** Every place in which such a name stands, and nobody can tell its value there for certain. */
+  secretsUnclear: Unclear[];
+  /** What the person has to decide about the checks before they can approve the plan. */
+  questions: CheckQuestion[];
+  /** What nobody will know after a run, because nothing checks it. */
+  notProven: string[];
   /** Ignored files and variables that are here and that a run does not get. The person decides about each. */
   notPassedOn: NotPassedOn;
   answers: Plan['answers'];
@@ -56,7 +67,7 @@ export interface ShownPlan extends Pick<Plan, 'builder' | 'checks' | 'limits' | 
     approved?: string;
     /** What has changed since then. */
     different?: string[];
-    /** What a person says to approve the plan as it is. Missing when nothing can be built. */
+    /** What a person says to approve the plan as it is. Missing when nothing can be built, or a question is open. */
     code?: string;
   };
 }
@@ -81,8 +92,8 @@ async function choose(
 }
 
 /**
- * Makes the plan, or adds what is new to the one that is there. A session is only asked when a change is new,
- * so looking at a plan costs nothing. Undefined when nothing is left to build.
+ * Makes the plan, or adds what is new to the one that is there. A session is only asked when a change or a check is
+ * new, so looking at a plan costs nothing. Undefined when nothing is left to build.
  */
 export async function makePlan(settings: PlanSettings): Promise<ShownPlan | undefined> {
   const { folder, agents, dollars, onNews, clock } = settings;
@@ -90,6 +101,15 @@ export async function makePlan(settings: PlanSettings): Promise<ShownPlan | unde
   const tell = (line: string) => {
     news.push(line);
     onNews?.(line);
+  };
+  const late = new Set<string>();
+  const cameLate = (names: readonly string[]) => {
+    const more = names.filter((name) => !late.has(name));
+    for (const name of more) late.add(name);
+    if (more.length)
+      tell(
+        `Not in the plan yet, because it came in the meantime: ${more.join(', ')}. Look at the plan once more to add it.`,
+      );
   };
   const openspec = await findOpenSpec(folder);
   const builders = agents.map(({ name }) => name);
@@ -108,12 +128,8 @@ export async function makePlan(settings: PlanSettings): Promise<ShownPlan | unde
     });
     // Minutes have passed, and the person may have edited anything.
     now = await look(openspec, folder, builders);
-    const late = now.names.filter((name) => isNew(name) && !proposed.has(name));
-    if (late.length)
-      tell(
-        `Not in the plan yet, because it came while the session was reading: ${late.join(', ')}. Look at the plan once more to add it.`,
-      );
-    now = { ...now, names: now.names.filter((name) => !late.includes(name)) };
+    cameLate(now.names.filter((name) => isNew(name) && !proposed.has(name)));
+    now = { ...now, names: now.names.filter((name) => !late.has(name)) };
     if (now.names.length === 0) return undefined;
   }
 
@@ -122,20 +138,24 @@ export async function makePlan(settings: PlanSettings): Promise<ShownPlan | unde
   if (text !== before) savePlan(project, text);
   forgetAnswer(project);
   more.forEach(tell);
-  const plan = readPlan(text);
   // What a session said is in the file now, so that the person can take a line of it out.
-  checkOrder(plan, names, now.fromSpecs);
-  return show(now, plan, news, await notPassedOn(project, plan));
+  checkOrder(readPlan(text), names, now.fromSpecs);
+
+  if (await bringChecks({ agent, project, dollars, clock, onNews: tell })) {
+    // Now even more time has passed.
+    now = await look(openspec, folder, builders);
+    cameLate(now.names.filter(isNew));
+  }
+  const plan = readPlan(textOfPlan(project) ?? text);
+  return show(now, plan, news);
 }
 
-function show(
-  { project, changes }: Look,
-  plan: Plan,
-  news: string[],
-  rest: NotPassedOn,
-): ShownPlan {
+async function show({ project, changes }: Look, plan: Plan, news: string[]): Promise<ShownPlan> {
   const built = builtIn(project, plan);
-  const { builder, checks, limits, protection, files, values, secrets, answers } = plan;
+  const { builder, limits, protection, files, values, secrets, answers } = plan;
+  const checks = await withMarks(project, plan);
+  const questions = await openQuestions(project, plan);
+  const { notFound, unclear } = givenTo(project, plan);
   const isLeft = ({ name }: { name: string }) => changes.some((one) => one.name === name);
   const shown = ({ name, needs }: Plan['order'][number]): ShownChange => ({
     change: name,
@@ -150,8 +170,10 @@ function show(
       .map((one) => ({ ...shown(one), reasons: whyApart(one, plan, changes) })),
     finished: plan.order.filter((one) => !isLeft(one)).map(({ name }) => name),
     ...{ checks, limits, ...(protection ? { protection } : {}) },
-    ...{ files, values, secrets, notPassedOn: rest, answers },
-    approval: approvalFor(project, plan, built.length > 0),
+    ...{ files, values, secrets, secretsNotFound: [...notFound], secretsUnclear: [...unclear] },
+    ...{ questions, notProven: notProven(checks) },
+    ...{ notPassedOn: await notPassedOn(project, plan), answers },
+    approval: approvalFor(project, plan, built.length > 0 && questions.length === 0),
   };
 }
 
@@ -174,9 +196,9 @@ function whyApart(
   ];
 }
 
-function approvalFor(project: string, plan: Plan, canBeBuilt: boolean): ShownPlan['approval'] {
+function approvalFor(project: string, plan: Plan, canBeApproved: boolean): ShownPlan['approval'] {
   const now = printsOf(project, plan);
-  const code = canBeBuilt ? { code: codeOf(now) } : {};
+  const code = canBeApproved ? { code: codeOf(now) } : {};
   const approval = approvalOf(project);
   if (!approval) return { state: 'missing', ...code };
   const { approved, files } = approval;

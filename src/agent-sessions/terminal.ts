@@ -5,15 +5,22 @@
  * A key, a token or a password has a name with this end. Nobody can list all of these names, because each
  * agent has dozens, and a project has its own.
  */
-const SECRET = /(?:KEY|TOKEN|TOKEN_BEDROCK|SECRET|PASSWORD|PASSPHRASE|CREDENTIALS?|HEADERS)$/i;
+const SECRET =
+  /(?:KEY|TOKEN|TOKEN_BEDROCK|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIALS?|HEADERS|PASS|PWD|PW)$/i;
+/** Where a terminal stands, and words that only end like one. */
+const NO_SECRET = /^(?:OLD)?PWD$|(?:BY|COM|SUR|TRES)PASS$/i;
 /** Such as USE_API_KEY=1. Without this, each 1 in a log would be replaced. */
 const SWITCH = /^(?:\d|true|false|yes|no|on|off)$/i;
+
+/** If a value with this name may not be shown or written down. */
+export const isSecret = (name: string, value: string): boolean =>
+  value !== '' && SECRET.test(name) && !NO_SECRET.test(name) && !SWITCH.test(value);
 
 /** The secrets in the terminal, by name. They are kept only to replace them, in case a session prints them. */
 export const secretsIn = (env: NodeJS.ProcessEnv): Record<string, string> =>
   Object.fromEntries(
-    Object.entries(env).flatMap(([name, value]) =>
-      value && SECRET.test(name) && !SWITCH.test(value) ? [[name, value]] : [],
+    Object.entries(env).flatMap(([name, value = '']) =>
+      isSecret(name, value) ? [[name, value]] : [],
     ),
   );
 

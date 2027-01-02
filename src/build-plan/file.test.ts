@@ -37,6 +37,11 @@ it.each([
   expect(closest(written, [...changes, 'add-grocery-list'])).toBe(meant);
 });
 
+const check = {
+  ...{ command: 'x', minutes: 1, tests: false, prepares: false, beside: [], erasesData: false },
+  ...{ repairFirst: false, leaveOut: false, try: true },
+};
+
 it('reads every field', () => {
   const plan = readPlan(
     `${ORDER}  - change: 2027
@@ -51,9 +56,20 @@ checks:
   - {name: lint, command: npm run lint, minutes: 0.5, seconds: 12.5}
   - name: tests
     command: npm test -- --run "a b"
+    from: package.json
+    proves: It works.
+    tests: true
+    prepares: true
     minutes: 20
     erases_data: true
     beside: [lint]
+    seconds: 3
+    failed: It ended with code 1.
+    repair_first: true
+    try: false
+  - {name: e2e, command: x, minutes: 1, erases_data: The shop., may_erase: yes-a1b2c3}
+  - {name: old, command: x, minutes: 1, erases_data: false, leave_out: true}
+  - {name: no, command: x, minutes: 1, may_erase: false}
 limits:
   hours: 72
   dollars: 0.5
@@ -87,15 +103,19 @@ answers:
     ],
     notReady: { 'add-grocery-list': 'It waits.' },
     checks: [
+      { ...check, name: 'lint', command: 'npm run lint', minutes: 0.5, seconds: 12.5 },
       {
-        ...{ name: 'lint', command: 'npm run lint', minutes: 0.5, seconds: 12.5 },
-        ...{ erasesData: false, beside: [] },
+        ...{ ...check, name: 'tests', command: 'npm test -- --run "a b"', minutes: 20 },
+        ...{ from: 'package.json', proves: 'It works.', tests: true, prepares: true },
+        ...{ erasesData: true, beside: ['lint'], seconds: 3, failed: 'It ended with code 1.' },
+        ...{ repairFirst: true, try: false },
       },
-      {
-        ...{ name: 'tests', command: 'npm test -- --run "a b"', minutes: 20 },
-        ...{ erasesData: true, beside: ['lint'] },
-      },
+      { ...check, name: 'e2e', erasesData: true, erases: 'The shop.', mayErase: 'yes-a1b2c3' },
+      { ...check, name: 'old', leaveOut: true },
+      // Nobody has to say no twice.
+      { ...check, name: 'no', leaveOut: true },
     ],
+    hasChecks: true,
     limits: {
       ...{ hours: 72, dollars: 0.5, silent_minutes: 50, check_rounds: 5, reviews: 8 },
       ...{ step_back_from: 3, new_session_after: 5 },
@@ -108,10 +128,17 @@ answers:
   });
 });
 
+it('takes a command that YAML joins to one line for one line', () => {
+  const text = `${HEAD}checks:\n  - name: tests\n    command: >\n      npm run build &&\n      npm test\n    minutes: 5\n`;
+  expect(readPlan(text).checks[0]?.command).toBe('npm run build && npm test');
+});
+
 it('takes a name with nothing behind it for no field at all', () => {
   const text = `\ufeff${HEAD}order:\nchecks:\nlimits:\nprotection:\nfiles:\nnot_ready:\n`;
   const plan = readPlan(text.replaceAll('\n', '\r\n'), known);
   expect(plan).toMatchObject({ order: [], checks: [], limits: {}, files: [], notReady: {} });
+  // With a list that is empty, somebody says that there are none.
+  expect([plan.hasChecks, readPlan(`${HEAD}checks: []\n`).hasChecks]).toEqual([false, true]);
 });
 
 describe('says what is wrong, where, and what to do', () => {
@@ -219,6 +246,21 @@ describe('says what is wrong, where, and what to do', () => {
       `${ORDER}    leave_out: yes\n`,
       '"leave_out" is neither true nor false.',
     ],
+    [
+      'a no that is a text for YAML, and not the name of some data',
+      `${CHECK}    erases_data: no\n`,
+      'Line 7 of openspec/autobuild.yaml: "erases_data" is neither true nor false.',
+    ],
+    [
+      'the same with another word, as a session could say it',
+      `${CHECK}    erases_data: None.\n`,
+      '"erases_data" is neither true nor false.',
+    ],
+    [
+      'a command of several lines, of which Windows would only start the first',
+      `${HEAD}checks:\n  - name: tests\n    minutes: 5\n    command: |\n      npm run build\n      npm test\n`,
+      'Line 6 of openspec/autobuild.yaml: "command" has more than one line. | Write all of it on one line, and join its parts with "&&".',
+    ],
     ['a list that is none', `${HEAD}files: .env\n`, '"files" is not a list.'],
     [
       'a list where names should be',
@@ -301,6 +343,7 @@ it('the example of docs/plan-file.md is a plan', () => {
     ...['command', 'minutes', 'seconds', 'erases_data', 'beside', 'limits', 'hours', 'dollars'],
     ...['silent_minutes', 'check_rounds', 'reviews', 'step_back_from', 'new_session_after'],
     ...['protection', 'files', 'values', 'secrets', 'answers', 'question', 'answer'],
+    ...['from', 'proves', 'tests', 'prepares', 'may_erase', 'failed', 'repair_first', 'try'],
   ];
   expect(wanted.filter((name) => !fields.includes(name))).toEqual([]);
   expect(wanted.filter((name) => !page.includes(`| \`${name}\``))).toEqual([]);

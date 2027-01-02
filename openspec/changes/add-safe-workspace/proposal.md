@@ -7,10 +7,11 @@ In our first build, sessions took down Docker twice by accident, together with d
 - Block everything that leaves the computer: push, publish, deploy.
 - Offer two protection levels, and say plainly what each one does not protect.
 - Stop only programs that the run started.
+- Let a run start with a real agent, which `add-build-loop` refuses until now, and make up for the real runs of `add-build-loop`, `add-build-proofs` and `add-review-loop`.
 
 Out of scope: the copy of the project and noticing damage (`add-project-copy`), running the build on another computer or in the cloud, and finding commands that erase data (`add-plan-checks`).
 
-Depends on no open point. Its tests stop programs on purpose, so nothing else is built at the same time.
+Depends on no open point. Its tests stop programs on purpose, so nothing else is built at the same time, also not by another project on the same computer.
 
 ## Capabilities
 
@@ -23,4 +24,4 @@ None.
 
 ## Impact
 
-`src/safe-workspace`, and the settings that `agent-sessions` gives to the builder.
+`src/safe-workspace`, the settings that `agent-sessions` gives to the builder, and the start of a run.
