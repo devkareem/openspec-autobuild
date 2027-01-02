@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { statSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { basename, isAbsolute } from 'node:path';
 import type { Readable } from 'node:stream';
 import type { Program } from './family.js';
 import { allPrograms, ProgramTree, thisSystem, withMark, type Traces } from './programs.js';
@@ -96,7 +96,9 @@ export function startProgram(
   /** Stops everything that belongs to it, and gives back the names. */
   const stopAll = async (): Promise<string[]> => {
     if (!tree) return [];
-    const nameOf = ({ pid, name }: Program) => `${name} (${pid})`;
+    // On macOS, the name is the whole path. That is long, and can have the name of a person in it.
+    const nameOf = ({ pid, name }: Program) =>
+      `${name.startsWith('/') ? basename(name) : name} (${pid})`;
     unsure = undefined;
     try {
       const { found, left } = await tree.stop();

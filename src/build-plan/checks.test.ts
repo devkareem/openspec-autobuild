@@ -402,7 +402,8 @@ describe('tries the checks of a project in any language', () => {
       `import { appendFileSync } from 'node:fs';
 appendFileSync(${JSON.stringify(calls)}, [${JSON.stringify(tool)}, ...process.argv.slice(2)].join(' ') + '\\n');`;
     const tools = ['npm', 'ruff', 'python', 'go'].map((tool) => programFolder(tool, note(tool)));
-    const { code, out } = await start(project, ['plan'], [...path, ...tools]);
+    // First, because the real ones can be in the same folder as Git.
+    const { code, out } = await start(project, ['plan'], [...tools, ...path]);
     expect(code).toBe(0);
     expect(readFileSync(calls, 'utf8').trimEnd().split('\n')).toEqual(
       checks.map(({ command }) => command),
