@@ -13,6 +13,7 @@
 
 - [ ] 3.1 Prove tools, services, accounts and keys, and verify: works, refused, cannot be tested for free
 - [ ] 3.2 Handle secrets by file and field only, and verify with a search that a sample key is in no plan, log or prompt
+- [ ] 3.3 Repair what the last review of `add-plan-checks` found in the same code, each with a test that fails before. The plan names every place whose value is unclear, also with more than ten of them, so that each name is in one of the three lists. A value that is its own name, such as `PASSWORD=password`, counts as certain. `token` and `TOKEN` under `secrets` are one name in all lists. A check with a very long name gets a shorter name for its log. The plan says a word before it reads a large commit, and Ctrl+C ends that too. `docker compose -f a.yml rm -fv`, `flyway clean`, `knex migrate:rollback --all` and `alembic downgrade base` are marked as erasing. The help of `clean` is broken like the lines around it. For the rarer forms of a value, add no new rules for reading them: what follows a text in quotes, goes on in the next line, or has `%%` or `_` in it is told as unclear, and docs/plan-file.md names as limits a first piece of one or two signs and a letter right behind a cut password
 
 ## 4. Gaps
 

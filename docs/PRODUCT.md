@@ -89,26 +89,26 @@ What we want to do better: all questions first, proof instead of claims, live te
 | 7 | `publish-website` | The website on GitHub Pages, new after each change that passed | 5 |
 | 8 | `add-trial-project` | A small project to try every build on, and the try of Conflux | 1 |
 | 9 | `add-project-copy` | Own copy, results as a branch, and a watch over the programs of others | 2, 3 |
-| 10 | `add-safe-workspace` | Protection levels, blocked commands, only own programs are stopped | 9 |
-| 11 | `add-build-plan` | Order and approval in one file | 1, 3 |
-| 12 | `add-plan-checks` | Find the checks of a project, try them, and ask before one erases data | 9, 11 |
-| 13 | `add-build-loop` | Build, check, fix, archive and commit each change | 4, 8, 10, 12 |
-| 14 | `add-build-proofs` | No shortcuts, and a proven test for each scenario | 13 |
-| 15 | `add-review-loop` | Independent reviews until no serious problem is left | 13 |
-| 16 | `add-stuck-changes` | Go on without a stuck change, and try it once more | 15 |
-| 17 | `add-live-testing` | Use the running project like a person, with evidence | 14, 15 |
-| 18 | `add-live-pictures` | Pictures that prove the result, and a last check of the whole | 16, 17 |
+| 10 | `add-build-plan` | Order and approval in one file | 1, 3 |
+| 11 | `add-plan-checks` | Find the checks of a project, try them, and ask before one erases data | 9, 10 |
+| 12 | `add-build-loop` | Build, check, fix, archive and commit each change | 4, 8, 9, 11 |
+| 13 | `add-build-proofs` | No shortcuts, and a proven test for each scenario | 12 |
+| 14 | `add-review-loop` | Independent reviews until no serious problem is left | 12 |
+| 15 | `add-stuck-changes` | Go on without a stuck change, and try it once more | 14 |
+| 16 | `add-safe-workspace` | Protection levels, blocked commands, only own programs are stopped | 9, 13, 14 |
+| 17 | `add-live-testing` | Use the running project like a person, with evidence | 13, 14, 16 |
+| 18 | `add-live-pictures` | Pictures that prove the result, and a last check of the whole | 15, 17 |
 | | **Stop: build the trial project and one real project** | | |
-| 19 | `add-questions-first` | Ask everything before the start, and prove accounts and keys | 12, 18 |
-| 20 | `add-progress-dashboard` | The local dashboard and the written report, with pictures. `status` shows them too | 16, 18 |
+| 19 | `add-questions-first` | Ask everything before the start, and prove accounts and keys | 11, 18 |
+| 20 | `add-progress-dashboard` | The local dashboard and the written report, with pictures. `status` shows them too | 15, 18 |
 | 21 | `add-agent-skill` | Start it from every agent that OpenSpec supports | 19, 20 |
-| 22 | `add-codex-builder` | Codex as the builder or the reviewer of a run | 4, 10, 14, 15 |
+| 22 | `add-codex-builder` | Codex as the builder or the reviewer of a run | 4, 13, 14, 16 |
 | 23 | `add-website` | The front page with real pictures and numbers | 6, 7, 20, 21 |
 | 24 | `prepare-first-release` | Install with one command, on three systems, with documents. Last look before anything becomes public | 22, 23 |
 | | **The first release** | | |
 | 25 | `add-vscode-extension` | The run in the status bar and a side panel of VS Code, and its results in the editor | 20, 24 |
 
-Changes that do not need each other can be built at the same time. Large ones were cut into parts for this, and because a small change needs fewer reviews. `add-safe-workspace` is built alone, because its tests stop programs on purpose.
+Changes that do not need each other can be built at the same time. Large ones were cut into parts for this, and because a small change needs fewer reviews. `add-safe-workspace` is built alone, because its tests stop programs on purpose. So it waits until nothing else runs on the computer that could be hurt. The changes before it are built with a scripted agent only, and it then makes up for their real runs.
 
 ## Open points for the owner
 

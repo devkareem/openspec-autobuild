@@ -2,7 +2,17 @@
  * What the sessions of a change have to know and what its own documents do not say, also its reviewers.
  * Which changes are built, and in which order, is not here: "pnpm autobuild:plan" works that out.
  */
+const besideAnother = `- Decided by the owner on 2027-01-01: this change is built while the other unattended build on this computer goes on, so nothing in it may disturb that one.
+- The program that you build may not start a real agent, neither Claude Code nor Codex, also not for a short trial. Such a session would have none of the rules that hold for you, and one of its commands could stop programs of others. Use the scripted agent. The real runs are made up for in "add-safe-workspace".
+- No test starts, stops, pauses or changes a container or Docker itself. Where the program looks at containers, use the stand-in for the answers of Docker.
+- A server in a test takes a free port that the system gives it. A test stops only what it started itself, by its process id and its start time.
+- Change no settings of the computer, and never let it sleep to try something.`;
+
 export const notes = {
+  'add-build-loop': besideAnother,
+  'add-build-proofs': besideAnother,
+  'add-review-loop': besideAnother,
+  'add-stuck-changes': besideAnother,
   'add-project-copy': `- The owner allowed this change next to another unattended build that is running on this computer. More than thirty containers of other projects run here too, and that build uses some of them. For all of them, only look: "docker ps" and "docker inspect".
 - A test may start containers of its own, from a small image that is already here, such as redis:7-alpine or node:22-bookworm. It stops and removes them only by the full id that "docker run" gave back to it. Never use a name, a filter, a label, a list or "prune" for that, and never stop, pause or restart Docker itself. A container that restarts all the time needs a limit for its memory and processor, a small number of restarts, and has to be gone after the test, also after a failed one.
 - When Docker is not there, as in the Linux container of these checks and on the macOS computers of GitHub, such a test says so and is left out. So test the same with a stand-in for the answers of Docker, which runs everywhere.

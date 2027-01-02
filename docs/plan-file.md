@@ -171,6 +171,7 @@ This has limits:
 - **Fewer than four signs** are not hidden, such as a PIN with three.
 - **What your code has too** is not hidden, such as the password `test`. That counts for whole words: `pass` is hidden, also when the commit has `password`.
 - **A piece of a word** is hidden when a program has cut it, such as `MadeUp1Ma…`, or has lost a letter like `ü` in an older encoding. But fewer than four signs of it can stay there too, and more when a letter or a number follows right behind the cut.
+- **A secret in another form** is not recognized, such as in base64, in hex or in capital letters. Only the forms of JSON, XML and addresses are, and the code of a name with a password behind `Basic`.
 - **A file that is larger than 256 KB or no text** is not looked at, such as the copy of a database, and neither is what goes beyond 1 MB of all files together. The program names these files before it tries the checks.
 
 For the first two, write the name of the variable under `secrets`. Its value is then hidden as well, as a whole and line by line, and also in the question about erasing data. A piece of it is hidden like everything else. Apart from these values, that question shows on which computer a database is and how it is called, because nobody could decide without that.

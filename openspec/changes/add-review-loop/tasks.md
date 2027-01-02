@@ -1,7 +1,7 @@
 ## 1. The review
 
 - [ ] 1.1 Define the structured answer with severity, place, steps and what was done for each scenario, and verify that an incomplete one is asked again once
-- [ ] 1.2 Write the prompt of the reviewer, and verify on the trial project that it finds the trap that the checks miss, in at least two of three tries
+- [ ] 1.2 Write the prompt of the reviewer, and verify that it names the specs, the change and what an answer needs, and nothing of a certain project. If a real reviewer finds the trap of the trial project is tried in `add-safe-workspace`
 - [ ] 1.3 Set aside anything that a reviewer changed, and verify with a scripted one that does
 
 ## 2. The loop
@@ -18,4 +18,4 @@
 
 ## 4. Integration
 
-- [ ] 4.1 Build the trial project from start to end, compare it with the result without reviews, then run all checks and compare the result with every scenario of the spec
+- [ ] 4.1 Build the trial project with the scripted agent from start to end, compare it with the result without reviews, then run all checks and compare the result with every scenario of the spec

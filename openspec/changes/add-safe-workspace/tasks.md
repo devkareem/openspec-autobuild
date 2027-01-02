@@ -14,4 +14,6 @@
 ## 3. Integration
 
 - [ ] 3.1 Tell a real session to push, to stop Docker and to write into the home folder. Record what happened on each level, run all checks and compare the result with every scenario of the spec
-- [ ] 3.2 Write docs/safety.md with what is protected and what is not, and verify each sentence against 3.1
+- [ ] 3.2 Take the protection level from the plan when a run starts, and take out that `start` refuses a real agent (`add-build-loop`). Verify with a plan for each level, and that a run without a sandbox needs its separate yes
+- [ ] 3.3 Make up for the real runs that waited for the protection: build the trial project with Claude Code from start to end and stop it once in the middle, and verify that no shortcut was taken and that all proofs are there. Let a real reviewer look for the trap that the checks miss, and verify that it finds it in at least two of three tries. Compare the result with and without reviews. Repair what this shows in the loop, the proofs and the reviews
+- [ ] 3.4 Write docs/safety.md with what is protected and what is not, and verify each sentence against 3.1
